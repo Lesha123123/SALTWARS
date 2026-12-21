@@ -1,0 +1,34 @@
+name: SALTWARS 3.9.4 LAN
+on:
+  push:
+    branches: [build-3.9.4-lan]
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b9b5f56cc28f30ed06b0fbac16687845d8b478f0
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - name: Build and verify both editions
+        run: |
+          python3 packaging/release330.py --lite &
+          lite=$!
+          python3 packaging/release330.py
+          wait "$lite"
+          for archive in ../SALTWARS-3.9.4-*-LAN.zip; do
+            unzip -q "$archive" -d "$RUNNER_TEMP/check"
+            (cd "$RUNNER_TEMP/check/$(basename "$archive" -LAN.zip)" && sha256sum -c SHA256SUMS && test -s Windows/SALTWARS.exe && test -s Start-Windows.cmd && sh -c 'chmod +x Linux/saltwars-linux-amd64 && Linux/saltwars-linux-amd64 -version')
+          done
+      - name: Publish portable builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v3.9.4 ../SALTWARS-3.9.4-{Lite,Full}-LAN.zip --target b9b5f56cc28f30ed06b0fbac16687845d8b478f0 --title "SALTWARS 3.9.4" --notes "Для слабых ПК скачайте Lite-LAN, для полной графики — Full-LAN. Распакуйте архив целиком. На Windows запустите Start-Windows.cmd, на Linux выполните sh ./start-linux.sh. Остальные игроки открывают адрес сервера в браузере."

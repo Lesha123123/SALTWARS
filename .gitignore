@@ -1,0 +1,11 @@
+.env
+.env.*
+*.pem
+*.key
+*.exe
+*.zip
+*.log
+__pycache__/
+node_modules/
+.vscode/
+.DS_Store

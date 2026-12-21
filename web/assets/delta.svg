@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 270"><title>Разлом. Янтарный пласт между слоистыми грядами</title>
+<defs>
+<linearGradient id="sky" x2="0" y2="1">
+<stop offset="0" stop-color="#34475e" stop-opacity="1"/>
+<stop offset="0.48" stop-color="#8f8297" stop-opacity="1"/>
+<stop offset="1" stop-color="#d4a18c" stop-opacity="1"/>
+</linearGradient>
+<linearGradient id="wall" x2="0" y2="1">
+<stop offset="0" stop-color="#a17b8a" stop-opacity="1"/>
+<stop offset="0.56" stop-color="#69516d" stop-opacity="1"/>
+<stop offset="1" stop-color="#333448" stop-opacity="1"/>
+</linearGradient>
+<linearGradient id="wall2" x2="0" y2="1">
+<stop offset="0" stop-color="#aa8493" stop-opacity="1"/>
+<stop offset="1" stop-color="#503f61" stop-opacity="1"/>
+</linearGradient>
+<linearGradient id="fract" x2="0" y2="1">
+<stop offset="0" stop-color="#eac6a0" stop-opacity="1"/>
+<stop offset="1" stop-color="#a2655a" stop-opacity="1"/>
+</linearGradient>
+</defs>
+<path d="M0 0h920v270H0Z" fill="url(#sky)" />
+<path d="M0 127 107 109 170 120 231 102 303 119 390 99 470 111 547 102 638 111 707 101 759 115 920 101v169H0Z" fill="#ac9696" />
+<path d="M0 144 168 120 315 143 429 160 525 139 656 134 758 155 920 132v138H0Z" fill="#b29a9b" />
+<path d="M0 84 102 70 179 82 214 107 293 122 339 145 351 174 318 194 365 227 493 270H0Z" fill="url(#wall)" />
+<path d="M0 160 107 135 206 148 282 155 327 178 289 200 343 231 423 270H0Z" fill="#55415e" />
+<path d="M0 211 118 174 199 182 239 194 273 207 292 235 380 270H0Z" fill="#3f3852" />
+<path d="M920 59 811 68 767 91 730 100 635 136 609 161 628 183 563 215 508 228 474 270H920Z" fill="url(#wall2)" />
+<path d="M920 122 817 120 757 139 686 148 650 166 680 185 605 221 556 236 528 270H920Z" fill="#635270" />
+<path d="M920 166 852 156 741 179 719 197 648 216 610 244 567 270H920Z" fill="#453b5e" />
+<path d="M267 270 395 213 432 181 500 162 546 162 491 183 456 216 401 270Z" fill="url(#fract)" />
+<path d="M317 270 416 219 453 185 527 164l-25 16-39 14-27 30-71 46Z" fill="#f1cb9f" opacity=".77"/>
+<path d="M384 270 457 241 496 205 545 187 595 177l-47 21-35 22-18 25-35 25Z" fill="#4c4054" opacity=".79"/>
+<path d="M0 129 108 108 182 119 243 135 300 145" fill="none" stroke="#d9aaad" stroke-width="1.8" opacity="0.47"/>
+<path d="M0 176 115 155 200 167 262 179 300 192" fill="none" stroke="#d9aaad" stroke-width="1.8" opacity="0.47"/>
+<path d="M0 217 118 184 183 197 245 207" fill="none" stroke="#d9aaad" stroke-width="1.8" opacity="0.47"/>
+<path d="M920 86 805 92 752 117 680 136 638 156" fill="none" stroke="#d9aaad" stroke-width="1.8" opacity="0.47"/>
+<path d="M920 144 845 144 758 165 703 180 682 194" fill="none" stroke="#d9aaad" stroke-width="1.8" opacity="0.47"/>
+<path d="M920 184 832 179 752 197 694 216 651 237" fill="none" stroke="#d9aaad" stroke-width="1.8" opacity="0.47"/>
+<g transform="translate(441 216) scale(1.0)">
+<path d="M-8 3l2-13 6-6 7 9 2 9-9 5Z" fill="#e7a05f" />
+<path d="M-6-10l6-6 7 9L1 0Z" fill="#ffe0a2" />
+<path d="M1 0l6-7 2 9-9 5Z" fill="#a96849" />
+</g>
+<g transform="translate(460 211) scale(0.62)">
+<path d="M-8 3l2-13 6-6 7 9 2 9-9 5Z" fill="#e7a05f" />
+<path d="M-6-10l6-6 7 9L1 0Z" fill="#ffe0a2" />
+<path d="M1 0l6-7 2 9-9 5Z" fill="#a96849" />
+</g>
+<g transform="translate(395 235) scale(0.73)">
+<path d="M-8 3l2-13 6-6 7 9 2 9-9 5Z" fill="#e7a05f" />
+<path d="M-6-10l6-6 7 9L1 0Z" fill="#ffe0a2" />
+<path d="M1 0l6-7 2 9-9 5Z" fill="#a96849" />
+</g>
+<g transform="translate(575 191) scale(0.75)">
+<path d="M-8 3l2-13 6-6 7 9 2 9-9 5Z" fill="#e7a05f" />
+<path d="M-6-10l6-6 7 9L1 0Z" fill="#ffe0a2" />
+<path d="M1 0l6-7 2 9-9 5Z" fill="#a96849" />
+</g>
+<g transform="translate(507 183) scale(0.55)">
+<path d="M-8 3l2-13 6-6 7 9 2 9-9 5Z" fill="#e7a05f" />
+<path d="M-6-10l6-6 7 9L1 0Z" fill="#ffe0a2" />
+<path d="M1 0l6-7 2 9-9 5Z" fill="#a96849" />
+</g>
+<g transform="translate(477 226) scale(0.7)">
+<path d="M-8 3l2-13 6-6 7 9 2 9-9 5Z" fill="#e7a05f" />
+<path d="M-6-10l6-6 7 9L1 0Z" fill="#ffe0a2" />
+<path d="M1 0l6-7 2 9-9 5Z" fill="#a96849" />
+</g>
+<g transform="translate(560 200) scale(0.58)">
+<path d="M-8 3l2-13 6-6 7 9 2 9-9 5Z" fill="#e7a05f" />
+<path d="M-6-10l6-6 7 9L1 0Z" fill="#ffe0a2" />
+<path d="M1 0l6-7 2 9-9 5Z" fill="#a96849" />
+</g>
+<path d="M319 177q44-8 100 1 32 7 80-9 41-15 88-18" fill="none" stroke="#e5ccac" stroke-width="1" opacity="0.5"/>
+</svg>

@@ -1,0 +1,319 @@
+package sim
+
+import "math"
+
+// A transient firing-phase sight does not mark terrain explored in a
+// client's durable memory. Only the completed tick is reported to clients.
+func (g *Game) refreshSight() {
+	for _, s := range g.teamSight {
+		clear(s)
+	}
+	for _, e := range g.actors {
+		if e.HP <= 0 || e.Owner <= 0 || e.Kind == "relay" || e.spec.Sight <= 0 {
+			continue
+		}
+		r := int(e.spec.Sight)
+		if e.Kind == "lab" && e.Build >= 1 && !e.Moving && g.byPlayer[e.Owner].Faction == "drift" && g.tick%(8*Hz) < 2*Hz {
+			r = 11
+		}
+		if e.Kind == "observer" && e.still >= 2*Hz {
+			r = 11
+			if g.byPlayer[e.Owner].research.complete {
+				r = 13
+			}
+		}
+		if e.Build < 1 {
+			r = min(2, r)
+		}
+		s := g.teamSight[g.team(e.Owner)]
+		for _, i := range g.world.visibleFrom(g.world.cell(pos(e)), r) {
+			s[i] = 2
+		}
+	}
+}
+
+func (g *Game) reveal() {
+	g.refreshSight()
+	// Only completed visible frames update active and queued intent.
+	for _, e := range g.actors {
+		if e.ord.kind != "attack" && len(e.nextOrders) == 0 {
+			continue
+		}
+		p := g.byPlayer[e.Owner]
+		if e.ord.kind == "attack" {
+			if t := g.alive(e.ord.target); g.canSee(p, t) {
+				e.ord.goal = pos(t)
+			} else {
+				g.loseFocus(e)
+			}
+		}
+		keep := 0
+		for _, n := range e.nextOrders {
+			if n.op == "attack" {
+				if g.sawDeath(p.ID, n.target) {
+					continue
+				}
+				if t := g.alive(n.target); g.canSee(p, t) {
+					n.goal = pos(t)
+				}
+			}
+			e.nextOrders[keep] = n
+			keep++
+		}
+		e.nextOrders = e.nextOrders[:keep]
+	}
+	for _, p := range g.players {
+		for i, s := range g.teamSight[p.Team] {
+			if s == 2 {
+				p.memory[i] = g.world.terrain[i]
+			}
+		}
+	}
+}
+func (g *Game) sawDeath(observer, target int) bool {
+	for _, d := range g.deaths {
+		if d.id == target && d.audience&(1<<observer) != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func (g *Game) loseFocus(e *actor) {
+	if g.sawDeath(e.Owner, e.ord.target) || e.Kind == "suppressor" {
+		setOrder(e, "", vec{}, 0)
+	} else {
+		setOrder(e, "assault", e.ord.goal, 0)
+		e.ord.suspect = true
+	}
+}
+
+func (g *Game) terrainKnown(p *playerState, i int) byte {
+	if i < 0 || i >= len(p.memory) {
+		return '?'
+	}
+	if g.teamSight[p.Team][i] == 2 {
+		return g.world.terrain[i]
+	}
+	if v := p.memory[i]; v == '.' || v == '#' {
+		return v
+	}
+	return '?'
+}
+
+func (g *Game) canSee(p *playerState, target *actor) bool {
+	if target == nil || target.HP <= 0 {
+		return false
+	}
+	// Ownership of a relay does not give sight. Its fixed public waypoint is
+	// in Catalog; capture progress and occupants require actual vision.
+	if target.Owner == p.ID && target.Kind != "relay" {
+		return true
+	}
+	i := g.world.cell(pos(target))
+	return i >= 0 && g.teamSight[p.Team][i] == 2
+}
+
+// audienceAt is sampled when the message occurs, so moving a unit later never
+// discloses an event which happened out of view.
+func (g *Game) audienceAt(p vec) uint16 {
+	i := g.world.cell(p)
+	if i < 0 {
+		return 0
+	}
+	var mask uint16
+	for _, u := range g.players {
+		if g.teamSight[u.Team][i] == 2 {
+			mask |= 1 << u.ID
+		}
+	}
+	return mask
+}
+func (g *Game) emit(kind, text string, point vec, from, target int, mask uint16) {
+	g.emitReport(kind, text, point, from, target, mask, Event{})
+}
+
+func (g *Game) emitReport(kind, text string, point vec, from, target int, mask uint16, meta Event) {
+	for _, p := range g.players {
+		if mask&(1<<p.ID) == 0 {
+			continue
+		}
+		// Reports are local to the recipient. An unseen battle must never
+		// evict a player's alarm, and cosmetic shot bursts yield to alerts.
+		if len(p.events) >= maxEvents {
+			drop := -1
+			for i, old := range p.events {
+				if old.Kind == "shot" {
+					drop = i
+					break
+				}
+			}
+			if drop < 0 && kind == "shot" {
+				continue
+			}
+			drop = max(0, drop)
+			copy(p.events[drop:], p.events[drop+1:])
+			p.events = p.events[:maxEvents-1]
+		}
+		g.nextEvent[p.ID]++
+		ev := meta
+		ev.ID, ev.Tick, ev.Kind, ev.Text, ev.X, ev.Y = g.nextEvent[p.ID], g.tick, kind, text, point.x, point.y
+		if g.canSee(p, g.alive(from)) {
+			ev.From = from
+		}
+		if g.canSee(p, g.alive(target)) {
+			ev.Target = target
+		}
+		p.events = append(p.events, ev)
+	}
+}
+
+// Position stays in the same tile after truncation. One hundredth of a tile
+// is finer than the rendered scene needs and avoids shipping arbitrary 64-bit
+// float mantissas in each of hundreds of entities every snapshot.
+func wirePos(x float64) float64      { return math.Floor(x*100) / 100 }
+func wireProgress(x float64) float64 { return math.Round(x*1000) / 1000 }
+
+func (g *Game) View(id int) State {
+	s := State{Tick: g.tick, EndTick: g.end, W: g.world.width(), H: g.world.width(),
+		Objective: g.objective, Deposits: append([]Objective(nil), g.deposits...), Stations: make([]Station, 0, len(g.stations)),
+		Entities: []Entity{}, Scores: []Score{}, Events: []Event{},
+		Over: g.over, Winner: g.winner, Reason: g.reason}
+	if g.objective == "control" {
+		s.Goal = relayGoal
+	}
+	for _, e := range g.stations {
+		s.Stations = append(s.Stations, Station{X: wirePos(e.X), Y: wirePos(e.Y), Owner: e.Owner})
+	}
+	if id < 1 || id > 8 || g.byPlayer[id] == nil {
+		return s
+	}
+	p := g.byPlayer[id]
+	s.Ore = p.ore
+	s.Technologies = g.technologyView(p)
+	s.Pop, s.Cap = g.used(id)
+	// Reserve slices for this player's visible objects only. Growing a
+	// large []Entity repeatedly used to copy an entire army several times
+	// per snapshot. No storage is shared with a previous or another view.
+	visible := 0
+	relays := make([]*actor, 0, 5)
+	for _, e := range g.actors {
+		if !g.canSee(p, e) {
+			continue
+		}
+		visible++
+		if e.Kind == "relay" {
+			relays = append(relays, e)
+		}
+	}
+	s.Entities = make([]Entity, 0, visible)
+	s.Events = make([]Event, 0, len(p.events))
+	s.Scores = make([]Score, 0, len(g.players))
+	fog := make([]byte, g.world.width()*g.world.width())
+	terrain := make([]byte, len(fog))
+	for i, v := range g.teamSight[p.Team] {
+		switch {
+		case v == 2:
+			fog[i] = '2'
+			terrain[i] = g.world.terrain[i]
+		case p.memory[i] == '.' || p.memory[i] == '#':
+			fog[i] = '1'
+			terrain[i] = p.memory[i]
+		default:
+			fog[i] = '0'
+			terrain[i] = '?'
+		}
+	}
+	s.Fog = string(fog)
+	s.Field = g.fieldView(p)
+	s.Terrain = string(terrain)
+	for _, e := range g.actors {
+		if !g.canSee(p, e) {
+			continue
+		}
+		v := e.Entity
+		v.X, v.Y = wirePos(v.X), wirePos(v.Y)
+		v.Build = wireProgress(v.Build)
+		switch e.Kind {
+		case "relay":
+			n := captureTicks
+			if e.Owner != 0 {
+				n = stealTicks
+			}
+			v.Progress = float64(e.claim) / float64(n)
+		default:
+			if e.Owner == id {
+				if !p.out && e.partner > 0 {
+					v.Cover = g.bastionCoverState(e)
+				}
+				v.Produces = g.produces(p, e.Kind)
+				v.Action = e.ord.kind
+				if e.Kind == "worker" {
+					v.Cargo = e.cargo
+					v.Extracting = e.ord.kind == "mine" && e.work > 0 && e.cargo == 0
+					v.Delivered = e.delivered
+					if e.receiver != 0 && g.canSee(p, g.alive(e.receiver)) {
+						v.Receiver = e.receiver
+					}
+				}
+				if e.cooldown > 0 && e.spec.Damage > 0 && (v.Action == "" || v.Action == "attack" || v.Action == "assault") {
+					v.Action = "engage"
+				}
+				if e.Kind == "hq" {
+					v.Reserve = "ready"
+					if p.reserveGrant > 0 {
+						v.Reserve = "spent"
+					} else if p.reserveTicks > 0 {
+						v.Reserve = "charging"
+						v.ReserveSec = (reserveWait - p.reserveTicks + Hz - 1) / Hz
+					}
+				}
+				if e.spec.Speed > 0 && e.spec.Damage > 0 {
+					for _, r := range relays {
+						if pos(e).sub(pos(r)).len2() <= captureRadius*captureRadius && g.world.clearRay(g.world.cell(pos(e)), g.world.cell(pos(r))) {
+							v.Holding = true
+							break
+						}
+					}
+				}
+				if v.Action == "" {
+					v.Action = "idle"
+				}
+				if o := &e.ord; o.kind == "patrol" {
+					a, b := o.patrol.a, o.patrol.b
+					v.Patrol = &PatrolRoute{AX: wirePos(a.x), AY: wirePos(a.y), BX: wirePos(b.x), BY: wirePos(b.y)}
+				}
+				if e.ord.kind == "move" || e.ord.kind == "assault" || e.ord.kind == "patrol" {
+					v.DX = wirePos(e.ord.goal.x)
+					v.DY = wirePos(e.ord.goal.y)
+				}
+				if t := g.alive(e.ord.target); g.canSee(p, t) {
+					v.Target = t.ID
+				}
+				g.writeProductionView(p, e, &v)
+			}
+		}
+		v.Progress = wireProgress(v.Progress)
+		s.Entities = append(s.Entities, v)
+	}
+	for _, q := range g.players {
+		t := Score{ID: q.ID, Out: q.out, Score: q.score}
+		if q.ID == id || g.over {
+			t.Kills = q.kills
+			t.Mined = q.mined
+			t.Made = q.made
+		}
+		s.Scores = append(s.Scores, t)
+	}
+	for _, e := range p.events {
+		e.X, e.Y = wirePos(e.X), wirePos(e.Y)
+		if !g.canSee(p, g.alive(e.From)) {
+			e.From = 0
+		}
+		if !g.canSee(p, g.alive(e.Target)) {
+			e.Target = 0
+		}
+		s.Events = append(s.Events, e)
+	}
+	return s
+}

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 450 250">
+  <title>Две дамбы: независимые проходы и два тыла</title>
+  <defs><linearGradient id="w" x2="1" y2="1"><stop stop-color="#435f62"/><stop offset="1" stop-color="#264447"/></linearGradient></defs>
+  <path fill="url(#w)" d="M0 0h450v250H0z"/>
+  <path fill="#8fafa4" d="M0 25h80v200H0zM370 25h80v200h-80z"/>
+  <path fill="#a9baaa" d="M67 52h318v39H67zM67 159h318v39H67z"/>
+  <path fill="#d9d9b2" opacity=".65" d="M67 52h318v4H67zM67 159h318v4H67z"/>
+  <path fill="none" stroke="#476964" stroke-width="2" stroke-dasharray="10 7" d="M68 72h314M68 179h314"/>
+  <path fill="#29496e" opacity=".18" d="M95 96h260v57H95z"/>
+  <path fill="none" stroke="#7aa5a9" opacity=".42" stroke-width="2" d="M94 18h260M116 35h219m-235 74h246m-221 12h199m-229 13h261M98 220h256"/>
+  <path fill="none" stroke="#e3cfaa" stroke-width="4" d="M43 72v107m364-107v107"/>
+  <path fill="#dfb466" stroke="#395858" stroke-width="3" d="m225 61 11 11-11 11-11-11zm0 107 11 11-11 11-11-11z"/>
+</svg>

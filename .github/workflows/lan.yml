@@ -1,0 +1,56 @@
+name: SALTWARS 3.9.6 LAN
+on:
+  push:
+    branches: [build-3.9.6-lan]
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a0bda130b6cc5c0d5acf15a401f6bfa5c20c75da
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - name: Test match reports and client sampling
+        run: |
+          echo '{"type":"module"}' > package.json
+          node acceptance/metrics.mjs
+          go test . -run "^TestMetricRound$" -count=1 -v
+          python3 - <<'PY'
+          import urllib.request, urllib.error, re, gzip
+          src = open('metrics.go').read()
+          url, key = [re.search('const '+s+' = "([^"]+)"',src)[1] for s in ('reportURL','reportPublicKey')]
+          req = urllib.request.Request(url,gzip.compress(b'{}'),{'apikey':key,'Content-Type':'application/gzip'})
+          try:
+              urllib.request.urlopen(req,timeout=15)
+          except urllib.error.HTTPError as e:
+              assert e.code == 400, e.code
+          else:
+              raise RuntimeError("empty report accepted")
+          PY
+      - name: Build and verify both editions
+        run: |
+          python3 packaging/release330.py --lite &
+          lite=$!
+          python3 packaging/release330.py
+          wait "$lite"
+          for archive in ../SALTWARS-3.9.6-*-LAN.zip; do
+            unzip -q "$archive" -d "$RUNNER_TEMP/check"
+            (cd "$RUNNER_TEMP/check/$(basename "$archive" -LAN.zip)" && sha256sum -c SHA256SUMS && test -s Windows/SALTWARS.exe && test -s Start-Windows.cmd && sh -c 'chmod +x Linux/saltwars-linux-amd64 && Linux/saltwars-linux-amd64 -version')
+          done
+      - name: Publish portable builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v3.9.6 >/dev/null 2>&1; then
+            gh release download v3.9.6 -p '*-LAN.zip' -D "$RUNNER_TEMP/existing"
+            for f in ../SALTWARS-3.9.6-*-LAN.zip; do cmp "$f" "$RUNNER_TEMP/existing/$(basename "$f")"; done
+            exit 0
+          fi
+          gh release create v3.9.6 ../SALTWARS-3.9.6-{Lite,Full}-LAN.zip --target a0bda130b6cc5c0d5acf15a401f6bfa5c20c75da --title "SALTWARS 3.9.6" --notes "Статистика FPS и матча отправляется в Supabase по умолчанию. Отключается в лобби. Для слабых ПК скачайте Lite-LAN, для полной графики — Full-LAN. Распакуйте архив целиком. На Windows запустите Start-Windows.cmd, на Linux выполните sh ./start-linux.sh. Остальные игроки открывают адрес сервера в браузере."

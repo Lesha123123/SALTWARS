@@ -24,7 +24,7 @@ func (g *Game) localDefenceBuild(tower *actor) bool {
 		found := false
 		q := pos(h)
 		g.neighbors(q, homeThreatRadius, func(enemy *actor) {
-			if !found && enemy.Owner > 0 && enemy.spec.Speed > 0 && enemy.spec.Damage > 0 && g.enemy(tower, enemy) &&
+			if !found && enemy.Owner > 0 && enemy.spec.Speed > 0 && enemy.Kind != "worker" && enemy.spec.Damage > 0 && g.enemy(tower, enemy) &&
 				pos(enemy).sub(q).len2() <= homeThreatRadius*homeThreatRadius && g.canSee(p, enemy) {
 				found = true
 			}

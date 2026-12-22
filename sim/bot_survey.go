@@ -288,7 +288,14 @@ func (g *Game) nearestAutomaticOre(worker *actor) *actor {
 	if p.Bot && p.bot.survey.restricted && worker.ID != p.bot.survey.unit {
 		return g.surveyIdleOre(p, worker, g.oreSurveyEnemies(p))
 	}
-	return g.nearestOre(worker, true)
+	o := g.nearestOre(worker, true)
+	if o == nil && g.world.width() > 89 && !p.Bot {
+		o = g.nearestOreWhere(worker, false, func(t *actor) bool {
+			i := g.world.cell(pos(t))
+			return i >= 0 && p.memory[i] == '.' && !g.alliedReserve(p, t)
+		})
+	}
+	return o
 }
 
 // The second worker is allowed only on this individually verified vein.

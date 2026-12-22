@@ -29,7 +29,7 @@ func init() {
 		"rocket": {Name: "Салют", Desc: "Ракетный залп с уроном по площади. Уязвим вблизи.", Cost: 126, Seconds: 16, Pop: 3, Radius: .38, Sight: 6, Speed: 2.4, Damage: 23, Range: 5},
 		"star":   {Name: "Звезда", Desc: "Каждый выстрел возвращает до 5 щита раненому союзнику рядом.", Cost: 104, Seconds: 13, Pop: 2, Radius: .33, Sight: 6, Speed: 2.25, Damage: 15, Range: 3.3},
 		"borer":  {Name: "Короед", Desc: "Жвалы наносят четырёхкратный урон зданиям.", Cost: 76, Seconds: 10, Pop: 2, Radius: .31, Sight: 5, Speed: 2.7, Damage: 10, Range: 1.15},
-		"nurse":  {Name: "Трутень", Desc: "Лечит соседей вне боя. При гибели замедляет врагов.", Cost: 88, Seconds: 12, Pop: 2, Radius: .32, Sight: 6, Speed: 2.3},
+		"nurse":  {Name: "Трутень", Desc: "Лечит соседей даже в бою. При гибели замедляет врагов.", Cost: 88, Seconds: 12, Pop: 2, Radius: .32, Sight: 6, Speed: 2.3},
 	} {
 		baseSpecs[k] = s
 	}
@@ -222,7 +222,14 @@ func (g *Game) stepSites() {
 			}
 			for _, v := range g.actors {
 				if v.Kind == "nurse" && v != u && v.Owner == u.Owner && v.HP > 0 && distance(pos(v), pos(u)) < 3.6 {
-					heal += 4
+					if g.world.width() > 89 {
+						if !g.world.clearRay(g.world.cell(pos(v)), g.world.cell(pos(u))) {
+							continue
+						}
+						u.HP = min(u.MaxHP, u.HP+4)
+					} else {
+						heal += 4
+					}
 					break
 				}
 			}

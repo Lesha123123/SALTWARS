@@ -23,7 +23,7 @@ func TestLiveBoards(t *testing.T) {
 			c.Expanded = false
 			old := New(c)
 			w := &g.world
-			if w.width() != 2*old.world.width() || len(g.deposits) != 3*len(old.deposits) {
+			if w.width() != 2*old.world.width() || len(g.deposits) != len(old.deposits)+len(w.publicStarts()) {
 				t.Errorf("%s %d: size %d deposits %d vs %d", id, n, w.width(), len(g.deposits), len(old.deposits))
 			}
 			seen := make([]bool, len(w.terrain))

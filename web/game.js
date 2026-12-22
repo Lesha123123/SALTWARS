@@ -179,54 +179,41 @@ function homeMiningView(entities,you,isAlly){
  const base=entities.find(e=>e.kind==='hq'&&e.owner===you&&e.hp>0&&e.build>=.999);
  if(!base)return {base:null,veins:[]};
  const alliedBases=entities.filter(e=>e.kind==='hq'&&e.owner!==you&&e.hp>0&&isAlly(e.owner));
- // Neutral ore has no ownership marker. Identify only the two nearest
+ // Neutral ore has no ownership marker. Identify nearby
  // currently visible home deposits and respect teammates' visible HQs.
  const veins=entities.filter(e=>e.kind==='ore'&&e.owner===0&&e.hp>0&&distance2(e,base)<=homeMineRadius2&&
   !alliedBases.some(h=>distance2(e,h)<=homeMineRadius2));
  veins.sort((a,b)=>distance2(a,base)-distance2(b,base)||a.id-b.id);
- return {base,veins:veins.slice(0,2)};
+ return {base,veins};
 }
 function canSplitWorker(e,you,home){
- return !!home.base&&home.veins.length===2&&readyWorker(e,you)&&distance2(e,home.base)<=homeMineRadius2&&!e.nextOrders?.length&&
+ return !!home.base&&home.veins.length>0&&readyWorker(e,you)&&distance2(e,home.base)<=homeMineRadius2&&!e.nextOrders?.length&&
   (e.action==='idle'||e.action==='mine'&&home.veins.some(v=>v.id===e.target));
 }
-function planTwoMines(entities,chosen,you,home){
- const [a,b]=home.veins;
- const free=[[],[],[]],fixed=[0,0];
+function distributeMiners(entities,chosen,you,home){
+ const veins=home.veins,counts=veins.map(()=>0),moves=veins.map(()=>[]),free=[];
  for(const e of entities){
   if(!readyWorker(e,you))continue;
-  const slot=e.action==='mine'?e.target===a.id?0:e.target===b.id?1:-1:-1;
-  if(chosen.has(e.id)&&canSplitWorker(e,you,home))free[slot<0?2:slot].push(e);
-  else if(slot>=0)fixed[slot]++;
+  const slot=e.action==='mine'?veins.findIndex(v=>v.id===e.target):-1;
+  if(chosen.has(e.id)&&canSplitWorker(e,you,home))free.push({e,slot});
+  else if(slot>=0)counts[slot]++;
  }
- const total=free[0].length+free[1].length+free[2].length;
- let split=0,bestGap=Infinity,bestChanges=Infinity;
- for(let aSlots=0;aSlots<=total;aSlots++){
-  const bSlots=total-aSlots;
-  const gap=Math.abs(fixed[0]+aSlots-fixed[1]-bSlots);
-  const changes=Math.max(0,free[0].length-aSlots)+Math.max(0,free[1].length-bSlots);
-  if(gap<bestGap||gap===bestGap&&changes<bestChanges){split=aSlots;bestGap=gap;bestChanges=changes;}
- }
- const need=[split,total-split],moves=[[],[]];
- const cost=e=>distance2(e,a)-distance2(e,b);
- // If a crew is excessive, transfer the nearest workers to the other
- // vein first. Idle workers fill the remaining places, closest first.
- for(let i=0;i<2;i++){
-  const n=free[i].length;
-  if(n>need[i]){
-   const excess=n-need[i];
-   const ranked=free[i].sort((x,y)=>(i===0?cost(y)-cost(x):cost(x)-cost(y))||x.id-y.id);
-   for(let k=0;k<excess;k++)moves[1-i].push(ranked[k].id);
-   need[1-i]-=excess;
+ // Keep active miners in place when the load is tied.
+ free.sort((a,b)=>(a.slot<0)-(b.slot<0)||a.e.id-b.e.id);
+ for(const {e,slot} of free){
+  const min=Math.min(...counts);
+  let i=slot;
+  if(counts[i]!==min){
+   i=counts.findIndex(n=>n===min);
+   for(let j=i+1;j<counts.length;j++)if(counts[j]===min&&distance2(e,veins[j])<distance2(e,veins[i]))i=j;
+   moves[i].push(e.id);
   }
+  counts[i]++;
  }
- const roomA=Math.max(0,need[0]-free[0].length);
- const idle=free[2].sort((x,y)=>cost(x)-cost(y)||x.id-y.id);
- for(let i=0;i<idle.length;i++)moves[i<roomA?0:1].push(idle[i].id);
  return moves;
 }
 function depletedHomeMines(known,home,state){
- if(!home.base||home.veins.length||known.size!==2)return false;
+ if(!home.base||home.veins.length||!known.size)return false;
  for(const [id,p] of known){
   // A lost fog cell is not evidence that the remembered deposit is gone.
   if(state.fog?.[Math.floor(p.y)*state.w+Math.floor(p.x)]!=='2'||state.entities.some(e=>e.id===id))return false;
@@ -420,7 +407,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
      ${icon('worker')}<b data-field="idle-count"></b><span><small>РАБОЧИЕ</small>Без приказа</span><kbd>Z</kbd>
     </button>
     <button class="game-small game-iconbtn" data-action="lock-camera" title="${arena?'К своему отряду':'К штабу: Home. Shift+H выделяет штаб.'}" aria-label="${arena?'К своему отряду':'К штабу'}">${icon('focus')}<kbd>Home</kbd></button>
-    <button type="button" class="game-small game-iconbtn" data-action="all-units" aria-keyshortcuts="F2" title="Выбрать всех юнитов, включая рабочих (F2)">F2</button>
+    <button type="button" class="game-small game-iconbtn" data-action="all-units" aria-keyshortcuts="F2" title="Выбрать атакующие войска без рабочих (F2)">F2</button>
     <button class="game-small game-iconbtn" data-action="help" title="Справка (F1)" aria-label="Справка">${icon('help')}</button>
     <button class="game-small game-iconbtn" data-action="menu" title="Параметры матча" aria-label="Параметры">${icon('menu')}</button>
    </div>
@@ -519,6 +506,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
  function getSpec(k,owner=you){
   const house=players.get(owner)?.faction;
   let s=(!arena&&rules.sites?.[house]?.[k])||(!arena&&rules.rosters?.[house]?.[k])||rules?.kinds?.[k];
+  if(state?.w>89&&k==='worker')s={...s,damage:5,range:1.1};
   if(s&&state?.w>89&&s.sight)s={...s,sight:s.sight+2,...(k==='tower'?{damage:28,range:6.4,hp:510}:{})};
   if(!arena&&owner===you&&state&&k==='interceptor'&&techState('interception')?.state==='complete')return {...s,speed:4.25};
   if(!arena&&owner===you&&state&&k==='observer'&&techState('deep_sight')?.state==='complete')return {...s,sight:state.w>89?11:9};
@@ -556,7 +544,8 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
  function workers(){return own().filter(e=>e.kind==='worker'&&e.build>=.999);}
  function movers(){return own().filter(e=>mobiles.has(e.kind)&&e.build>=.999);}
  function supportTarget(e){return self(e)&&e.hp>0&&e.build>=.999&&e.kind!=='repairer';}
- function attackers(){return own().filter(e=>e.build>=.999 && mobiles.has(e.kind)&&(getSpec(e.kind).damage>0||['guard','heavy','scout'].includes(e.kind)));}
+ function armed(e){return e.hp>0&&e.build>=.999&&(mobiles.has(e.kind)||e.kind==='tower')&&getSpec(e.kind,e.owner).damage>0;}
+ function attackers(){return own().filter(armed);}
  function crew(site){return state.entities.filter(e=>self(e)&&e.kind==='worker'&&e.action==='mine'&&e.target===site.id);}
  function crewText(n){return n>idealCrew?`Каждому +${n-idealCrew} с за рейс. Разделите рабочих.`:'До 3 рабочих без задержки';}
  function stationText(e){return elimination()?'Не даёт очков в режиме «На выбывание»':e.progress>0?`${e.owner?'Перехват':'Захват'}: ${Math.round(e.progress*100)}%`:e.owner&&allied(e.owner)?'Оставьте бойца в круге для очков':'Держите бойца в круге для захвата';}
@@ -749,7 +738,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   }
  }
  function selectAllUnits(){
-  if(canChoose())changeSelection([...entityById.values()].filter(e=>self(e)&&e.hp>0&&mobiles.has(e.kind)&&e.build>=.999).map(e=>e.id));
+  if(canChoose())changeSelection([...entityById.values()].filter(e=>self(e)&&mobiles.has(e.kind)&&e.kind!=='worker'&&armed(e)).map(e=>e.id));
  }
  function changeSelection(ids,add=false,toggle=false){clearContextReceipt();if(!add)selected.clear();for(const id of ids){if(toggle&&selected.has(id))selected.delete(id);else if(entityById.has(id))selected.add(id);}mode=null;buildSiteSnapshot=null;touchOrders=false;buildMenu=false;queueOpen=false;productionTab='units';if(!helpDone&&stage===0&&workers().length)stage=1;if(!helpDone&&stage===1&&playsBastion()&&own().some(e=>e.kind==='hq')&&state.entities.some(e=>self(e)&&e.kind==='worker'&&e.action==='mine'))stage=2;paintHUD();}
  function call(cmd,marker=null,quiet=false,receipt=null){
@@ -847,17 +836,15 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   if(splitPending)return 'Ждём подтверждения';
   if(!workerViewFresh())return 'Ждём свежий снимок игры';
   if(!homeMining.base)return 'Нужен свой штаб';
-  if(homeMining.veins.length!==2)return 'Нужны две видимые жилы у штаба';
+  if(!homeMining.veins.length)return 'Нужна видимая жила у штаба';
   const eligible=es.filter(e=>canSplitWorker(e,you,homeMining));
   if(!eligible.length)return 'Нужны свободные рабочие или добытчики у штаба';
   if(eligible.some(e=>workerOrders.has(e.id)))return 'Дождитесь предыдущего приказа';
   return '';
  }
  function speakCrews(veins,changed){
-  const [a,b]=veins.map(v=>crew(v).length);
-  const x=Math.max(0,a-idealCrew),y=Math.max(0,b-idealCrew);
-  const penalty=x===y&&x?` Каждому +${x} с за рейс.`:x||y?` Задержка на жилах: +${x}/+${y} с за рейс.`:'';
-  toast(`${changed?'Нюхачи по жилам':'Без новых приказов'}: ${a} + ${b}.${penalty}`,x||y?'warning':'info');
+  const counts=veins.map(v=>crew(v).length),over=counts.some(n=>n>idealCrew);
+  toast((changed?'Нюхачи по жилам · ':'Уже распределены · ')+counts.join(' + ')+(over?' · На жиле больше трёх рабочих, добыча замедлена':''),over?'warning':'info');
  }
  function endSplit(p){
   if(p!==splitPending)return false;
@@ -881,13 +868,13 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   }
  }
  async function splitMines(){
-  if(touch||buildMenu||mode?.kind||attackers().length||!canChoose())return;
+  if(touch||buildMenu||mode?.kind||!canChoose())return;
   const es=workers();
   if(!es.length){toast('Выберите рабочих (J)','warning');return;}
   refreshWorkerOrders();
   const why=splitReason(es);
   if(why){toast(why,splitPending?'info':'warning');return;}
-  const moves=planTwoMines(state.entities,selected,you,homeMining);
+  const moves=distributeMiners(state.entities,selected,you,homeMining);
   if(!moves.some(ids=>ids.length)){
    // A deliberate G on an already split crew is a successful check, not
    // a reason to resend mine or leave the player's guide one step behind.
@@ -912,7 +899,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
  function observeHomeMines(){
   homeMining=homeMiningView(state.entities,you,allied);
   for(const v of homeMining.veins){
-   if(seenHomeMines.size>=2)break;
+
    seenHomeMines.set(v.id,{x:v.x,y:v.y});
   }
  }
@@ -955,7 +942,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
    if(verdict!=='open'){const text=buildWarning(verdict,mixed);toast(text,'warning');placementToast=text;return;}
    call({op:'build',ids:workers().map(e=>e.id),kind,...site},site).then(ok=>{if(ok&&mode===forced){buildMenu=false;setMode(null);}});return;
   }
-  const moving=movers(),working=workers(),fighting=attackers();if(!moving.length){toast('Выберите своих подвижных дронов','warning');return;}
+  const moving=movers(),working=workers(),fighting=attackers();if(!moving.length&&!fighting.length){toast('Выберите своих подвижных дронов','warning');return;}
   let op=forced?.op;
   const fieldAttack=!radarClick&&fighting.length&&(op==='attack'||op==='assault'&&!forced?.station||!op&&contextClick);
   if(!op&&contextClick&&!radarClick&&working.some(e=>e.cargo>0)){
@@ -971,10 +958,17 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
    sendOrder({op:'support',ids,target:t.id},p).then(ok=>{if(ok&&forced&&mode===forced)setMode(null);});return;
   }
   let marked=t;if(!append&&!op&&self(t)&&buildKinds.includes(t.kind)&&t.build<.999&&working.length){call({op:'build',ids:working.map(e=>e.id),kind:t.kind,x:t.x,y:t.y},p);if(touchOrders){touchOrders=false;paintHUD();}return;}if(op==='attack'&&!(t&&t.owner>0&&!allied(t.owner)&&t.kind!=='relay')){toast('Выберите видимого противника','warning');return;}
+  if(op==='assault'&&!arena&&!radarClick&&!forced?.station&&self(t)&&t.kind!=='relay'){
+   if(append){toast('Для огня по своим отпустите Shift','warning');return;}
+   const ids=fighting.filter(e=>e.id!==t.id).map(e=>e.id);
+   if(!ids.length){toast('Выберите другую цель','warning');return;}
+   sendOrder({op:'force-fire',ids,target:t.id},p);setMode(null);return;
+  }
   if(op==='assault'&&!forced?.station&&t?.owner>0&&!allied(t.owner)&&t.kind!=='relay')op='attack';
   if(!op){if(!append&&working.length&&(t?.kind==='ore'||(self(t)&&t.kind==='worker'&&nearby(p,e=>e.kind==='ore'))))op='mine';else if(t?.id && t.owner>0&&!allied(t.owner)&&t.kind!=='relay'&&fighting.length)op='attack';else if(t?.kind==='relay'&&fighting.length)op='assault';else op='move';}
   // A station is passable; stopping in its exact centre hides the drone inside
   // the relay artwork. Approach from the selected squad's side within the ring.
+  if(!moving.length&&op!=='attack'){toast('Укажите цель в пределах дальности вышки','warning');return;}
   if(op==='assault'&&fighting.length){
    const site=objectives.find(v=>Math.hypot(v.x-p.x,v.y-p.y)<.8);
    if(site){
@@ -995,8 +989,8 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
     pending.accepted=true;checkMineWarnings();
    });
   }
-  else if(op==='attack'){if(!fighting.length){toast('Нужны боевые дроны','warning');return;}sendOrder({op,ids:fighting.map(e=>e.id),target:marked.id,...queued},p);}
-  else if(op==='assault'){if(!fighting.length){toast('Нужны боевые дроны','warning');return;}sendOrder({op,ids:moving.map(e=>e.id),...point,...queued},p,!!forced?.station||t?.kind==='relay');}
+  else if(op==='attack'){if(!fighting.length){toast('Нужны боевые дроны','warning');return;}sendOrder({op,ids:(forced?.op==='assault'&&!append&&moving.length&&!arena?moving:fighting).map(e=>e.id),target:marked.id,...queued},p);}
+  else if(op==='assault'){if(!moving.length){toast('Нужны боевые дроны','warning');return;}sendOrder({op,ids:moving.map(e=>e.id),...point,...queued},p,!!forced?.station||t?.kind==='relay');}
   else {sendOrder({op:'move',ids:moving.map(e=>e.id),...point,...queued},p);}
   if(mode)setMode(null);if(touchOrders){touchOrders=false;paintHUD();}
  }
@@ -1218,11 +1212,12 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   else if(w&&buildMenu){title='СТРОИТЕЛЬСТВО';keysHtml=buildKinds.map((k,i)=>button('build:'+k,k,name(k),productionKeys[i],{price:getSpec(k).cost,detail:getSpec(k).desc,reason:locked('build',k),active:mode?.kind===k})).join('')+button('build-back','back','Назад','Esc');}
   else if(m.length){
    const fighting=attackers().length;
-   const secondary=!touch&&w&&!fighting?button('split-mines','ore','Развести нюхачей','G',{detail:'По двум жилам',reason:splitReason(a)}):
-    button('assault','attack','Штурм','A',{reason:fighting?'':'Нужен боевой дрон',active:mode?.op==='assault'});
+   const secondary=
+    button('assault','attack','Штурм','A',{reason:fighting||m.length?'':'Нужен боевой дрон',active:mode?.op==='assault'});
    keysHtml=button('move','move','Движение','M',{active:mode?.op==='move'})+secondary+button('hold','hold','Позиция','H',{detail:'Не преследовать',active:m.every(e=>e.action==='hold')})+button('stop','stop','Стоп','S');
    if(m.some(e=>e.kind==='scout'&&e.hp>0&&e.build>=.999))keysHtml+=button('patrol','patrol','Патруль','C',{detail:'Туда и обратно',active:mode?.op==='patrol'});
    if(m.some(e=>e.kind==='repairer'))keysHtml+=button('support','repairer','Сопровождать','',{detail:'Свой юнит или постройка',active:mode?.op==='support'});
+   if(w&&!touch)keysHtml+=button('split-mines','ore','Развести нюхачей','G',{detail:'По жилам базы',reason:splitReason(a)});
    if(w)keysHtml+=button('mine','mine','Нюхать соль','E',{active:mode?.op==='mine'})+button('build-menu','build','Строить','B');
    if(prod.some(e=>e.build>=.999))keysHtml+=button('rally','rally','Точка сбора','F',{active:mode?.op==='rally',detail:'Только зданиям'});
    if(!arena)keysHtml+=button('ping','ping','Метка','P',{active:mode?.op==='ping'});
@@ -1231,7 +1226,8 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
    title=prod.length>1?`ВЫПУСК · ${prod.length}`:prod.length?'ВЫПУСК':'ПРИКАЗЫ';
    const tech=personalTech(a),research=tech&&techState(tech.id);
    if(prod.some(e=>e.build>=.999))keysHtml+=button('rally','rally','Точка сбора','F',{active:mode?.op==='rally',detail:contextProducers()?'ПКМ по точке':'Поле или радар'});
-   if(b.build<.999)keysHtml+=button('cancel','cancel','Отмена','X',{detail:'Стройка'});
+   if(b.kind==='tower'&&b.build>=.999)keysHtml+=button('assault','attack','Штурм','A',{active:mode?.op==='assault',detail:'Выберите цель'})+button('stop','stop','Стоп','S');
+   if(b.build<.999)keysHtml+=button('cancel','cancel','Отменить стройку','X',{detail:'Вернуть '+Math.round(getSpec(b.kind).cost*.7)+' соли (70%)'});
    keysHtml+=button('ping','ping','Метка','P',{active:mode?.op==='ping'});if(b.kind==='hq'&&prod.length===1)keysHtml+=button('workers','workerAll','Рабочие','J',{detail:'Выбрать всех'});
    if(a.length===1)keysHtml+=upgradeButtons(b);
    if(prod.length){production=true;keysHtml=productionPanel(prod,tech,research,keysHtml);if(research?.state==='researching')measurement=Math.round(clamp(research.progress||0,0,1)*100);}
@@ -1657,7 +1653,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
  }
  function modalHtml(kind){
   if(kind==='help'&&arena)return `<h2 id="game-dialog-title">Справка Стычки</h2><p>Выделяйте бойцов левой кнопкой или рамкой, командуйте правой. «Штурм» даёт приказ идти и вступать в бой. Можно выбрать весь отряд одной кнопкой.</p><p>${teamArena?'У команды соперника не должно остаться бойцов.':'Уничтожьте отряд соперника.'} Через 50 секунд бой заканчивается вничью, если остались силы с обеих сторон. Перед следующим боем отряды выставляются заново.</p><p>В паузе можно заменить один слот или оставить состав. ${teamArena?'Союзник и соперники не видят ваш выбор.':'Соперник не видит ваш выбор.'} Всего до трёх боёв.</p><button type="button" class="game-modal-primary" data-action="dismiss-modal" data-primary>К бою</button>`;
-  if(kind==='help')return `<h2 id="game-dialog-title">Полевой справочник</h2>${arena?'':(rules.factions||[]).map(f=>`<p><b>${safe(f.name)}</b> · ${safe(f.desc)}</p>`).join('')}<p>Нюхайте соль, собирайте дронов и удерживайте точки контроля (ретрансляторы). Выиграйте очками контроля или уничтожьте все здания противника. Через минуту после потери штаба оставшиеся здания видны врагам.</p><div class="game-help-grid"><div><b>Управление отрядом</b><p><kbd>ЛКМ</kbd> Клик или рамка; <kbd>Shift</kbd> добавляет. В смешанном выделении <kbd>Shift</kbd> + клик по типу или <kbd>Shift + Enter</kbd> оставляет только своих раненых этого типа.</p><p><kbd>ПКМ</kbd> На землю — движение, на жилу — добыча, на врага — атака.</p><p>Сварщики Мартена: <kbd>ПКМ</kbd> по своей цели или кнопка «Сопровождать». После сближения ремонтируют на месте.</p><p><kbd>Ctrl</kbd> или <kbd>Shift</kbd> + <kbd>1…9</kbd> записать группу, <kbd>1…9</kbd> выбрать. Двойное нажатие перемещает камеру. При возврате в тот же матч группы восстанавливаются в этом браузере.</p><p><kbd>M</kbd> движение, <kbd>A</kbd> штурм, <kbd>H</kbd> держать позицию, <kbd>S</kbd> стоп. <kbd>Shift</kbd> + приказ добавляет шаг; Shift + клик по «Позиция» завершает маршрут. Backspace убирает последний ожидающий шаг, не прерывая текущий.</p><p><kbd>J</kbd> все рабочие. <kbd>Z</kbd> или клик по «Без приказа» — к следующему свободному. <kbd>Shift + Z</kbd> или Shift + клик — выбрать всех свободных без перемещения камеры.</p><p><kbd>V</kbd> разведчик. <kbd>C</kbd> + точка: патруль туда и обратно без огня; <kbd>S</kbd> отменяет. <kbd>B</kbd> стройка, <kbd>Q W R</kbd> выбор. У зданий: <kbd>ПКМ</kbd> по полю или радару ставит точку сбора, если выбраны только готовые производящие здания. При смешанном выборе <kbd>ПКМ</kbd> командует дронами, <kbd>F</kbd> ставит точку зданиям. <kbd>X</kbd> заказы, <kbd>U</kbd> технология. В производстве <kbd>Shift</kbd> + клик или клавиша карточки ${playsBastion()?'создаёт 3 заказа. В каждом Звене два дрона.':'заказывает сразу троих.'}</p>${touch?'':'<p><kbd>J → G</kbd> распределить свободных рабочих и добытчиков по двум видимым жилам у своего штаба.</p>'}${active?.config?.mode==='teams'&&[...players.values()].some(p=>p.id!==you&&allied(p.id))?'<p>Союзные склады: рабочий может сдать груз в готовый видимый склад союзника, если туда ближе по известному пути. Соль получает владелец рабочего.</p>':''}</div><div><b>Оборона и контрсостав</b><p>Разведчик заранее замечает налёт. Если вражеский боевой дрон виден в 9 клетках от вашего готового штаба, рабочие строят вышку в 6 клетках от него в 3,2 раза быстрее.</p>${playsBastion()?'<p>Штаб → «Юниты» → «Звено»: один оплаченный заказ Стража и Щитовика. Двигайте звено вместе по земле: разошедшиеся напарники не прикрывают друг друга. Для осады постройте Цех, он выпускает только «Геркулеса».</p>':'<p>Против группы Стражей попробуйте выпуск двух Стражей, затем Тарана и прикрытия. Один склад освобождает достаточно мест для первого смешанного отряда; второй цех можно строить после первого Тарана.</p>'}<b>Камера и сигналы</b><p>Край поля или стрелки — обзор. Колесо — масштаб к курсору; средняя кнопка — перетаскивание.</p><p><kbd>F2</kbd> все юниты, <kbd>Home</kbd> к базе, <kbd>Shift + H</kbd> выбрать штаб. <kbd>+</kbd> / <kbd>−</kbd> масштаб. <kbd>Пробел</kbd> к угрозе. <kbd>P</kbd> метка${teamSignals()?' союзникам':''}.</p>${teamSignals()?'<p>После <kbd>P</kbd>: <kbd>Q</kbd> атакую, <kbd>W</kbd> защищаю, <kbd>R</kbd> помощь. ЛКМ ставит метку, Esc отменяет. Нажмите ✓ на свежей метке союзника, чтобы дать ему знать «Принял».</p>':''}<p>Корпус показывает фракцию. Значок у здоровья: квадрат — ваш, круг — союзник, треугольник — противник. В командах цвет значка общий для стороны. Радар: ЛКМ перемещает камеру. В режиме «Удержание точек» кнопки под счётом переносят камеру к точкам контроля без приказа. В тумане показан только последний завершённый владелец. Янтарные точки — месторождения. Цвет ромба показывает владельца точки, пунктир — точка вне обзора. Красная волна — атака, голубая — метка.</p></div></div><button type="button" class="game-modal-primary" data-action="dismiss-modal" data-primary>К операции</button>`;
+  if(kind==='help')return `<h2 id="game-dialog-title">Полевой справочник</h2>${arena?'':(rules.factions||[]).map(f=>`<p><b>${safe(f.name)}</b> · ${safe(f.desc)}</p>`).join('')}<p>Нюхайте соль, собирайте дронов и удерживайте точки контроля (ретрансляторы). Выиграйте очками контроля или уничтожьте все здания противника. Через минуту после потери штаба оставшиеся здания видны врагам.</p><div class="game-help-grid"><div><b>Управление отрядом</b><p><kbd>ЛКМ</kbd> Клик или рамка; <kbd>Shift</kbd> добавляет. В смешанном выделении <kbd>Shift</kbd> + клик по типу или <kbd>Shift + Enter</kbd> оставляет только своих раненых этого типа.</p><p><kbd>ПКМ</kbd> На землю — движение, на жилу — добыча, на врага — атака.</p><p>Сварщики Мартена: <kbd>ПКМ</kbd> по своей цели или кнопка «Сопровождать». После сближения ремонтируют на месте.</p><p><kbd>Ctrl</kbd> или <kbd>Shift</kbd> + <kbd>1…9</kbd> записать группу, <kbd>1…9</kbd> выбрать. Двойное нажатие перемещает камеру. При возврате в тот же матч группы восстанавливаются в этом браузере.</p><p><kbd>M</kbd> движение, <kbd>A</kbd> штурм, <kbd>H</kbd> держать позицию, <kbd>S</kbd> стоп. <kbd>Shift</kbd> + приказ добавляет шаг; Shift + клик по «Позиция» завершает маршрут. Backspace убирает последний ожидающий шаг, не прерывая текущий.</p><p><kbd>J</kbd> все рабочие. <kbd>Z</kbd> или клик по «Без приказа» — к следующему свободному. <kbd>Shift + Z</kbd> или Shift + клик — выбрать всех свободных без перемещения камеры.</p><p><kbd>V</kbd> разведчик. <kbd>C</kbd> + точка: патруль туда и обратно без огня; <kbd>S</kbd> отменяет. <kbd>B</kbd> стройка, <kbd>Q W R</kbd> выбор. У зданий: <kbd>ПКМ</kbd> по полю или радару ставит точку сбора, если выбраны только готовые производящие здания. При смешанном выборе <kbd>ПКМ</kbd> командует дронами, <kbd>F</kbd> ставит точку зданиям. <kbd>X</kbd> заказы, <kbd>U</kbd> технология. В производстве <kbd>Shift</kbd> + клик или клавиша карточки ${playsBastion()?'создаёт 3 заказа. В каждом Звене два дрона.':'заказывает сразу троих.'}</p>${touch?'':'<p><kbd>J → G</kbd> распределить свободных рабочих и добытчиков по видимым жилам у своего штаба.</p>'}${active?.config?.mode==='teams'&&[...players.values()].some(p=>p.id!==you&&allied(p.id))?'<p>Союзные склады: рабочий может сдать груз в готовый видимый склад союзника, если туда ближе по известному пути. Соль получает владелец рабочего.</p>':''}</div><div><b>Оборона и контрсостав</b><p>Разведчик заранее замечает налёт. Если вражеский боевой дрон виден в 9 клетках от вашего готового штаба, рабочие строят вышку в 6 клетках от него в 3,2 раза быстрее.</p>${playsBastion()?'<p>Штаб → «Юниты» → «Звено»: один оплаченный заказ Стража и Щитовика. Двигайте звено вместе по земле: разошедшиеся напарники не прикрывают друг друга. Для осады постройте Цех, он выпускает только «Геркулеса».</p>':'<p>Против группы Стражей попробуйте выпуск двух Стражей, затем Тарана и прикрытия. Один склад освобождает достаточно мест для первого смешанного отряда; второй цех можно строить после первого Тарана.</p>'}<b>Камера и сигналы</b><p>Край поля или стрелки — обзор. Колесо — масштаб к курсору; средняя кнопка — перетаскивание.</p><p><kbd>F2</kbd> атакующие войска без рабочих. <kbd>A</kbd> и щелчок по своей цели — огонь по своим. Вышки тоже могут атаковать по приказу. <kbd>X</kbd> отменяет стройку и возвращает 70% соли.  <kbd>Home</kbd> к базе, <kbd>Shift + H</kbd> выбрать штаб. <kbd>+</kbd> / <kbd>−</kbd> масштаб. <kbd>Пробел</kbd> к угрозе. <kbd>P</kbd> метка${teamSignals()?' союзникам':''}.</p>${teamSignals()?'<p>После <kbd>P</kbd>: <kbd>Q</kbd> атакую, <kbd>W</kbd> защищаю, <kbd>R</kbd> помощь. ЛКМ ставит метку, Esc отменяет. Нажмите ✓ на свежей метке союзника, чтобы дать ему знать «Принял».</p>':''}<p>Корпус показывает фракцию. Значок у здоровья: квадрат — ваш, круг — союзник, треугольник — противник. В командах цвет значка общий для стороны. Радар: ЛКМ перемещает камеру. В режиме «Удержание точек» кнопки под счётом переносят камеру к точкам контроля без приказа. В тумане показан только последний завершённый владелец. Янтарные точки — месторождения. Цвет ромба показывает владельца точки, пунктир — точка вне обзора. Красная волна — атака, голубая — метка.</p></div></div><button type="button" class="game-modal-primary" data-action="dismiss-modal" data-primary>К операции</button>`;
   return `<h2 id="game-dialog-title">Параметры матча</h2><p>Открытое меню не ставит сетевую игру на паузу.</p>${qualityControls()}${cameraControls()}<button type="button" class="game-setting" data-action="help"><span>${icon('help')}<span><b>Полевой справочник</b><small>Мышь, клавиши и подсказки</small></span></span>${icon('chevron')}</button>${arena?'':`<button type="button" class="game-setting" data-action="reset-guide"><span>${icon('flag')}<span><b>Показать подсказки</b><small>Заново пройти краткое введение</small></span></span>${icon('chevron')}</button>`}<button type="button" class="game-modal-primary" data-action="dismiss-modal" data-primary>Продолжить</button>`;
  }
  function openModal(kind){clearContextReceipt();interruptHomeContact();if(mode?.op==='ping'&&teamSignals())setMode(null);hideEntityTip();if(!modal)oldFocus=document.activeElement;modal=kind;if(arena)updateArenaSelection();keys.clear();pointer=null;hover=null;fields.modal.innerHTML=`<div class="game-modal-backdrop" data-action="dismiss-modal"><section class="game-modal" role="dialog" aria-modal="true" aria-labelledby="game-dialog-title"><button type="button" class="game-modal-close" data-action="dismiss-modal" aria-label="Закрыть">${icon('cancel')}</button><span class="game-overline">${safe(TITLE.toUpperCase())} · СИСТЕМЫ УПРАВЛЕНИЯ</span>${modalHtml(kind)}</section></div>`;fields.modal.querySelector(kind==='help'?'.game-modal-close':'[data-primary]')?.focus();}
@@ -1722,7 +1718,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   case 'cancel-order':{const [id,target]=arg.split(',').map(Number),b=entityById.get(id);
    if(self(b)&&b.orders?.some(o=>o.id===target))call({op:'cancel',ids:[id],target});return;}
   case 'clear-rally':{const b=entityById.get(+arg);if(self(b)&&b.rally)call({op:'rally',ids:[b.id],kind:'clear'});return;}
-  case 'cancel':{const list=own(),b=list.length===1&&list[0];if(b&&buildings.has(b.kind)&&b.build<.999)call({op,ids:[b.id]});else if(!movers().length)execute('orders');return;}
+  case 'cancel':{const list=own(),b=list.length===1&&list[0];if(b&&buildings.has(b.kind)&&b.build<.999)call({op,ids:[b.id]}).then(ok=>{if(ok)toast('Возвращено '+Math.round(getSpec(b.kind).cost*.7)+' соли')});else if(!movers().length)execute('orders');return;}
   case 'rally':if(!producers().some(e=>e.build>=.999)){toast('Выберите готовый штаб или цех','warning');return;}break;
   case 'hold':{const ids=movers().map(e=>e.id);if(ids.length)call({op,ids,...(append?{append:true}:{})});else toast('Выберите своих дронов','warning');setMode(null);return;}
   case 'undo-step':{
@@ -1731,11 +1727,11 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
    undoStepPending=true;paintHUD();
    call({op,ids}).then(()=>{undoStepPending=false;if(!destroyed)paintHUD();});return;
   }
-  case 'stop':{const ids=movers().map(e=>e.id);if(ids.length)call({op,ids});else toast('Выберите своих дронов','warning');setMode(null);return;}
+  case 'stop':{const ids=own().filter(e=>mobiles.has(e.kind)||e.kind==='tower').map(e=>e.id);if(ids.length)call({op,ids});else toast('Выберите своих дронов','warning');setMode(null);return;}
   case 'split-mines':void splitMines();return;
   case 'support':if(!movers().some(e=>e.kind==='repairer')){toast('Для сопровождения нужен ремонтник','warning');return;}break;
   case 'mine':if(!workers().length){toast('Нюхать соль могут только рабочие','warning');return;}break;
-  case 'assault':if(!attackers().length){toast('Нужен боевой дрон','warning');return;}break;
+  case 'assault':if(!attackers().length&&!movers().length){toast('Нужен боевой дрон','warning');return;}break;
   case 'patrol':if(!scouts().length){toast('Для патруля выберите разведчиков','warning');return;}break;
   case 'move':if(!movers().length){toast('Выберите своих подвижных дронов','warning');return;}break;
   case 'ping-type':if(teamSignals()&&canChoose()&&mode?.op==='ping')setMode(choosePingMode(mode,arg));return;

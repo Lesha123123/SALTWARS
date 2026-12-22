@@ -416,7 +416,7 @@ function layer(field,raw,w,h){
 const TAU=Math.PI*2;
 export const buildings=new Set(['hq','yard','depot','tower','node','lab']);
 export const mobiles=new Set(['rocket','star','nurse','borer','worker','scout','guard','heavy','repairer','interceptor','observer','bulwark','guide','pulse','suppressor','shield']);
-export const buildKinds=['yard','depot','tower','node','lab'];
+export const buildKinds=['yard','depot','tower','node','lab','hq'];
 const rock=['#6f7776','#78817e','#888c81','#687372','#92958a'];
 const salt=['#adb1a1','#b5b8a5','#bec0aa','#c3c4b1','#c8c8b8','#cfcfbe','#d5d4c3','#d9d9c8'];
 const miniSalt=['#a99d87','#aca089','#b1a58d','#a59982','#a89b84','#aea18a','#a79c86','#ab9f8b'];

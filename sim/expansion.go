@@ -3,7 +3,7 @@ package sim
 import "math"
 
 // Keep map artwork, shutters and collision cells in one coordinate system.
-func (g *Game) expandBoard() {
+func (g *Game) expandBoard(id string) {
 	w := &g.world
 	n := w.width()
 	old := w.terrain
@@ -39,52 +39,65 @@ func (g *Game) expandBoard() {
 	for _, e := range g.actors {
 		if e.Kind == "ore" {
 			ore = append(ore, e)
-			g.deposits = append(g.deposits, Objective{X: wirePos(e.X), Y: wirePos(e.Y)})
+			e.HP *= 3
+			e.MaxHP = e.HP
 		}
 	}
-	// Keep the start of each mining route short and leave passage between deposits.
-	for _, e := range ore {
-		axis := w.middle().sub(pos(e)).unit()
-		if axis.len2() < .1 {
-			axis = vec{1, 0}
+	// Reuse each map's deposit values. Place the home group in a shallow arc
+	// with its open side facing the HQ. Vacant starts have identical deposits.
+	count, stride := 2, 2
+	if fixedBoard(id) {
+		count, stride = 3, 3
+	}
+	if id == reservoirMap {
+		stride = 6
+	}
+	for i, h := range w.publicStarts() {
+		group := ore[i*stride : i*stride+count]
+		axis := pos(group[0]).sub(h).unit()
+		if count == 3 {
+			axis = pos(group[1]).sub(h).unit()
 		}
-		for _, side := range []float64{-1, 1} {
-			found := false
-			for ring := 0; ring < 18 && !found; ring++ {
-				for j := 0; j < 24; j++ {
-					a := side * (math.Pi/2 + float64((j+1)/2)*math.Pi/12*(1-2*float64(j%2)))
-					v := vec{axis.x*math.Cos(a) - axis.y*math.Sin(a), axis.x*math.Sin(a) + axis.y*math.Cos(a)}
-					q := pos(e).add(v.scale(3.3 + float64(ring)))
-					if !w.terrainFits(q, 1.23) || !w.clearRay(w.cell(pos(e)), w.cell(q)) {
-						continue
-					}
-					free := true
-					for _, h := range w.publicStarts() {
-						if distance(h, q) < 3.15 {
-							free = false
-							break
-						}
-					}
-					for _, s := range g.actors {
-						if distance(pos(s), q) < s.spec.Radius+2.35 {
-							free = false
-							break
-						}
-					}
-					if free {
-						g.addDeposit(q, e.HP, e.rich)
-						found = true
-						break
-					}
-				}
+		for j := 0; j <= count; j++ {
+			angle := (float64(j) - float64(count)/2) * .49
+			v := vec{axis.x*math.Cos(angle) - axis.y*math.Sin(angle), axis.y*math.Cos(angle) + axis.x*math.Sin(angle)}
+			q := h.add(v.scale(5.2))
+			if j == count {
+				g.addDeposit(q, group[0].HP, false)
+			} else {
+				group[j].X, group[j].Y = q.x, q.y
 			}
+		}
+	}
+	g.deposits = nil
+	for _, e := range g.solids {
+		if e.Kind == "ore" {
+			g.deposits = append(g.deposits, Objective{X: wirePos(e.X), Y: wirePos(e.Y)})
 		}
 	}
 }
 
+func (g *Game) updateHQ(p *playerState) bool {
+	h := g.alive(p.hq)
+	if h == nil || h.Build < 1 {
+		for _, b := range g.solids {
+			if b.Owner == p.ID && b.Kind == "hq" && b.HP > 0 && b.Build >= 1 {
+				p.hq, p.home = b.ID, pos(b)
+				if p.exposeAt > 0 {
+					g.emit("ready", "Штаб восстановлен. Постройки снова скрывает туман войны.", p.home, 0, 0, 1<<p.ID)
+				}
+				p.exposeAt = 0
+				return true
+			}
+		}
+		return false
+	}
+	return true
+}
+
 func (g *Game) checkBases() {
 	for _, p := range g.players {
-		if p.out || g.alive(p.hq) != nil {
+		if p.out || g.updateHQ(p) {
 			continue
 		}
 		left := false

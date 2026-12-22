@@ -9,7 +9,7 @@ const (
 )
 
 var baseSpecs = map[string]Spec{
-	"hq":          {Name: "Штаб", Desc: "Принимает соль, даёт 12 мест. Через минуту после потери штаба враг увидит оставшиеся здания.", HP: 1150, Radius: 1.25, Sight: 9, Produces: []string{"worker", "scout"}},
+	"hq":          {Name: "Штаб", Desc: "Принимает соль, даёт 12 мест. Через минуту после потери штаба враг увидит оставшиеся здания.", Cost: 250, Seconds: 40, HP: 1150, Radius: 1.25, Sight: 9, Produces: []string{"worker", "scout"}},
 	"yard":        {Name: "Сборочный цех", Desc: "Собирает боевые дроны и специалистов фракции. Несколько цехов работают параллельно.", Cost: 100, Seconds: 15, Radius: .87, Sight: 5, HP: 450, Produces: []string{"guard", "heavy"}},
 	"depot":       {Name: "Склад", Desc: "Даёт 8 мест и принимает соль ближе к жиле. Общий предел — 36 мест.", Cost: 75, Seconds: 11, Radius: .69, Sight: 4, HP: 310},
 	"tower":       {Name: "Вышка", Desc: "Стреляет после завершения. Стройка в пределах 6 клеток от своего готового штаба ускоряется в 3,2 раза, пока в 9 клетках от штаба виден вражеский боевой дрон.", Cost: 115, Seconds: 17, Radius: .66, Range: 5.2, Sight: 6, HP: 410, Damage: 22},
@@ -77,7 +77,7 @@ func specFor(faction, kind string) Spec {
 	}
 	switch faction {
 	case "forge":
-		if kind == "yard" || kind == "depot" || kind == "tower" || kind == "lab" || kind == "node" {
+		if kind == "hq" || kind == "yard" || kind == "depot" || kind == "tower" || kind == "lab" || kind == "node" {
 			s.Seconds *= .80
 		}
 	case "prism":

@@ -44,7 +44,7 @@ func (g *Game) reveal() {
 		}
 		p := g.byPlayer[e.Owner]
 		if e.ord.kind == "attack" {
-			if t := g.alive(e.ord.target); g.canSee(p, t) {
+			if t := g.alive(e.ord.target); g.canSee(p, t) && (e.Kind != "tower" || g.canFireAt(e, t)) {
 				e.ord.goal = pos(t)
 			} else {
 				g.loseFocus(e)
@@ -83,7 +83,7 @@ func (g *Game) sawDeath(observer, target int) bool {
 }
 
 func (g *Game) loseFocus(e *actor) {
-	if g.sawDeath(e.Owner, e.ord.target) || e.Kind == "suppressor" {
+	if e.Kind == "tower" || g.sawDeath(e.Owner, e.ord.target) || e.Kind == "suppressor" {
 		setOrder(e, "", vec{}, 0)
 	} else {
 		setOrder(e, "assault", e.ord.goal, 0)
@@ -282,7 +282,7 @@ func (g *Game) View(id int) State {
 						v.ReserveSec = (reserveWait - p.reserveTicks + Hz - 1) / Hz
 					}
 				}
-				if e.spec.Speed > 0 && e.spec.Damage > 0 {
+				if fighter(e) {
 					for _, r := range relays {
 						if pos(e).sub(pos(r)).len2() <= captureRadius*captureRadius && g.world.clearRay(g.world.cell(pos(e)), g.world.cell(pos(r))) {
 							v.Holding = true

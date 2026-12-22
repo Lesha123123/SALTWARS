@@ -214,7 +214,7 @@ func TestRefunds(t *testing.T) {
 	}
 	steps(g, 20)
 	y := firstActor(g, 2, "yard")
-	expected := p.ore + int(math.Floor(float64(y.spec.Cost)*(.75-.45*y.Build)))
+	expected := p.ore + int(math.Round(float64(y.spec.Cost)*.7))
 	cancel := Command{Op: "cancel", IDs: []int{y.ID}}
 	if err := g.Command(2, cancel); err != nil {
 		t.Fatal(err)

@@ -130,7 +130,15 @@ func (g *Game) enqueueProduction(p *playerState, selected []*actor, kind string,
 // neighbor by accident. Target zero keeps the old single-building UI route.
 func (g *Game) cancelProduction(p *playerState, b *actor, target int) error {
 	if target == 0 && b.Build < 1 {
-		p.refund(int(float64(b.spec.Cost) * (.75 - .45*b.Build)))
+		p.refund((7*b.spec.Cost + 5) / 10)
+		for _, u := range g.actors {
+			if u.HP > 0 && u.Owner == p.ID && u.ord.kind == "build" && u.ord.target == b.ID {
+				u.ord = order{}
+				if len(u.nextOrders) == 0 {
+					g.resumeMining(u)
+				}
+			}
+		}
 		b.HP = 0
 		g.grid.dirty = true
 		return nil

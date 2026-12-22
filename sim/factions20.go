@@ -203,7 +203,7 @@ func (g *Game) stepRepairs() {
 		return
 	}
 	for _, e := range g.actors {
-		if e.Kind != "repairer" || e.HP <= 0 || e.ord.kind != "" && e.ord.kind != "hold" && e.ord.kind != "support" || e.marching {
+		if e.Kind != "repairer" || e.HP <= 0 || e.ord.kind != "" && e.ord.kind != "hold" && e.ord.kind != "support" && e.ord.kind != "assault" || e.marching {
 			continue
 		}
 		p := g.byPlayer[e.Owner]

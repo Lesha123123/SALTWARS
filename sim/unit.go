@@ -29,6 +29,8 @@ func mineTicks(n int) int { return workTicks + max(0, n-idealCrew)*Hz }
 
 func (g *Game) stepUnit(e *actor) {
 	switch e.ord.kind {
+	case "":
+		g.guardStep(e)
 	case "support":
 		g.stepSupport(e)
 	case "mine":
@@ -37,6 +39,9 @@ func (g *Game) stepUnit(e *actor) {
 		t := g.alive(e.ord.target)
 		if t == nil || t.Build == 1 {
 			e.ord = order{}
+			if len(e.nextOrders) == 0 {
+				g.resumeMining(e)
+			}
 			return
 		}
 		if !g.reach(e, t, interactionRange(e, t)) && e.ord.failed >= maxPlanRetries {
@@ -52,6 +57,9 @@ func (g *Game) stepUnit(e *actor) {
 			e.ord = order{}
 		}
 	case "assault":
+		if g.followLine(e) {
+			return
+		}
 		if e.contactReady {
 			g.walkTo(e, e.contactPoint, e.spec.Range+e.contactRadius*.58)
 		} else if g.walk(e, e.ord.goal) || e.ord.failed >= maxPlanRetries {
@@ -232,6 +240,13 @@ func (g *Game) nearestDrop(e *actor) *actor {
 	}
 	return best
 }
+func (g *Game) resumeMining(e *actor) {
+	if o := g.nearestAutomaticOre(e); o != nil {
+		setOrder(e, "mine", vec{}, o.ID)
+	} else if e.cargo > 0 {
+		setOrder(e, "mine", vec{}, 0)
+	}
+}
 func (g *Game) mineStep(e *actor) {
 	p := g.byPlayer[e.Owner]
 	if e.cargo > 0 {
@@ -325,6 +340,18 @@ func (g *Game) bestEnemyExcept(e *actor, r float64, ignore int) *actor {
 			return
 		}
 		prio := -math.Sqrt(d2)
+		if g.world.width() > 89 {
+			if frontline(t) && d2 <= 25 {
+				prio += 1.75
+			}
+			if g.canFireAt(e, t) {
+				prio += r
+			}
+			if prio > priority {
+				priority, best = prio, t
+			}
+			return
+		}
 		// Prefer finishing a contact over pivoting for a fractional distance gain.
 		// Sight, range and ray checks above always take precedence.
 		if r == e.spec.Range && e.spec.Speed > 0 && e.autoFocus == t.ID && g.tick <= e.focusUntil {
@@ -372,6 +399,8 @@ func (g *Game) fire(e, t *actor) {
 	}
 	slowUntil := 0
 	switch e.Kind {
+	case "worker":
+		e.cooldown = 13
 	case "borer":
 		e.cooldown = 10
 		if t.spec.Speed == 0 {
@@ -520,7 +549,9 @@ func (g *Game) resolveDamage(source, target *actor, damage int) {
 		target.HP = 0 // outcome of a simultaneous salvo is independent of overkill order
 	}
 	g.deaths = append(g.deaths, seenDeath{id: target.ID, audience: g.audienceAt(pos(target))})
-	g.byPlayer[source.Owner].kills++
+	if g.enemy(source, target) {
+		g.byPlayer[source.Owner].kills++
+	}
 	if g.objective != SkirmishObjective {
 		g.fallen(target)
 	}

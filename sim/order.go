@@ -151,6 +151,22 @@ func (g *Game) Command(id int, c Command) error {
 			goal = g.spaceFormationSlot(p, e, goal, slots[:n])
 			slots[n] = formationSlot{goal, e.spec.Radius}
 			op := c.Op
+			if op == "assault" && g.world.width() > 89 {
+				lead := g.leader(e, sel)
+				if e.spec.Damage == 0 && lead == nil {
+					lead = g.leader(e, g.actors)
+				}
+				if lead != nil && (e.spec.Damage == 0 || (!frontline(e) && frontline(lead) && e.Kind != "worker")) {
+					applyManual(e, c.Append, op, goal, lead.ID)
+					n++
+					continue
+				}
+				if e.spec.Damage == 0 {
+					applyManual(e, c.Append, "hold", vec{}, 0)
+					n++
+					continue
+				}
+			}
 			if e.spec.Damage == 0 && op == "assault" {
 				op = "move"
 			}
@@ -160,21 +176,38 @@ func (g *Game) Command(id int, c Command) error {
 		if n == 0 {
 			return fmt.Errorf("Эти объекты не передвигаются")
 		}
-	case "attack":
+	case "attack", "force-fire":
 		t := g.alive(c.Target)
-		if !g.canSee(p, t) || t.Owner == 0 || g.team(t.Owner) == p.Team || t.Kind == "relay" {
+		if !g.canSee(p, t) || t.Owner == 0 || t.Kind == "relay" || (c.Op == "force-fire" && (t.Owner != id || g.objective == SkirmishObjective || c.Append)) || (c.Op == "attack" && g.team(t.Owner) == p.Team) {
 			return fmt.Errorf("Здесь нет видимой вражеской цели")
 		}
 		n := 0
 		for _, e := range sel {
+			if e == t || e.Build < 1 {
+				continue
+			}
+			if e.Kind == "tower" && g.canFireAt(e, t) && !c.Append {
+				applyManual(e, false, "attack", pos(t), t.ID)
+				n++
+				continue
+			}
 			if e.spec.Speed <= 0 || e.spec.Damage <= 0 {
 				continue
 			}
 			applyManual(e, c.Append, "attack", pos(t), t.ID)
 			n++
 		}
+		if n > 0 && c.Op == "attack" && !c.Append && g.world.width() > 89 {
+			for _, u := range sel {
+				if u.spec.Damage == 0 && u.spec.Speed > 0 {
+					if lead := g.leader(u, sel); lead != nil {
+						applyManual(u, false, "assault", pos(t), lead.ID)
+					}
+				}
+			}
+		}
 		if n == 0 {
-			return fmt.Errorf("Для атаки нужны боевые юниты")
+			return fmt.Errorf("Нет бойцов или цель вне досягаемости вышки")
 		}
 	case "support":
 		return g.commandSupport(p, sel, c.Target)
@@ -208,7 +241,12 @@ func (g *Game) Command(id int, c Command) error {
 		for _, e := range sel {
 			if e.Kind == "worker" {
 				e.blocked, e.blockedUntil = 0, 0
-				applyManual(e, false, "mine", vec{}, t.ID)
+				if e.ord.kind != "mine" || e.ord.target != t.ID || e.cargo > 0 {
+					applyManual(e, false, "mine", vec{}, t.ID)
+				} else {
+					e.nextOrders = nil
+					resetRoute(&e.ord)
+				}
 				n++
 			}
 		}
@@ -226,7 +264,7 @@ func (g *Game) Command(id int, c Command) error {
 			return fmt.Errorf("Для строительства нужен рабочий")
 		}
 		switch c.Kind {
-		case "node", "lab", "yard", "depot", "tower":
+		case "hq", "node", "lab", "yard", "depot", "tower":
 		default:
 			return fmt.Errorf("Такую постройку нельзя возвести")
 		}
@@ -291,7 +329,7 @@ func (g *Game) Command(id int, c Command) error {
 	case "stop":
 		n := 0
 		for _, e := range sel {
-			if e.spec.Speed > 0 {
+			if e.spec.Speed > 0 || e.Kind == "tower" {
 				applyManual(e, false, "", vec{}, 0)
 				n++
 			}

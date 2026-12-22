@@ -36,6 +36,7 @@ type training struct {
 	done, ticks, cost int
 }
 type order struct {
+	facing         vec
 	arrivalOre     int
 	kind           string
 	goal           vec
@@ -228,7 +229,7 @@ func New(cfg Config) *Game {
 	}
 
 	if cfg.Expanded {
-		g.expandBoard()
+		g.expandBoard(cfg.Map)
 		middle = g.world.middle()
 	}
 	rotation := int(g.seed & 7)
@@ -287,6 +288,10 @@ func (g *Game) addDeposit(target vec, ore int, rich bool) {
 
 func (g *Game) createAt(owner int, kind string, p vec, complete bool) *actor {
 	s := g.spec(g.byPlayer[owner], kind)
+	if kind == "worker" && g.world.width() > 89 {
+		s.Damage = 5
+		s.Range = 1.1
+	}
 	if kind == "tower" && g.world.width() > 89 {
 		s.Range = 6.4
 		s.HP = 510
@@ -402,7 +407,7 @@ func (g *Game) Step() {
 		}
 		e.recharge(g.tick)
 		g.advancePlanned(e)
-		if e.ord.kind == "assault" && e.Kind != "suppressor" {
+		if e.ord.kind == "assault" && e.spec.Damage > 0 && e.Kind != "suppressor" {
 			g.prepareAssault(e)
 		}
 	}
@@ -649,7 +654,7 @@ func (g *Game) capture(e *actor) {
 	posE := pos(e)
 	var activeTeam, holder int
 	for _, u := range g.actors {
-		if u.HP <= 0 || u.spec.Damage == 0 || u.spec.Speed <= 0 || u.Owner == 0 {
+		if u.Kind == "worker" || u.HP <= 0 || u.spec.Damage == 0 || u.spec.Speed <= 0 || u.Owner == 0 {
 			continue
 		}
 		if pos(u).sub(posE).len2() > captureRadius*captureRadius || !g.world.clearRay(g.world.cell(pos(u)), g.world.cell(posE)) {

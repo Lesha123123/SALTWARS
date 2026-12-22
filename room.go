@@ -1297,7 +1297,7 @@ func gameCommand(in wireCommand) (sim.Command, error) {
 		if len(in.IDs) == 0 || in.Target <= 0 || in.X != nil || in.Y != nil || in.Kind != "" {
 			return sim.Command{}, issue(400, "Для сопровождения выберите ремонтника и свою цель.")
 		}
-	case "attack", "mine", "deliver":
+	case "attack", "mine", "deliver", "force-fire":
 		if in.Target <= 0 {
 			return sim.Command{}, issue(400, "Не выбрана цель команды.")
 		}

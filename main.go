@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"embed"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -31,7 +32,15 @@ func main() {
 	address := flag.String("addr", homeAddr, "IP:порт (по умолчанию весь локальный IPv4, 3000/8080)")
 	autoOpen := flag.Bool("open", runtime.GOOS == "windows", "открыть стартовую страницу на компьютере ведущего")
 	showVersion := flag.Bool("version", false, "показать версию и выйти без запуска сервера")
+	showEncyclopedia := flag.Bool("encyclopedia-json", false, "вывести данные энциклопедии в JSON и выйти без запуска сервера")
 	flag.Parse()
+	if *showEncyclopedia {
+		if err := json.NewEncoder(os.Stdout).Encode(encyclopediaData()); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *showVersion {
 		fmt.Println("SALTWARS " + appVersion)
 		return

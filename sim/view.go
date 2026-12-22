@@ -12,27 +12,33 @@ func (g *Game) refreshSight() {
 		if e.HP <= 0 || e.Owner <= 0 || e.Kind == "relay" || e.spec.Sight <= 0 {
 			continue
 		}
-		r := int(e.spec.Sight)
-		if e.Kind == "lab" && e.Build >= 1 && !e.Moving && g.byPlayer[e.Owner].Faction == "drift" && g.tick%(8*Hz) < 2*Hz {
-			r = 11
-		}
-		if e.Kind == "observer" && e.still >= 2*Hz {
-			r = 11
-			if g.byPlayer[e.Owner].research.complete {
-				r = 13
-			}
-		}
-		if g.standard {
-			r += 2
-		}
-		if e.Build < 1 {
-			r = min(2, r)
-		}
+		r := g.sightRadius(g.byPlayer[e.Owner], e, g.tick)
 		s := g.teamSight[g.team(e.Owner)]
 		for _, i := range g.world.visibleFrom(g.world.cell(pos(e)), r) {
 			s[i] = 2
 		}
 	}
+}
+
+// sightRadius is the radius used for cell visibility, before terrain occlusion.
+func (g *Game) sightRadius(p *playerState, e *actor, tick int) int {
+	r := int(e.spec.Sight)
+	if e.Kind == "lab" && e.Build >= 1 && !e.Moving && p.Faction == "drift" && tick >= 0 && tick%(8*Hz) < 2*Hz {
+		r = 11
+	}
+	if e.Kind == "observer" && e.still >= 2*Hz {
+		r = 11
+		if p.research.complete {
+			r = 13
+		}
+	}
+	if g.standard {
+		r += 2
+	}
+	if e.Build < 1 {
+		r = min(2, r)
+	}
+	return r
 }
 
 func (g *Game) reveal() {

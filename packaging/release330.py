@@ -38,6 +38,8 @@ with tempfile.TemporaryDirectory(dir=root.parent) as temp:
         css.write_text(css.read_text(encoding='utf-8').replace('sites.png','sites.webp').replace('growth.png','growth.webp'),encoding='utf-8')
         main=src/'main.go'
         main.write_text(main.read_text(encoding='utf-8').replace('SALTWARS " + appVersion','SALTWARS Lite " + appVersion'),encoding='utf-8')
+    subprocess.run(['go','test','-p','2','./sim','.','-run','^TestEncyclopedia','-count=1'],
+                   cwd=src,check=True)
     files = sorted(p for p in src.rglob('*') if p.is_file())
     sources = {p.relative_to(src).as_posix():digest(p) for p in files}
     binaries = {}

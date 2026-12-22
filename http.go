@@ -81,7 +81,7 @@ func validOrigin(r *http.Request) bool {
 func (s *webServer) api(w http.ResponseWriter, r *http.Request) {
 	var method string
 	switch r.URL.Path {
-	case "/api/rules", "/api/resume", "/api/events", "/api/replay":
+	case "/api/rules", "/api/resume", "/api/events", "/api/replay", encyclopediaPath:
 		method = "GET"
 	case "/api/session", "/api/cmd", "/api/leave", "/api/pulse", "/api/disposition":
 		method = "POST"
@@ -96,6 +96,8 @@ func (s *webServer) api(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now()
 	switch r.URL.Path {
+	case encyclopediaPath:
+		writeJSON(w, http.StatusOK, encyclopediaData())
 	case "/api/rules":
 		writeJSON(w, 200, struct {
 			sim.Rules

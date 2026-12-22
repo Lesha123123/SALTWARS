@@ -37,6 +37,7 @@ const icon = (id, w = 18) => `<svg aria-hidden="true" width="${w}" height="${w}"
 const brand = `<img class="brand-mark" alt="" src="/assets/mark.svg" width="29" height="29"><img class="brand-name" src="/assets/wordmark.svg" alt="${TITLE}" width="132">`;
 const helpBtn = `<button type="button" class="shell-btn quiet how" data-guide>${icon('book')} Как играть</button>`;
 const archiveBtn = `<button type="button" class="shell-btn quiet how lore-trigger" data-lore>${icon('map',17)} Архив плато</button>`;
+const encyclopediaBtn = inRoom => `<a class="shell-btn quiet how encyclopedia-trigger" ${inRoom?'href="/encyclopedia?from=lobby" target="_blank" rel="noopener" aria-label="Энциклопедия, в новой вкладке"':'href="/encyclopedia"'}>${icon('book',17)} Энциклопедия</a>`;
 const modeName = id => id === 'teams' ? 'Команды' : 'Каждый за себя';
 const get = (list,id) => list.find(x => x.id === id) || {name:'—',desc:''};
 const current = () => get(snap.players,snap.you);
@@ -157,7 +158,7 @@ function home() {
   onStatus(true,'');
   app.innerHTML = `<div class="shell-scene chase" style="--chase:url(/assets/${chase}.webp)" aria-hidden="true"></div>
     <div class="home" style="--chase:url(/assets/${chase}.webp)">
-      <header class="shell-bar"><span class="shell-online"><i></i>Локальная сеть</span><div class="bar-btns">${archiveBtn}${helpBtn}</div></header>
+      <header class="shell-bar"><span class="shell-online"><i></i>Локальная сеть</span><div class="bar-btns">${encyclopediaBtn(false)}${archiveBtn}${helpBtn}</div></header>
       <section class="launcher" aria-label="Начать игру">
         <h1 class="wordmark"><img src="/assets/mark.svg" alt="" width="90" height="90"><img src="/assets/wordmark.svg" alt="${TITLE}" width="556" height="90"></h1>
         <div class="home-meta"><span>${icon('users',17)}2–8 игроков</span><span>${icon('relay',16)}Локальная стратегия</span></div>
@@ -528,7 +529,7 @@ function renderLobby() {
   if (!bases.includes(chosenBase)) chosenBase = bases[0];
   const addr = bases.length > 1 ? `<select id="invite-base" aria-label="Адрес сервера">${opt(bases.map(b => ({id:b,name:b})),chosenBase)}</select>` : `<span id="invite-base">${h(chosenBase)}</span>`;
   app.innerHTML = `<div class="lobby-back" aria-hidden="true"></div><div class="room-view">
-    <header class="shell-bar"><div class="shell-brand">${brand}</div><div class="bar-btns">${archiveBtn}${helpBtn}
+    <header class="shell-bar"><div class="shell-brand">${brand}</div><div class="bar-btns">${encyclopediaBtn(true)}${archiveBtn}${helpBtn}
       <button id="replay-lobby" type="button" class="shell-btn quiet">Повторы матчей</button>
       <button id="leave" type="button" class="shell-btn quiet">${icon('exit')}Выйти</button></div>
     </header>

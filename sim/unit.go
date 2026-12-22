@@ -3,9 +3,11 @@ package sim
 import "math"
 
 const (
-	idealCrew     = 3
-	workTicks     = 34
-	richWorkTicks = 25
+	idealCrew             = 3
+	workerLoad            = 6
+	suppressorSettleTicks = 12
+	workTicks             = 34
+	richWorkTicks         = 25
 )
 
 // The cost is per player's own assignments. Hostile and allied miners never
@@ -150,7 +152,7 @@ func (g *Game) prepareAssault(e *actor) {
 
 func (g *Game) canFireAt(e, t *actor) bool {
 	d := pos(t).sub(pos(e)).len2()
-	if e.Kind == "suppressor" && (e.still < 12 || d < e.spec.MinRange*e.spec.MinRange) {
+	if e.Kind == "suppressor" && (e.still < suppressorSettleTicks || d < e.spec.MinRange*e.spec.MinRange) {
 		return false
 	}
 	r := fireDistance(e, t, e.spec.Range)
@@ -284,7 +286,7 @@ func (g *Game) mineStep(e *actor) {
 			needed -= workTicks - richWorkTicks
 		}
 		if e.work >= needed {
-			n := min(t.HP, 6)
+			n := min(t.HP, workerLoad)
 			t.HP -= n
 			e.cargo = n
 			e.work = 0
@@ -385,7 +387,47 @@ func (g *Game) bestEnemyExcept(e *actor, r float64, ignore int) *actor {
 	}
 	return best
 }
+
+// attackInterval is the normal number of simulation ticks between shots.
+func attackInterval(kind, mod string) int {
+	switch kind {
+	case "worker":
+		return 13
+	case "borer":
+		return 10
+	case "rocket":
+		return 20
+	case "star":
+		return 12
+	case "hq":
+		return 14
+	case "tower":
+		if mod == "spike" {
+			return 20
+		}
+		return 12
+	case "guard":
+		return 11
+	case "heavy":
+		return 17
+	case "interceptor":
+		return 9
+	case "suppressor":
+		return 13
+	case "bulwark":
+		return 11
+	case "pulse":
+		return 12
+	case "scout":
+		return 9
+	}
+	return 0
+}
+
 func (g *Game) fire(e, t *actor) {
+	if ticks := attackInterval(e.Kind, e.Mod); ticks > 0 {
+		e.cooldown = ticks
+	}
 	d := float64(e.spec.Damage)
 	if e.fury > g.tick {
 		d *= 1.25
@@ -399,39 +441,29 @@ func (g *Game) fire(e, t *actor) {
 	}
 	slowUntil := 0
 	switch e.Kind {
-	case "worker":
-		e.cooldown = 13
 	case "borer":
-		e.cooldown = 10
 		if t.spec.Speed == 0 {
 			d *= 4
 		}
 	case "rocket":
-		e.cooldown = 20
 		if distance(pos(e), pos(t)) < 2 {
 			d *= .45
 		}
 	case "star":
-		e.cooldown = 12
 		for _, u := range g.actors {
 			if u.Owner == e.Owner && u.HP > 0 && u != e && u.Shield < u.spec.Shield && distance(pos(e), pos(u)) < 4 {
 				u.Shield = min(u.spec.Shield, u.Shield+5)
 				break
 			}
 		}
-	case "hq":
-		e.cooldown = 14
 	case "tower":
-		e.cooldown = 12
 		if e.Mod == "spike" {
-			e.cooldown = 20
 			d += float64(t.spec.Armor)
 		}
 		if t.Kind == "heavy" {
 			d *= .60
 		}
 	case "guard":
-		e.cooldown = 11
 		if t.Kind == "scout" || t.Kind == "interceptor" {
 			d *= 1.35
 		}
@@ -442,7 +474,6 @@ func (g *Game) fire(e, t *actor) {
 			d *= .68
 		}
 	case "heavy":
-		e.cooldown = 17
 		if t.spec.Speed == 0 {
 			d *= 1.50
 		}
@@ -450,7 +481,6 @@ func (g *Game) fire(e, t *actor) {
 			d *= .80
 		}
 	case "interceptor":
-		e.cooldown = 9
 		switch {
 		case t.Kind == "worker" || t.Kind == "scout":
 			d *= 1.22
@@ -460,17 +490,14 @@ func (g *Game) fire(e, t *actor) {
 			d *= .38
 		}
 	case "suppressor":
-		e.cooldown = 13
 		if t.spec.Speed <= 0 {
 			d *= .30
 		}
 	case "bulwark":
-		e.cooldown = 11
 		if t.spec.Speed <= 0 {
 			d *= .37
 		}
 	case "pulse":
-		e.cooldown = 12
 		if t.spec.Speed > 0 && t.spec.Pop == 1 {
 			slowUntil = g.tick + Hz + 1
 		}
@@ -478,7 +505,6 @@ func (g *Game) fire(e, t *actor) {
 			d *= .40
 		}
 	case "scout":
-		e.cooldown = 9
 		if t.Kind == "worker" {
 			d *= 1.35
 		}

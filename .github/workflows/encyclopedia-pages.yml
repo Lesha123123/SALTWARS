@@ -1,0 +1,41 @@
+name: SALTWARS Encyclopedia
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: saltwars-encyclopedia-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Check the game catalog and its HTTP entry point
+        run: go test ./sim . -run '^TestEncyclopedia' -count=1
+      - name: Export the encyclopedia from the checked-out game
+        run: python3 packaging/encyclopedia.py "$RUNNER_TEMP/encyclopedia"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/encyclopedia
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish the encyclopedia
+        id: deployment
+        uses: actions/deploy-pages@v4

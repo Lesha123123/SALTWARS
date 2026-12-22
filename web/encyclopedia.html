@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#11181e">
+  <title>Энциклопедия · SALTWARS</title>
+  <link rel="icon" href="./assets/mark.svg">
+  <link rel="stylesheet" href="./encyclopedia.css">
+  <script src="./encyclopedia.js" type="module"></script>
+</head>
+<body>
+  <header class="codex-bar">
+    <a class="brand" id="brand" href="/" aria-label="SALTWARS, в лобби">
+      <img src="./assets/mark.svg" width="32" height="32" alt="">
+      <img src="./assets/wordmark.svg" width="125" height="24" alt="SALTWARS">
+    </a>
+    <div class="page-title"><h1>Энциклопедия</h1><span id="version"></span></div>
+    <a class="lobby-link" id="lobby-link" href="/">← В лобби</a>
+    <span id="static-note" class="static-note" hidden>Без хоста игры</span>
+    <button class="lobby-link" id="close-book" type="button" hidden>Закрыть справочник</button>
+  </header>
+  <main>
+    <p class="room-context" id="room-context" hidden>Вкладка с комнатой открыта рядом.</p>
+    <section id="status" class="loading" role="status">Загружаем справочник…</section>
+    <div id="atlas" hidden>
+      <section class="atlas-tools" aria-label="Фильтры справочника">
+        <nav id="factions" class="factions" aria-label="Фракции"></nav>
+        <div class="filters">
+          <label for="query">Поиск<span class="visually-hidden"> по названию или роли</span></label>
+          <input id="query" type="search" placeholder="Например, разведка или Мутатор" autocomplete="off">
+          <label for="category">Раздел</label>
+          <select id="category">
+            <option value="all">Все объекты</option><option value="unit">Юниты</option>
+            <option value="building">Постройки</option><option value="research">Исследования и эволюции</option>
+            <option value="other">Объекты карты</option><option value="arena">Стычка</option>
+          </select>
+        </div>
+      </section>
+      <div class="workspace">
+        <aside class="catalog" aria-label="Список объектов">
+          <div class="catalog-head"><h2>Каталог</h2><span id="count" aria-live="polite"></span></div>
+          <nav id="catalog" aria-label="Объекты"></nav>
+        </aside>
+        <article class="detail" id="detail" aria-label="Описание"></article>
+      </div>
+    </div>
+  </main>
+  <noscript><p class="loading">Для поиска и просмотра карточек нужен JavaScript. <a href="/">В лобби</a></p></noscript>
+</body>
+</html>

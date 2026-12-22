@@ -288,8 +288,9 @@ func (g *Game) addDeposit(target vec, ore int, rich bool) {
 	g.deposits = append(g.deposits, Objective{X: wirePos(p.x), Y: wirePos(p.y)})
 }
 
-func (g *Game) createAt(owner int, kind string, p vec, complete bool) *actor {
-	s := g.spec(g.byPlayer[owner], kind)
+// actorSpec adds the live actor overrides to the order/price specification.
+func (g *Game) actorSpec(owner *playerState, kind string) Spec {
+	s := g.spec(owner, kind)
 	if kind == "worker" && g.standard {
 		s.Damage = 5
 		s.Range = 1.1
@@ -299,6 +300,11 @@ func (g *Game) createAt(owner int, kind string, p vec, complete bool) *actor {
 		s.HP = 510
 		s.Damage = 28
 	}
+	return s
+}
+
+func (g *Game) createAt(owner int, kind string, p vec, complete bool) *actor {
+	s := g.actorSpec(g.byPlayer[owner], kind)
 	id := g.newID(owner)
 	hp, build := s.HP, 1.
 	if !complete {
@@ -352,6 +358,16 @@ func (g *Game) alive(id int) *actor {
 	}
 	return nil
 }
+func providedCap(kind string) int {
+	switch kind {
+	case "hq":
+		return 12
+	case "depot":
+		return 8
+	}
+	return 0
+}
+
 func (g *Game) used(owner int) (used, cap int) {
 	for _, e := range g.actors {
 		if e.HP <= 0 || e.Owner != owner {
@@ -359,12 +375,7 @@ func (g *Game) used(owner int) (used, cap int) {
 		}
 		used += e.spec.Pop
 		if e.Build >= 1 {
-			switch e.Kind {
-			case "hq":
-				cap += 12
-			case "depot":
-				cap += 8
-			}
+			cap += providedCap(e.Kind)
 			for _, q := range e.queue {
 				used += g.spec(g.byPlayer[owner], q.kind).Pop
 			}
@@ -741,12 +752,7 @@ func (g *Game) stepTraining(e *actor) {
 			continue
 		}
 		live += u.spec.Pop
-		switch u.Kind {
-		case "hq":
-			cap += 12
-		case "depot":
-			cap += 8
-		}
+		cap += providedCap(u.Kind)
 	}
 	if live+g.spec(g.byPlayer[e.Owner], q.kind).Pop > min(cap, maxCap) {
 		return

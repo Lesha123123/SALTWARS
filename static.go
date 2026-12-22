@@ -82,8 +82,20 @@ func (s *webServer) static(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.TrimPrefix(r.URL.Path, "/")
-	if name == "" {
+	switch name {
+	case "":
 		name = "index.html"
+	case "encyclopedia":
+		name = "encyclopedia.html"
+	case "encyclopedia/":
+		// Relative CSS, JS and atlas URLs also work when this same page is
+		// exported to a project subdirectory by the static generator.
+		target := "/encyclopedia"
+		if r.URL.RawQuery != "" {
+			target += "?" + r.URL.RawQuery
+		}
+		http.Redirect(w, r, target, http.StatusPermanentRedirect)
+		return
 	}
 	a, ok := s.assets[name]
 	if !ok {

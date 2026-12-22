@@ -595,3 +595,7 @@ html:has(#app[data-phase=game]) {overflow:hidden; overscroll-behavior:none}
 .map-art[data-map="quarry"]{background:#465451 url(./assets/visual/quarry-mini.webp) center/cover no-repeat}
 
 .map-art[data-map="dams"]{background:#465451 url(./assets/visual/dams-mini.webp) center/cover no-repeat}
+
+/* The encyclopedia lives outside the game and only in the lobby navigation. */
+.shell-bar .bar-btns {flex-wrap:wrap;justify-content:flex-end}
+a.encyclopedia-trigger {color:#adead5}

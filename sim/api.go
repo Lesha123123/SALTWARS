@@ -13,6 +13,7 @@ type Player struct {
 	Bot     bool   `json:"bot"`
 }
 type Config struct {
+	Expanded  bool     `json:"-"`
 	Map       string   `json:"map"`
 	Mode      string   `json:"mode"`
 	Objective string   `json:"objective,omitempty"`

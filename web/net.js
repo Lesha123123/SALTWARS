@@ -534,7 +534,7 @@ export async function replayBlock(manifest,part,signal) {
        frame.config?.map!==manifest.config.map||frame.phase!==(final?'over':'game')||!!g.over!==final||
        !Array.isArray(frame.players)||frame.players.length<2||frame.players.length>8||
        !Number.isSafeInteger(g.tick)||g.tick<0||g.tick>manifest.ticks||
-       !Number.isSafeInteger(g.w)||g.w<1||g.w>89||g.h!==g.w||
+       !Number.isSafeInteger(g.w)||g.w<1||g.w>178||g.h!==g.w||
        typeof g.fog!=='string'||g.fog.length!==g.w*g.h||/[^012]/.test(g.fog)||
        typeof g.terrain!=='string'||g.terrain.length!==g.w*g.h||/[^.#?]/.test(g.terrain)||
        !Array.isArray(g.entities)||!Array.isArray(g.events)||!Array.isArray(g.scores)||

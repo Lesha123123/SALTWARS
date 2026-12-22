@@ -61,7 +61,7 @@ function silhouette(g,tile){
 }
 // Temporary contact effects use visible actors only. Cap both work and memory.
 function groundActivity(board,c,actors,now){
- const marks=board.scars||(board.scars=[]),ice=board.landKey==='ring'+board.w;
+ const marks=board.scars||(board.scars=[]),ice=board.landKey.startsWith('ring');
  const sand=board.landKey==='reservoir'||board.landKey.startsWith('quarry');
  const port=board.landKey.startsWith('dams');
  let dust=0;
@@ -145,10 +145,21 @@ function paintGrain(board,c,x,y,w,h,z){
 }
 
 
+function loadSheet(file){
+ if(textures[file])return;
+ const image=new Image();textures[file]=image;
+ image.onload=()=>{
+  if(!image.naturalWidth||!image.naturalHeight)return image.onerror();
+  const sheet=cutMatte(image);
+  textures[file]=sheet;
+ };
+ image.onerror=()=>setTimeout(()=>{if(textures[file]===image)delete textures[file]},3000);
+ image.src=new URL('./assets/visual/'+file+(lite?'.webp':'.png'),import.meta.url).href;
+}
 function stamp(c,file,i,n,x,y,s){
- let im=textures[file];
- if(!im){im=textures[file]=new Image();im.src=new URL('./assets/visual/'+file+(lite?'.webp':'.png'),import.meta.url).href;}
- if(im instanceof HTMLImageElement){if(!im.naturalWidth)return false;im=textures[file]=cutMatte(im)}
+ loadSheet(file);
+ const im=textures[file];
+ if(im instanceof HTMLImageElement)return false;
  const cell=im.width/n;c.drawImage(im,i%n*cell,Math.floor(i/n)*cell,cell,cell,x,y,s,s);return true;
 }
 // Fixed world anchors. Precompose the plinth and the model once per asset,
@@ -256,7 +267,8 @@ function reliefLayer(board,c,x,y,w,h){
   if(tr[q]!=='#')continue;
   const v=hash(i,j,73),a=i+.46+.08*v,b=j+.48;
   const size=1.38+v*.21;
-  c.drawImage(sprites[Math.floor(v*16)],a-size*.5,b-size*.5,size,size);
+  const u=(size/2+i-a)/size,t=(size/2+j-b)/size,s=sprites[Math.floor(v*16)];
+  c.drawImage(s,u*s.width,t*s.height,s.width/size,s.height/size,i,j,1,1);
  }
 }
 function landscapeMotion(board,c,now,left,top,right,bottom){
@@ -456,6 +468,7 @@ function factionAtlas(faction){
 const terrainPatches={"ring65":[[1396,29,19],[2036,19,29],[2056,39,29],[2696,29,39]],"ring77":[[2039,35,24],[2875,24,35],[2897,46,35],[3733,35,46]],"ring89":[[2802,41,29],[3858,29,41],[3882,53,41],[4938,41,53]],"delta65":[[1405,37,18],[1581,18,21],[2643,40,37],[2819,21,40]]};
 function terrainKey(id,w,h){
  if(w!==h)return '';
+ if(w>89)w/=2;
  if(id==='reservoir')return id;
  if((id==='ring'||id==='delta')&&[65,77,89].includes(w))return id+w;
  if((id==='quarry'||id==='dams')&&[65,77].includes(w))return id+w;
@@ -514,6 +527,7 @@ export function smoothHeading(m,goal,now,worker,heavy){
 }
 export class Battlefield {
  constructor(surface,minimap,color,faction=()=>null){
+  loadSheet('sites');loadSheet('growth');
   this.canvas=surface;this.ctx=surface.getContext('2d',{alpha:false});this.mini=minimap;this.mc=minimap.getContext('2d',{alpha:false});
   this.displayed=new Map();this.color=color;this.faction=faction;this.actors=[];this.relays=[];this.sprites=new Map();this.rotations=new Map();this.rotationArea=0;this.routes=[[],[],[],[],[]];this.epoch=0;this.renderEpoch=0;
   this.combat=makeCombat(this.ctx);
@@ -559,6 +573,18 @@ export class Battlefield {
     const i=full?j:changed[j],x=i%w,y=Math.floor(i/w),ch=tr[i]||'?';marked[i]=0;
     if(!this.landReady)paintTile(t,x,y,w,h,this.tile,tr,theme);
     if(!key)paintDecor(d,x,y,w,h,tr);
+    else {
+     const X=x*7,Y=y*7;
+     d.clearRect(X,Y,7,7);
+     if(ch==='#'){
+      d.fillStyle='#14172855';d.fillRect(X,Y,7,7);
+      d.fillStyle='#ffdea7bc';
+      if(tr[i-1]==='.')d.fillRect(X,Y,1,7);
+      if(tr[i+1]==='.')d.fillRect(X+6,Y,1,7);
+      if(tr[i-w]==='.')d.fillRect(X,Y,7,1);
+      if(tr[i+w]==='.')d.fillRect(X,Y+6,7,1);
+     }
+    }
     const r=hash(x,y,1);rect(m,x,y,1,1,ch==='#'?theme.miniRock[Math.floor(r*theme.miniRock.length)]:ch==='.'?theme.miniSalt[Math.floor(r*theme.miniSalt.length)]:theme.smoke);
    }
    this.prevTerrain=tr;
@@ -616,7 +642,11 @@ export class Battlefield {
       if(!a.e.cargo)a.pickAt=now;
      }
     }
-    const relocate=d>(reset?1.8225:12.25);
+    let relocate=d>(reset?1.8225:12.25);
+    if(!relocate&&d>.01&&mobiles.has(e.kind)){
+     const count=Math.ceil(Math.sqrt(d)*10);
+     for(let j=1;j<count;j++)if(tr[Math.floor(y+dy*j/count)*w+Math.floor(x+dx*j/count)]==='#'){relocate=true;break;}
+    }
     // A long recovery must not invent a path through mountains or fog.
     // Retire the obsolete location; the authoritative position appears with
     // a short, legible reprojection rather than streaking across the map.
@@ -973,11 +1003,13 @@ export class Battlefield {
    if(w>0&&h>0)c.drawImage(this.land,x*scale,y*scale,w*scale,h*scale,x,y,w,h);
    for(let i=0;i<this.patches.length;i++){
     const [cell,px,py]=this.patches[i];
-    if(this.prevTerrain[cell]==='.'&&px<x+w&&py<y+h&&px+7>x&&py+7>y)
-     c.drawImage(this.land,(i*7+.5)*scale,(this.w+.5)*scale,6*scale,6*scale,px+.5,py+.5,6,6);
+    const d=this.w>89?2:1,base=this.w/d,at=Math.floor(cell/base)*d*this.w+(cell%base)*d;
+    if(this.prevTerrain[at]==='.'&&px*d<x+w&&py*d<y+h&&(px+7)*d>x&&(py+7)*d>y)
+     c.drawImage(this.land,(i*7+.5)*scale*d,(this.w+.5*d)*scale,6*scale*d,6*scale*d,(px+.5)*d,(py+.5)*d,6*d,6*d);
    }
    if(!low&&w>0&&h>0)paintGrain(this,c,x,y,w,h,dpr*z);
    if(this.ultra&&dpr*z>14)reliefLayer(this,c,x,y,w,h);
+   if(w>0&&h>0)c.drawImage(this.decor,x*7,y*7,w*7,h*7,x,y,w,h);
   }else{
   c.imageSmoothingEnabled=false;c.drawImage(this.terrain,0,0,this.w,this.h);
   if(!this.landKey){

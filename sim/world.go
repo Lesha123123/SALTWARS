@@ -22,7 +22,7 @@ var starts = [8]vec{
 	{32.5, 57.5}, {14.5, 50.5}, {7.5, 32.5}, {14.5, 14.5},
 }
 
-const maxWorldSize = 89
+const maxWorldSize = 178
 
 type world struct {
 	size        int

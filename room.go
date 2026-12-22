@@ -1235,7 +1235,7 @@ func (h *hub) start(r *room) error {
 	if r.config.Mode == "teams" {
 		sort.SliceStable(players, func(i, j int) bool { return players[i].Team < players[j].Team })
 	}
-	game := sim.New(sim.Config{Map: r.config.Map, Mode: r.config.Mode, Minutes: r.config.Minutes, Objective: r.config.Objective, Seed: seed, Players: players})
+	game := sim.New(sim.Config{Expanded: true, Map: r.config.Map, Mode: r.config.Mode, Minutes: r.config.Minutes, Objective: r.config.Objective, Seed: seed, Players: players})
 	if game == nil {
 		return issue(409, "Эта карта не подходит для выбранного состава и цели.")
 	}
@@ -1297,7 +1297,7 @@ func gameCommand(in wireCommand) (sim.Command, error) {
 		if len(in.IDs) == 0 || in.Target <= 0 || in.X != nil || in.Y != nil || in.Kind != "" {
 			return sim.Command{}, issue(400, "Для сопровождения выберите ремонтника и свою цель.")
 		}
-	case "attack", "mine":
+	case "attack", "mine", "deliver":
 		if in.Target <= 0 {
 			return sim.Command{}, issue(400, "Не выбрана цель команды.")
 		}

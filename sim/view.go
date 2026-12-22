@@ -22,6 +22,9 @@ func (g *Game) refreshSight() {
 				r = 13
 			}
 		}
+		if g.world.width() > 89 {
+			r += 2
+		}
 		if e.Build < 1 {
 			r = min(2, r)
 		}
@@ -107,6 +110,9 @@ func (g *Game) canSee(p *playerState, target *actor) bool {
 	}
 	// Ownership of a relay does not give sight. Its fixed public waypoint is
 	// in Catalog; capture progress and occupants require actual vision.
+	if g.exposed(target) {
+		return true
+	}
 	if target.Owner == p.ID && target.Kind != "relay" {
 		return true
 	}
@@ -224,12 +230,20 @@ func (g *Game) View(id int) State {
 			terrain[i] = '?'
 		}
 	}
-	s.Fog = string(fog)
+
 	s.Field = g.fieldView(p)
-	s.Terrain = string(terrain)
+
 	for _, e := range g.actors {
 		if !g.canSee(p, e) {
 			continue
+		}
+		if g.exposed(e) {
+			i := g.world.cell(pos(e))
+			if i >= 0 && fog[i] != '2' {
+				fog[i] = '1'
+				terrain[i] = g.world.terrain[i]
+
+			}
 		}
 		v := e.Entity
 		v.X, v.Y = wirePos(v.X), wirePos(v.Y)
@@ -315,5 +329,6 @@ func (g *Game) View(id int) State {
 		}
 		s.Events = append(s.Events, e)
 	}
+	s.Fog, s.Terrain = string(fog), string(terrain)
 	return s
 }

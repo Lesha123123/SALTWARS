@@ -12,6 +12,7 @@ const (
 )
 
 type playerState struct {
+	exposeAt         int
 	slime            []byte
 	nextProductionID int
 	Player
@@ -226,6 +227,10 @@ func New(cfg Config) *Game {
 		}
 	}
 
+	if cfg.Expanded {
+		g.expandBoard()
+		middle = g.world.middle()
+	}
 	rotation := int(g.seed & 7)
 	humans := 0
 	for _, p := range g.players {
@@ -282,6 +287,11 @@ func (g *Game) addDeposit(target vec, ore int, rich bool) {
 
 func (g *Game) createAt(owner int, kind string, p vec, complete bool) *actor {
 	s := g.spec(g.byPlayer[owner], kind)
+	if kind == "tower" && g.world.width() > 89 {
+		s.Range = 6.4
+		s.HP = 510
+		s.Damage = 28
+	}
 	id := g.newID(owner)
 	hp, build := s.HP, 1.
 	if !complete {
@@ -522,11 +532,7 @@ func (g *Game) stepReserve() {
 
 func (g *Game) removeDead() {
 	if g.objective != SkirmishObjective {
-		for _, p := range g.players {
-			if !p.out && g.alive(p.hq) == nil {
-				g.eliminate(p)
-			}
-		}
+		g.checkBases()
 	}
 	n := 0
 	for _, e := range g.actors {
@@ -559,7 +565,7 @@ func (g *Game) eliminate(p *playerState) {
 		return
 	}
 	p.out = true
-	g.emit("loss", "Штаб потерян: вы выбыли", p.home, 0, 0, uint16(1<<p.ID))
+	g.emit("loss", "Все здания потеряны: вы выбыли", p.home, 0, 0, uint16(1<<p.ID))
 	for _, e := range g.actors {
 		if e.Owner != p.ID {
 			continue
@@ -592,11 +598,19 @@ func (g *Game) decide() {
 		}
 	}
 	if count == 0 && len(g.players) > 0 {
-		g.finish(0, "Ничья: все штабы потеряны")
+		if g.world.width() > 89 {
+			g.finish(0, "Ничья: все здания уничтожены")
+		} else {
+			g.finish(0, "Ничья: все штабы потеряны")
+		}
 		return
 	}
 	if count <= 1 && len(g.players) >= 2 {
-		g.finish(winner, "Последний действующий штаб")
+		if g.world.width() > 89 {
+			g.finish(winner, "Последняя сторона со зданиями")
+		} else {
+			g.finish(winner, "Последний действующий штаб")
+		}
 		return
 	}
 	if g.objective == "elimination" {

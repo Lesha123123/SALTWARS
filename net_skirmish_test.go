@@ -42,7 +42,7 @@ func TestSkirmishArenaAdmissionAndExactRestore(t *testing.T) {
 		}
 	}
 	n.cmd(a.Token, `{"op":"start"}`, 200)
-	if o := n.get(a.Token); o.Game == nil || o.Game.W != 65 || o.Skirmish != nil || o.Game.EndTick != 0 {
+	if o := n.get(a.Token); o.Game == nil || o.Game.W != 130 || o.Skirmish != nil || o.Game.EndTick != 0 {
 		t.Fatal("original Dams start affected")
 	}
 }

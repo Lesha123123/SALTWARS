@@ -514,7 +514,7 @@ func (g *Game) walkTo(e *actor, goal vec, fireRange float64) bool {
 		centered = p
 	}
 	for _, q := range [...]vec{centered, p.add(dv.scale(step)), p.add(vec{dv.x * step, 0}), p.add(vec{0, dv.y * step})} {
-		if q.sub(p).len2() > .015*.015 && g.clearAt(q, e.spec.Radius, e.ID, false) {
+		if q.sub(p).len2() > .015*.015 && g.clearAt(q, e.spec.Radius, e.ID, false) && g.world.clearStep(p, q, e.spec.Radius) {
 			e.X, e.Y = q.x, q.y
 			ord.failed = 0
 			return reached(q)
@@ -530,7 +530,7 @@ func (g *Game) walkTo(e *actor, goal vec, fireRange float64) bool {
 				continue
 			}
 			q := p.add(offset)
-			if g.clearAt(q, e.spec.Radius, e.ID, false) {
+			if g.clearAt(q, e.spec.Radius, e.ID, false) && g.world.clearStep(p, q, e.spec.Radius) {
 				e.X, e.Y = q.x, q.y
 				ord.failed = 0
 				return reached(q)

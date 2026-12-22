@@ -25,7 +25,7 @@ import (
 var embedded embed.FS
 
 const homeAddr = "0.0.0.0:3000"
-const appVersion = "3.9.6"
+const appVersion = "3.9.7"
 
 func main() {
 	address := flag.String("addr", homeAddr, "IP:порт (по умолчанию весь локальный IPv4, 3000/8080)")

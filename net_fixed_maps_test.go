@@ -61,7 +61,7 @@ func TestRouteMapStartHTTP(t *testing.T) {
 			if s.Phase != "game" || s.Game == nil || s.Config != before.Config || s.Round != before.Round+1 {
 				t.Fatal("start changed requested map/objective")
 			}
-			if (tc.id == "quarry" || tc.id == "dams") && s.Game.W != map[int]int{2: 65, 4: 77}[tc.n] {
+			if (tc.id == "quarry" || tc.id == "dams") && s.Game.W != map[int]int{2: 130, 4: 154}[tc.n] {
 				t.Fatal("wrong live map size")
 			}
 		})

@@ -178,6 +178,27 @@ func (g *Game) Command(id int, c Command) error {
 		}
 	case "support":
 		return g.commandSupport(p, sel, c.Target)
+	case "deliver":
+		d := g.alive(c.Target)
+		if d == nil || d.Owner != id || (d.Kind != "hq" && d.Kind != "depot") || d.Build < 1 {
+			return fmt.Errorf("Выберите готовый штаб или склад")
+		}
+		sent := 0
+		for _, e := range sel {
+			if e.Kind != "worker" || e.cargo <= 0 {
+				continue
+			}
+			target := 0
+			if e.ord.kind == "mine" {
+				target = e.ord.target
+			}
+			applyManual(e, false, "mine", vec{}, target)
+			loadCargoReceiver(e, d)
+			sent++
+		}
+		if sent == 0 {
+			return fmt.Errorf("У рабочих нет соли")
+		}
 	case "mine":
 		t := g.alive(c.Target)
 		if !g.canSee(p, t) || t.Kind != "ore" {

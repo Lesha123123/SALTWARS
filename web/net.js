@@ -1,4 +1,4 @@
-import {takeMetric,delay} from './metrics.js';
+import {takeMetric,takeMetrics,delay} from './metrics.js';
 const key = 'contour-session-v1';
 const recoveryKey = 'contour-recovery-v2';
 const validToken = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
@@ -645,6 +645,7 @@ export function watch(onSnapshot, onStatus = () => {}) {
       }
 
       const lease = response.headers.get('X-Contour-Lease');
+      const metricBatch = response.headers.get('X-Contour-Metric-Batch') === '1';
       const deltas = response.headers.get('X-Contour-Delta') === '1';
       const motion = deltas && response.headers.get('X-Contour-Motion') === '1';
       const packedMotion = motion && response.headers.get('X-Contour-Packed-Motion') === '1';
@@ -661,7 +662,7 @@ export function watch(onSnapshot, onStatus = () => {}) {
         const pulseParams = options(own, ctrl.signal);
         pulseParams.method = 'POST';
         pulseParams.headers['Content-Type'] = 'application/json';
-        pulseParams.body = JSON.stringify({ lease, metric:takeMetric(now) });
+        pulseParams.body = JSON.stringify(metricBatch ? { lease, metrics:takeMetrics(now) } : { lease, metric:takeMetric(now) });
         fetch('/api/pulse', pulseParams)
           .then(reply => { if (reply.status !== 204) ctrl.abort(); else delay(performance.now()-now); })
           .catch(() => ctrl.abort())

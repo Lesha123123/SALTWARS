@@ -839,3 +839,28 @@
  .match-game .game-macro{top:calc(var(--header-y) + 98px);width:150px}
  .match-game .game-macro svg,.match-game .game-macro small{display:none}
 }
+
+.match-game .game-purchase-tip{
+ position:absolute;z-index:4;pointer-events:none;box-sizing:border-box;display:grid;gap:4px;
+ width:min(292px,calc(100% - 16px));padding:8px 10px;
+ background:#10282bfa;color:#e9f4e9;border:1px solid #6e9384;border-radius:6px;
+ box-shadow:0 6px 20px #071b21aa;font:500 11px/1.35 'Manrope',system-ui,sans-serif;
+ overflow-wrap:anywhere;
+}
+.match-game .game-purchase-tip strong{font-size:13px;}
+.match-game .game-purchase-tip b{color:#ffdb9a;}
+.match-game .game-purchase-tip small,.match-game .game-purchase-tip em{font-size:inherit;color:#c0dace;font-style:normal;}
+.match-game .game-purchase-tip em{padding-top:4px;border-top:1px solid #43635a;}
+.match-game .game-purchase-tip.is-unavailable em{color:#ffda99;}
+.match-game .game-production-card[tabindex]:focus-visible{outline:2px solid #e3ffbd;outline-offset:2px;}
+/* A compact 900×430 window still needs a clickable production row.
+   Leave the radar and selection panels at their original height. */
+@media (min-width:800px) and (max-height:460px){
+ .match-game.game--production{--production-height:148px;}
+ .match-game.game--production .game-bottom>section.game-orders--production{
+  height:var(--production-height);display:flex;flex-direction:column;
+ }
+ .match-game .game-orders--production>.game-bar{flex:none;}
+ .match-game .game-orders--production>.game-actions{flex:1;height:auto;}
+ .match-game.game--production .game-diagnostics{bottom:calc(var(--production-height) + var(--footer-y) + 7px);}
+}

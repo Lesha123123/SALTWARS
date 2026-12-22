@@ -138,8 +138,9 @@ func (s *webServer) api(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var payload struct {
-			Lease  string       `json:"lease"`
-			Metric *frameMetric `json:"metric,omitempty"`
+			Lease   string        `json:"lease"`
+			Metric  *frameMetric  `json:"metric,omitempty"`
+			Metrics []frameMetric `json:"metrics,omitempty"`
 		}
 		if err := decode(w, r, &payload); err != nil {
 			writeProblem(w, err)
@@ -149,7 +150,11 @@ func (s *webServer) api(w http.ResponseWriter, r *http.Request) {
 			writeProblem(w, issue(400, "Недействительный идентификатор потока."))
 			return
 		}
-		if err := s.game.pulse(token, payload.Lease, now, payload.Metric); err != nil {
+		batch := payload.Metrics
+		if batch == nil && payload.Metric != nil {
+			batch = []frameMetric{*payload.Metric}
+		}
+		if err := s.game.pulseBatch(token, payload.Lease, now, batch); err != nil {
 			writeProblem(w, err)
 			return
 		}
@@ -421,6 +426,7 @@ func (s *webServer) events(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Vary", "Accept-Encoding, X-Contour-Delta, "+motionHeader+", "+packedMotionHeader+", "+packedCellsHeader)
 	if f.lease != "" {
 		w.Header().Set("X-Contour-Lease", f.lease)
+		w.Header().Set("X-Contour-Metric-Batch", "1")
 	}
 	allowDelta := r.Header.Get("X-Contour-Delta") == "1"
 	allowMotion := allowDelta && r.Header.Get(motionHeader) == "1"
@@ -488,6 +494,19 @@ func (s *webServer) events(w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	}
+	writeFrame := func(snap *snapshot, prefix string, body any) error {
+		p := snap.metricTiming
+		if p == nil {
+			return write(prefix, body)
+		}
+		start := time.Now()
+		err := write(prefix, body)
+		p.encodeWrite.observe(start)
+		if err != nil {
+			p.failedWrites.Add(1)
+		}
+		return err
+	}
 	defer func() {
 		if compressed != nil && r.Context().Err() == nil {
 			_ = ctrl.SetWriteDeadline(time.Now().Add(streamWrite))
@@ -522,14 +541,29 @@ func (s *webServer) events(w http.ResponseWriter, r *http.Request) {
 				snap.Config == baseline.Config && slices.Equal(snap.Players, baseline.Players) {
 				continue
 			}
+			profile := snap.metricTiming
+			if profile != nil {
+				profile.queueWait.observe(snap.metricQueued)
+			}
 			if allowDelta {
-				if delta, ok := diff.build(baseline, snap, seq); ok {
+				var start time.Time
+				if profile != nil {
+					start = time.Now()
+				}
+				delta, ok := diff.build(baseline, snap, seq)
+				if profile != nil {
+					profile.deltaBuild.observe(start)
+				}
+				if ok {
 					if delta.canHoldClock(baseline.Game) {
 						held++
+						if profile != nil {
+							profile.clockOnlyHeld.Add(1)
+						}
 						continue
 					}
 					delta.Coalesced = held
-					if write("event: delta\ndata: ", delta) != nil {
+					if writeFrame(&snap, "event: delta\ndata: ", delta) != nil {
 						return
 					}
 					baseline, seq, held = snap, delta.Seq, 0
@@ -537,7 +571,7 @@ func (s *webServer) events(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 			}
-			if write("event: snapshot\ndata: ", &snap) != nil {
+			if writeFrame(&snap, "event: snapshot\ndata: ", &snap) != nil {
 				return
 			}
 			baseline = snap

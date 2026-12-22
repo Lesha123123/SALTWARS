@@ -44,18 +44,20 @@ type publicSeat struct {
 }
 
 type snapshot struct {
-	Code        string        `json:"code"`
-	Host        int           `json:"host"`
-	You         int           `json:"you"`
-	Round       uint64        `json:"round"`
-	ReadyRev    uint64        `json:"readyRev,omitempty"`
-	ViewRev     uint64        `json:"viewRev,omitempty"`
-	Disposition string        `json:"disposition,omitempty"`
-	Phase       string        `json:"phase"`
-	Config      lobbyConfig   `json:"config"`
-	Players     []publicSeat  `json:"players"`
-	Game        *sim.State    `json:"game,omitempty"`
-	Skirmish    *skirmishView `json:"skirmish,omitempty"`
+	Code         string            `json:"code"`
+	Host         int               `json:"host"`
+	You          int               `json:"you"`
+	Round        uint64            `json:"round"`
+	ReadyRev     uint64            `json:"readyRev,omitempty"`
+	ViewRev      uint64            `json:"viewRev,omitempty"`
+	Disposition  string            `json:"disposition,omitempty"`
+	Phase        string            `json:"phase"`
+	Config       lobbyConfig       `json:"config"`
+	Players      []publicSeat      `json:"players"`
+	Game         *sim.State        `json:"game,omitempty"`
+	Skirmish     *skirmishView     `json:"skirmish,omitempty"`
+	metricTiming *liveMetricTiming // private delivery metadata; never encoded
+	metricQueued time.Time
 }
 
 type feed struct {
@@ -67,6 +69,7 @@ type feed struct {
 
 type seat struct {
 	lastMetric                 time.Time
+	metricFeed                 *feed
 	matchFaction               string
 	identified                 uint16
 	player                     sim.Player
@@ -455,6 +458,11 @@ func (r *room) updateGameStatus() bool {
 }
 
 func (r *room) publish() {
+	var profile *liveMetricTiming
+	var started time.Time
+	if r.report != nil && r.report.profile != nil && r.phase == "game" {
+		profile, started = r.report.profile, time.Now()
+	}
 	var players []publicSeat
 	capture, final := r.replayFrame()
 	arenaCapture := r.recordArenaSample()
@@ -469,7 +477,13 @@ func (r *room) publish() {
 			}
 			s = r.forPlayer(p.player.ID, players)
 			for f := range p.feeds {
-				putLatest(f, s)
+				if profile != nil && s.Game != nil && f == p.metricFeed && started.Sub(p.lastMetric) < 7*time.Second {
+					delivery := s
+					delivery.metricTiming, delivery.metricQueued = profile, time.Now()
+					putLatest(f, delivery)
+				} else {
+					putLatest(f, s)
+				}
 			}
 		}
 		if capture && p.replayOpen != nil {
@@ -477,6 +491,9 @@ func (r *room) publish() {
 		} else if arenaCapture && p.replayOpen != nil {
 			r.recordArenaView(p, s, "")
 		}
+	}
+	if profile != nil {
+		profile.publish.observe(started)
 	}
 }
 
@@ -487,7 +504,10 @@ func putLatest(f *feed, s snapshot) {
 	default:
 	}
 	select {
-	case <-f.snapshots:
+	case old := <-f.snapshots:
+		if old.metricTiming != nil {
+			old.metricTiming.replaced.Add(1)
+		}
 	default:
 	}
 	select {
@@ -557,6 +577,9 @@ func (h *hub) unwatch(token string, f *feed, now time.Time) {
 func (h *hub) removeFeed(p *seat, f *feed, now time.Time) bool {
 	close(f.done)
 	delete(p.feeds, f)
+	if p.metricFeed == f {
+		p.metricFeed = nil
+	}
 	h.feeds--
 	if len(p.feeds) == 0 {
 		p.online = false
@@ -568,6 +591,14 @@ func (h *hub) removeFeed(p *seat, f *feed, now time.Time) bool {
 }
 
 func (h *hub) pulse(token, lease string, now time.Time, metrics ...*frameMetric) error {
+	var batch []frameMetric
+	if len(metrics) > 0 && metrics[0] != nil {
+		batch = []frameMetric{*metrics[0]}
+	}
+	return h.pulseBatch(token, lease, now, batch)
+}
+
+func (h *hub) pulseBatch(token, lease string, now time.Time, batch []frameMetric) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	p := h.sessions[token]
@@ -576,9 +607,7 @@ func (h *hub) pulse(token, lease string, now time.Time, metrics ...*frameMetric)
 	}
 	for f := range p.feeds {
 		if f.lease != "" && f.lease == lease && now.Before(f.expires) {
-			if len(metrics) > 0 && metrics[0] != nil {
-				p.room.measure(p, *metrics[0], now)
-			}
+			p.room.measureBatch(p, f, batch, now)
 			e := now.Add(leasePeriod)
 			if e.After(f.expires) {
 				f.expires = e

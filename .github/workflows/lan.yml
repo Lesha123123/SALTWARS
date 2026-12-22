@@ -1,0 +1,43 @@
+name: SALTWARS 3.10.0 LAN
+on:
+  push:
+    branches: [build-3.10.0-lan]
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 1495f7dbfcb09748b71490079a8b5aed637e708d
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - name: Test maps, delivery and defeat
+        run: |
+          go test ./sim -run 'Test(LiveBoards|BaseReveal|CornerStep|MineAgainstBots|AutoEngage|NewHQ|CombatSupport|Squad|Refunds|CornerJourney|StandardOpening)' -count=1
+          for file in web/*.js; do node --input-type=module --check < "$file"; done
+      - name: Build and verify both editions
+        run: |
+          python3 packaging/release330.py --lite &
+          lite=$!
+          python3 packaging/release330.py
+          wait "$lite"
+          for archive in ../SALTWARS-3.10.0-*-LAN.zip; do
+            unzip -q "$archive" -d "$RUNNER_TEMP/check"
+            (cd "$RUNNER_TEMP/check/$(basename "$archive" -LAN.zip)" && sha256sum -c SHA256SUMS && test -s Windows/SALTWARS.exe && test -s Start-Windows.cmd && sh -c 'chmod +x Linux/saltwars-linux-amd64 && Linux/saltwars-linux-amd64 -version')
+          done
+      - name: Publish portable builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v3.10.0 >/dev/null 2>&1; then
+            gh release download v3.10.0 -p '*-LAN.zip' -D "$RUNNER_TEMP/existing"
+            for f in ../SALTWARS-3.10.0-*-LAN.zip; do cmp "$f" "$RUNNER_TEMP/existing/$(basename "$f")"; done
+            exit 0
+          fi
+          gh release create v3.10.0 ../SALTWARS-3.10.0-{Lite,Full}-LAN.zip --target 1495f7dbfcb09748b71490079a8b5aed637e708d --title "SALTWARS 3.10.0" --notes "Сохранены большие карты и скорость из 3.9.9. Повышены цены, особенно на тяжёлую технику. На старте хватает на трёх разведчиков. Быстрый выбор армии, рабочих, штабов и цехов слева. ПКМ по карточке заказывает три юнита. Кнопка «+ Группа» сохраняет выделение."

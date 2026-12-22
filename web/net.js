@@ -1,3 +1,4 @@
+import {takeMetric,delay} from './metrics.js';
 const key = 'contour-session-v1';
 const recoveryKey = 'contour-recovery-v2';
 const validToken = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
@@ -660,9 +661,9 @@ export function watch(onSnapshot, onStatus = () => {}) {
         const pulseParams = options(own, ctrl.signal);
         pulseParams.method = 'POST';
         pulseParams.headers['Content-Type'] = 'application/json';
-        pulseParams.body = JSON.stringify({ lease });
+        pulseParams.body = JSON.stringify({ lease, metric:takeMetric(now) });
         fetch('/api/pulse', pulseParams)
-          .then(reply => { if (reply.status !== 204) ctrl.abort(); })
+          .then(reply => { if (reply.status !== 204) ctrl.abort(); else delay(performance.now()-now); })
           .catch(() => ctrl.abort())
           .finally(() => { pulseBusy = false; });
       }

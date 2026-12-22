@@ -25,7 +25,7 @@ import (
 var embedded embed.FS
 
 const homeAddr = "0.0.0.0:3000"
-const appVersion = "3.9.4"
+const appVersion = "3.9.5"
 
 func main() {
 	address := flag.String("addr", homeAddr, "IP:порт (по умолчанию весь локальный IPv4, 3000/8080)")
@@ -72,6 +72,14 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	game := newHub()
+	if home, e := os.UserConfigDir(); e == nil {
+		dir := filepath.Join(home, "SALTWARS", "reports")
+		game.store = newReportStore(dir, os.Getenv("SALTWARS_METRICS_URL"))
+		if game.store != nil {
+			fmt.Println("SALTWARS: отчёты", dir)
+			defer func() { close(game.store.queue); game.store.done.Wait() }()
+		}
+	}
 	game.replay = newReplayStore(standardReplayLimits)
 	go game.run(ctx.Done())
 	server := &http.Server{

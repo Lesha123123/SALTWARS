@@ -514,6 +514,7 @@ function renderWaiting() {
   $('watch-match').onclick=e=>run(e.currentTarget,()=>disposition('watch'));
   $('leave-waiting').onclick=e=>run(e.currentTarget,()=>disposition('leave'));
 }
+import {setupMetrics} from './metrics.js';
 function renderLobby() {
   const host = isHost(), me = current(), teamMode = snap.config.mode === 'teams', cfg = snap.config;
   const arena=arenaRoom(), teamArena=teamArenaRoom(), map = arena?(teamArena?teamArenaMap:arenaMap):get(rules.maps,cfg.map), fac = me.faction==='random'?rollFaction:get(rules.factions,me.faction), wait = blocked();
@@ -562,6 +563,7 @@ function renderLobby() {
           ${field('objective','Условия победы',[...(arena?[{id:'restore',name:'Обычный матч (прежние настройки)'}]:[]),...objectiveOptions],teamArena?'skirmish-team':cfg.objective||'control',!host)}</div>
           ${arena||elimination?'':field('minutes','Лимит времени',[10,15,20].map(id=>({id,name:id+' мин'})),controlMinutes,!host)}
           <div class="match-hint" id="match-hint">${icon('book',16)}<span>${matchHint()}</span></div>
+          <label class="panel-desc" title="Хост сохранит и отправит разработчику FPS, время кадра, задержку, настройки графики и результаты матча без ника."><input type="checkbox" id="sw-perf"> Отправлять статистику матча и FPS разработчику</label>
           <div class="start-wrap">
              <p id="lobby-info" class="panel-desc" aria-live="polite">${h(wait || readiness())}</p>
              ${host ? `<button id="start" type="button" class="shell-btn primary wide" ${wait?'disabled':''}>Начать матч ${icon('arrow',20)}</button>` :
@@ -574,6 +576,7 @@ function renderLobby() {
   if($('faction-lore'))$('faction-lore').textContent = me.faction==='random'?'Случайная фракция':WORLD_LORE.factions[me.faction]?.line || '';
   if (WORLD_LORE.maps[cfg.map]) $('lobby-map-note').textContent = WORLD_LORE.maps[cfg.map];
   $('leave').onclick = e => run(e.currentTarget,leave);
+  setupMetrics($('sw-perf'));
   $('replay-lobby').onclick=()=>void openReplay();
   const room = snap.code;
   $('copy-code').onclick = async () => {

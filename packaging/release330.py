@@ -4,7 +4,7 @@ import tempfile, hashlib, subprocess, os, sys, json, zipfile, shutil
 root = Path(__file__).resolve().parents[1]
 os.chdir(root)
 edition = 'Lite' if '--lite' in sys.argv else 'Full'
-release = 'SALTWARS-3.9.4-'+edition
+release = 'SALTWARS-3.9.5-'+edition
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -56,9 +56,9 @@ with tempfile.TemporaryDirectory(dir=root.parent) as temp:
     shutil.copy2(src/'web/assets/Manrope-OFL.txt',license_dir)
     shutil.copy2(src/'docs/START.txt',lan/'Как играть.txt')
     guide=subprocess.check_output([sys.executable,'-B','acceptance/field_guide.py'],cwd=src)
-    assert '3.9.4' in guide.decode() and 'соли' in guide.decode()
+    assert '3.9.5' in guide.decode() and 'соли' in guide.decode()
     (lan/'Полевой справочник.html').write_bytes(guide)
-    meta=dict(title='SALTWARS',edition=edition,version='3.9.4',compiler=subprocess.check_output(['go','version']).decode().strip(),binary_sha256=binaries)
+    meta=dict(title='SALTWARS',edition=edition,version='3.9.5',compiler=subprocess.check_output(['go','version']).decode().strip(),binary_sha256=binaries)
     for d in [lan,src]:
         (d/'VERSION.json').write_text(json.dumps(meta,ensure_ascii=False,indent=2),encoding='utf-8')
     (lan/'manifest.json').write_text(json.dumps(dict(meta,source_sha256=sources),ensure_ascii=False,indent=2),encoding='utf-8')

@@ -138,7 +138,8 @@ func (s *webServer) api(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var payload struct {
-			Lease string `json:"lease"`
+			Lease  string       `json:"lease"`
+			Metric *frameMetric `json:"metric,omitempty"`
 		}
 		if err := decode(w, r, &payload); err != nil {
 			writeProblem(w, err)
@@ -148,7 +149,7 @@ func (s *webServer) api(w http.ResponseWriter, r *http.Request) {
 			writeProblem(w, issue(400, "Недействительный идентификатор потока."))
 			return
 		}
-		if err := s.game.pulse(token, payload.Lease, now); err != nil {
+		if err := s.game.pulse(token, payload.Lease, now, payload.Metric); err != nil {
 			writeProblem(w, err)
 			return
 		}

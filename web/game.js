@@ -399,6 +399,7 @@ function buildMixed(verdict,cells,w,h){
  return verdict==='unseenSite'&&cells.some(c=>c.unknown)&&cells.some(c=>c.blocked&&c.x>=0&&c.y>=0&&c.x<w&&c.y<h);
 }
 
+import {frameMetric} from './metrics.js';
 export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,color=fallback}){
  const arena=!!snap.skirmish, teamArena=!!snap.skirmish?.teams;
  const host=document.createElement('section');host.className='match-game';if(arena)host.dataset.arena='';host.dataset.game='';host.setAttribute('aria-label','Боевой экран игры '+TITLE);
@@ -1824,7 +1825,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
    if(vx||vy){const f=step*.42*cameraSpeed/camera.z;camera.x+=f*vx;camera.y+=f*vy;clampCamera();refreshHover();}
   }
   for(let i=effects.length-1;i>=0;i--)if(now-effects[i].at>effects[i].ms)effects.splice(i,1);if(feed.some(e=>now-e.at>10500)){for(let j=feed.length-1;j>=0;j--)if(now-feed[j].at>10500)feed.splice(j,1);paintFeed();}
-  if(state&&W&&H){syncWorld();const d=performance.now();painter.draw({now,camera,W,H,dpr,selected,hover,drag:input?.type==='select'&&input.did&&!mode?input:null,effects,mode,rules,you,relation,quality});if(now-lastMini>graphics[quality].radarMS){lastMini=now;miniBoundsLast=painter.drawMini({W:mw,H:mh,dpr:miniDpr,camera,rules,you,relation,selected,effects,now,sceneW:W,sceneH:H,showOwnDestination:linked&&!radarRecovering&&canChoose()});paintRadarHeader(now);}drawSamples.push(performance.now()-d);}
+  if(state&&W&&H){syncWorld();const d=performance.now();painter.draw({now,camera,W,H,dpr,selected,hover,drag:input?.type==='select'&&input.did&&!mode?input:null,effects,mode,rules,you,relation,quality});if(now-lastMini>graphics[quality].radarMS){lastMini=now;miniBoundsLast=painter.drawMini({W:mw,H:mh,dpr:miniDpr,camera,rules,you,relation,selected,effects,now,sceneW:W,sceneH:H,showOwnDestination:linked&&!radarRecovering&&canChoose()});paintRadarHeader(now);}const drawn=performance.now()-d;drawSamples.push(drawn);frameMetric(active,state,quality,lite,surface,gap,drawn,now);}
   if(now-lastStats>990){
    if(miningRate.stale(now))clearMiningRate();
    if(idleWorkers.length&&!workerViewFresh())refreshIdleWorkers();

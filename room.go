@@ -66,6 +66,7 @@ type feed struct {
 }
 
 type seat struct {
+	lastMetric                 time.Time
 	matchFaction               string
 	identified                 uint16
 	player                     sim.Player
@@ -87,6 +88,8 @@ type seat struct {
 }
 
 type room struct {
+	store       *reportStore
+	report      *matchReport
 	code        string
 	host        int
 	config      lobbyConfig
@@ -106,6 +109,7 @@ type room struct {
 }
 
 type hub struct {
+	store    *reportStore
 	mu       sync.Mutex
 	rooms    map[string]*room
 	sessions map[string]*seat
@@ -183,7 +187,18 @@ func (h *hub) advance(now time.Time) {
 					continue
 				}
 			}
+			var started time.Time
+			if r.report != nil {
+				started = time.Now()
+			}
 			r.game.Step()
+			if m := r.report; m != nil {
+				us := int(time.Since(started).Microseconds())
+				m.MaxStepUS = max(m.MaxStepUS, us)
+				if us > 100000 {
+					m.SlowSteps++
+				}
+			}
 			r.stepCount++
 			if r.skirmish != nil {
 				dirty = r.recordArenaFight(now) || r.stepCount%2 == 0 || dirty
@@ -268,6 +283,7 @@ func (r *room) electHost(now time.Time) bool {
 }
 
 func (h *hub) dropRoom(r *room) {
+	r.finishReport(false)
 	for _, p := range r.seats {
 		if p != nil {
 			h.invalidate(p)
@@ -422,6 +438,7 @@ func (r *room) updateGameStatus() bool {
 		return false
 	}
 	if r.game.Ended() {
+		r.finishReport(true)
 		r.phase = "over"
 		r.resetPerspectives(false)
 		return true
@@ -550,7 +567,7 @@ func (h *hub) removeFeed(p *seat, f *feed, now time.Time) bool {
 	return false
 }
 
-func (h *hub) pulse(token, lease string, now time.Time) error {
+func (h *hub) pulse(token, lease string, now time.Time, metrics ...*frameMetric) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	p := h.sessions[token]
@@ -559,6 +576,9 @@ func (h *hub) pulse(token, lease string, now time.Time) error {
 	}
 	for f := range p.feeds {
 		if f.lease != "" && f.lease == lease && now.Before(f.expires) {
+			if len(metrics) > 0 && metrics[0] != nil {
+				p.room.measure(p, *metrics[0], now)
+			}
 			e := now.Add(leasePeriod)
 			if e.After(f.expires) {
 				f.expires = e
@@ -674,7 +694,7 @@ func (h *hub) enter(name, code string, now time.Time) (sessionReply, error) {
 			code = randomCode()
 		}
 		r = &room{
-			code: code, phase: "lobby", host: 1, replay: h.replay,
+			code: code, phase: "lobby", host: 1, replay: h.replay, store: h.store,
 			config: lobbyConfig{Map: defaultOption(h.rules.Maps, "ring"), Mode: "ffa", Minutes: 15, Objective: "control"},
 		}
 		h.rooms[code] = r
@@ -1230,6 +1250,7 @@ func (h *hub) start(r *room) error {
 	r.resetPerspectives(true)
 	r.phase = "game"
 	r.stepCount = 0
+	r.startReport()
 	r.startReplay()
 	return nil
 }

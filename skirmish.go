@@ -121,6 +121,7 @@ func (r *room) openArenaFight() {
 	r.phase = "game"
 	r.round++
 	r.stepCount = 0
+	r.startReport()
 	r.openArenaReplay()
 	r.resetPerspectives(true)
 }
@@ -128,6 +129,7 @@ func (r *room) openArenaFight() {
 func (r *room) finishArenaSeries(winner int, reason string, now time.Time) {
 	s := r.skirmish
 	s.rev++
+	r.finishReport(false)
 	s.winner, s.reason = winner, reason
 	r.sealArenaReplay(now)
 	r.phase = "over"
@@ -141,6 +143,7 @@ func (r *room) recordArenaFight(now time.Time) bool {
 		return false
 	}
 	s := r.skirmish
+	r.finishReport(true)
 	result := skirmishFightResult{Fight: s.fight, Winner: winner, Reason: reason, Tick: tick}
 	victors := [2]int{s.players[0].ID, s.players[1].ID}
 	if s.parties != nil {

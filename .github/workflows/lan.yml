@@ -19,7 +19,8 @@ jobs:
           cache: false
       - name: Test match reports and client sampling
         run: |
-          node --experimental-default-type=module acceptance/metrics.mjs
+          echo '{"type":"module"}' > package.json
+          node acceptance/metrics.mjs
           go test . -run "^TestMetricRound$" -count=1 -v
           python3 - <<'PY'
           import urllib.request, urllib.error, re, gzip
@@ -47,4 +48,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if gh release view v3.9.5 >/dev/null 2>&1; then
+            gh release download v3.9.5 -p '*-LAN.zip' -D "$RUNNER_TEMP/existing"
+            for f in ../SALTWARS-3.9.5-*-LAN.zip; do cmp "$f" "$RUNNER_TEMP/existing/$(basename "$f")"; done
+            exit 0
+          fi
           gh release create v3.9.5 ../SALTWARS-3.9.5-{Lite,Full}-LAN.zip --target 7cdd3cac1796f7b81b0168cdbd56e36a5dfa8813 --title "SALTWARS 3.9.5" --notes "Статистика FPS и матча отправляется в Supabase с согласия каждого участника. Включается в лобби. Для слабых ПК скачайте Lite-LAN, для полной графики — Full-LAN. Распакуйте архив целиком. На Windows запустите Start-Windows.cmd, на Linux выполните sh ./start-linux.sh. Остальные игроки открывают адрес сервера в браузере."

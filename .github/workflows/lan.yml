@@ -1,0 +1,50 @@
+name: SALTWARS 3.9.5 LAN
+on:
+  push:
+    branches: [build-3.9.5-lan]
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7cdd3cac1796f7b81b0168cdbd56e36a5dfa8813
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - name: Test match reports and client sampling
+        run: |
+          node --experimental-default-type=module acceptance/metrics.mjs
+          go test . -run TestMetricRound -count=1 -v
+          python3 - <<'PY'
+          import urllib.request, urllib.error, re, gzip
+          src = open('metrics.go').read()
+          url, key = [re.search('const '+s+' = "([^"]+)"',src)[1] for s in ('reportURL','reportPublicKey')]
+          req = urllib.request.Request(url,gzip.compress(b'{}'),{'apikey':key,'Content-Type':'application/gzip'})
+          try:
+              urllib.request.urlopen(req,timeout=15)
+          except urllib.error.HTTPError as e:
+              assert e.code == 400, e.code
+          else:
+              raise RuntimeError("empty report accepted")
+          PY
+      - name: Build and verify both editions
+        run: |
+          python3 packaging/release330.py --lite &
+          lite=$!
+          python3 packaging/release330.py
+          wait "$lite"
+          for archive in ../SALTWARS-3.9.5-*-LAN.zip; do
+            unzip -q "$archive" -d "$RUNNER_TEMP/check"
+            (cd "$RUNNER_TEMP/check/$(basename "$archive" -LAN.zip)" && sha256sum -c SHA256SUMS && test -s Windows/SALTWARS.exe && test -s Start-Windows.cmd && sh -c 'chmod +x Linux/saltwars-linux-amd64 && Linux/saltwars-linux-amd64 -version')
+          done
+      - name: Publish portable builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v3.9.5 ../SALTWARS-3.9.5-{Lite,Full}-LAN.zip --target 7cdd3cac1796f7b81b0168cdbd56e36a5dfa8813 --title "SALTWARS 3.9.5" --notes "Статистика FPS и матча отправляется в Supabase с согласия каждого участника. Включается в лобби. Для слабых ПК скачайте Lite-LAN, для полной графики — Full-LAN. Распакуйте архив целиком. На Windows запустите Start-Windows.cmd, на Linux выполните sh ./start-linux.sh. Остальные игроки открывают адрес сервера в браузере."

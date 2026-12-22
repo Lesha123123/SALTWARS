@@ -1,6 +1,6 @@
 // Release presentation only. IDs, transport, recovery and command text are not renamed.
 export const TITLE='SALTWARS';
-export const VERSION='3.9.5';
+export const VERSION='3.9.6';
 export const objectiveNames=Object.freeze({control:'Удержание точек',elimination:'На выбывание',skirmish:'Стычка'});
 export const factionNames=Object.freeze({forge:'Мартен',drift:'Вельты',prism:'Ирис',bastion:'Остов'});
 const factionAdvice=Object.freeze({

@@ -1,11 +1,17 @@
 // Aggregate only visible, live frames. One sample travels on an existing LAN pulse.
-let enabled=false, sample=null, rtt=0;
-try { enabled=sessionStorage.getItem('sw-perf-opt-in')==='1'; } catch {}
-export function setupMetrics(input){
- input.checked=enabled;
- input.onchange=()=>{
-  enabled=input.checked;sample=null;
-  try {sessionStorage.setItem('sw-perf-opt-in',enabled?'1':'0')}catch{}
+let enabled=true, sample=null, rtt=0;
+try { enabled=localStorage.getItem('sw-perf-disabled')!=='1' && sessionStorage.getItem('sw-perf-opt-in')!=='0'; } catch {}
+export function setupMetrics(button){
+ const status=document.getElementById('sw-perf-status');
+ function render(){
+  status.textContent=enabled?'Хост отправит разработчику FPS, задержку, настройки графики и результат матча без ника.':'Отправка замеров отключена.';
+  button.textContent=enabled?'Отключить':'Включить замеры';
+ }
+ render();
+ button.onclick=()=>{
+  enabled=!enabled;sample=null;
+  try {localStorage.setItem('sw-perf-disabled',enabled?'0':'1');sessionStorage.removeItem('sw-perf-opt-in')}catch{}
+  render();
  };
 }
 export function delay(ms){rtt=Math.min(30000,Math.max(0,Math.round(ms)))}

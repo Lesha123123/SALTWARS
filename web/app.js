@@ -563,7 +563,7 @@ function renderLobby() {
           ${field('objective','Условия победы',[...(arena?[{id:'restore',name:'Обычный матч (прежние настройки)'}]:[]),...objectiveOptions],teamArena?'skirmish-team':cfg.objective||'control',!host)}</div>
           ${arena||elimination?'':field('minutes','Лимит времени',[10,15,20].map(id=>({id,name:id+' мин'})),controlMinutes,!host)}
           <div class="match-hint" id="match-hint">${icon('book',16)}<span>${matchHint()}</span></div>
-          <label class="panel-desc" title="Хост сохранит и отправит разработчику FPS, время кадра, задержку, настройки графики и результаты матча без ника."><input type="checkbox" id="sw-perf"> Отправлять статистику матча и FPS разработчику</label>
+          <div class="panel-desc"><span id="sw-perf-status"></span> <button type="button" id="sw-perf"></button></div>
           <div class="start-wrap">
              <p id="lobby-info" class="panel-desc" aria-live="polite">${h(wait || readiness())}</p>
              ${host ? `<button id="start" type="button" class="shell-btn primary wide" ${wait?'disabled':''}>Начать матч ${icon('arrow',20)}</button>` :

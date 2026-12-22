@@ -1,0 +1,43 @@
+name: SALTWARS 3.9.8 LAN
+on:
+  push:
+    branches: [build-3.9.8-lan]
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 756b1dfb80ed829c1346a05a637d083e9b800495
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - name: Test maps, delivery and defeat
+        run: |
+          go test ./sim -run 'Test(LiveBoards|BaseReveal|CornerStep|MineAgainstBots|AutoEngage|NewHQ|CombatSupport|Squad|Refunds)' -count=1
+          for file in web/*.js; do node --input-type=module --check < "$file"; done
+      - name: Build and verify both editions
+        run: |
+          python3 packaging/release330.py --lite &
+          lite=$!
+          python3 packaging/release330.py
+          wait "$lite"
+          for archive in ../SALTWARS-3.9.8-*-LAN.zip; do
+            unzip -q "$archive" -d "$RUNNER_TEMP/check"
+            (cd "$RUNNER_TEMP/check/$(basename "$archive" -LAN.zip)" && sha256sum -c SHA256SUMS && test -s Windows/SALTWARS.exe && test -s Start-Windows.cmd && sh -c 'chmod +x Linux/saltwars-linux-amd64 && Linux/saltwars-linux-amd64 -version')
+          done
+      - name: Publish portable builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v3.9.8 >/dev/null 2>&1; then
+            gh release download v3.9.8 -p '*-LAN.zip' -D "$RUNNER_TEMP/existing"
+            for f in ../SALTWARS-3.9.8-*-LAN.zip; do cmp "$f" "$RUNNER_TEMP/existing/$(basename "$f")"; done
+            exit 0
+          fi
+          gh release create v3.9.8 ../SALTWARS-3.9.8-{Lite,Full}-LAN.zip --target 756b1dfb80ed829c1346a05a637d083e9b800495 --title "SALTWARS 3.9.8" --notes "F2 выбирает бойцов без рабочих. Штурм (A) позволяет отдать приказ стрелять по своим. Вышки тоже подчиняются. Заслон отвлекает огонь, поддержка держится за бойцами. Запас соли в жилах утроен относительно 3.9.6. Добавлены группы жил у стартовых баз, распределение по G, строительство штаба за 250 соли и отмена стройки по X с возвратом 70%. На Windows запустите Start-Windows.cmd, на Linux выполните sh ./start-linux.sh."

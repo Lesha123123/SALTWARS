@@ -74,7 +74,7 @@ func main() {
 	game := newHub()
 	if home, e := os.UserConfigDir(); e == nil {
 		dir := filepath.Join(home, "SALTWARS", "reports")
-		game.store = newReportStore(dir, os.Getenv("SALTWARS_METRICS_URL"))
+		game.store = newReportStore(dir, reportEndpoint())
 		if game.store != nil {
 			fmt.Println("SALTWARS: отчёты", dir)
 			defer func() { close(game.store.queue); game.store.done.Wait() }()

@@ -46,6 +46,9 @@ func TestMetricRound(t *testing.T) {
 	}
 	file := filepath.Join(s.dir, m.ID+".json.gz")
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		if q.Header.Get("apikey") != "" {
+			t.Error("unexpected cloud key for custom URL")
+		}
 		z, e := gzip.NewReader(q.Body)
 		if e != nil {
 			t.Error(e)
@@ -65,6 +68,17 @@ func TestMetricRound(t *testing.T) {
 	}))
 	defer srv.Close()
 	s.transport = srv.Client().Transport
+	s.endpoint = reportURL
+	s.transport = inspectReport(func(req *http.Request) (*http.Response, error) {
+		if req.Header.Get("apikey") != reportPublicKey || req.Header.Get("Content-Type") != "application/gzip" {
+			t.Fatal("missing upload headers")
+		}
+		return nil, fmt.Errorf("offline")
+	})
+	if s.send(file) == nil {
+		t.Fatal("offline upload accepted")
+	}
+	s.transport = srv.Client().Transport
 	s.endpoint = srv.URL + "/fail"
 	if s.send(file) == nil {
 		t.Fatal("server error accepted")
@@ -76,4 +90,10 @@ func TestMetricRound(t *testing.T) {
 	if err := s.send(file); err != nil {
 		t.Fatal(err)
 	}
+}
+
+type inspectReport func(*http.Request) (*http.Response, error)
+
+func (f inspectReport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
 }

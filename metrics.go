@@ -140,6 +140,16 @@ func (r *room) finishReport(finished bool) {
 		fmt.Println("SALTWARS: очередь отчётов заполнена")
 	}
 }
+const reportURL = "https://ikcpoinymnnmrkfetooa.supabase.co/functions/v1/match-report"
+const reportPublicKey = "sb_publishable_ELkVB_MKBkNrpNS2KJ6sdg_BRHBBvxz"
+
+func reportEndpoint() string {
+	if v, ok := os.LookupEnv("SALTWARS_METRICS_URL"); ok {
+		return strings.TrimSpace(v)
+	}
+	return reportURL
+}
+
 func newReportStore(dir, endpoint string) *reportStore {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		fmt.Println("SALTWARS: нет доступа к папке отчётов")
@@ -193,6 +203,9 @@ func (s *reportStore) send(path string) error {
 	req, e := http.NewRequest("POST", s.endpoint, f)
 	if e != nil {
 		return e
+	}
+	if s.endpoint == reportURL {
+		req.Header.Set("apikey", reportPublicKey)
 	}
 	req.Header.Set("Content-Type", "application/gzip")
 	c := http.Client{Timeout: 20 * time.Second, Transport: s.transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}

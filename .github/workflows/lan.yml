@@ -1,0 +1,43 @@
+name: SALTWARS 3.9.9 LAN
+on:
+  push:
+    branches: [build-3.9.9-lan]
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 54b724d3ba553191eef78263e5719a00426b52ab
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - name: Test maps, delivery and defeat
+        run: |
+          go test ./sim -run 'Test(LiveBoards|BaseReveal|CornerStep|MineAgainstBots|AutoEngage|NewHQ|CombatSupport|Squad|Refunds)' -count=1
+          for file in web/*.js; do node --input-type=module --check < "$file"; done
+      - name: Build and verify both editions
+        run: |
+          python3 packaging/release330.py --lite &
+          lite=$!
+          python3 packaging/release330.py
+          wait "$lite"
+          for archive in ../SALTWARS-3.9.9-*-LAN.zip; do
+            unzip -q "$archive" -d "$RUNNER_TEMP/check"
+            (cd "$RUNNER_TEMP/check/$(basename "$archive" -LAN.zip)" && sha256sum -c SHA256SUMS && test -s Windows/SALTWARS.exe && test -s Start-Windows.cmd && sh -c 'chmod +x Linux/saltwars-linux-amd64 && Linux/saltwars-linux-amd64 -version')
+          done
+      - name: Publish portable builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v3.9.9 >/dev/null 2>&1; then
+            gh release download v3.9.9 -p '*-LAN.zip' -D "$RUNNER_TEMP/existing"
+            for f in ../SALTWARS-3.9.9-*-LAN.zip; do cmp "$f" "$RUNNER_TEMP/existing/$(basename "$f")"; done
+            exit 0
+          fi
+          gh release create v3.9.9 ../SALTWARS-3.9.9-{Lite,Full}-LAN.zip --target 54b724d3ba553191eef78263e5719a00426b52ab --title "SALTWARS 3.9.9" --notes "F2 и кнопка армии выбирают все свои войска, включая поддержку и защитников. Рабочие и здания остаются вне выделения."

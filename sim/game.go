@@ -97,6 +97,7 @@ type seenDeath struct {
 }
 
 type Game struct {
+	standard         bool
 	zones            []residue
 	hasBastion       bool
 	deaths           []seenDeath
@@ -229,6 +230,7 @@ func New(cfg Config) *Game {
 	}
 
 	if cfg.Expanded {
+		g.standard = true
 		g.expandBoard(cfg.Map)
 		middle = g.world.middle()
 	}
@@ -288,11 +290,11 @@ func (g *Game) addDeposit(target vec, ore int, rich bool) {
 
 func (g *Game) createAt(owner int, kind string, p vec, complete bool) *actor {
 	s := g.spec(g.byPlayer[owner], kind)
-	if kind == "worker" && g.world.width() > 89 {
+	if kind == "worker" && g.standard {
 		s.Damage = 5
 		s.Range = 1.1
 	}
-	if kind == "tower" && g.world.width() > 89 {
+	if kind == "tower" && g.standard {
 		s.Range = 6.4
 		s.HP = 510
 		s.Damage = 28
@@ -503,7 +505,7 @@ func (g *Game) stepReserve() {
 			hasWorker[u.Owner] = true
 		}
 	}
-	cost := baseSpecs["worker"].Cost
+	cost := g.spec(nil, "worker").Cost
 	for _, p := range g.players {
 		if p.out || p.reserveGrant > 0 {
 			continue
@@ -603,7 +605,7 @@ func (g *Game) decide() {
 		}
 	}
 	if count == 0 && len(g.players) > 0 {
-		if g.world.width() > 89 {
+		if g.standard {
 			g.finish(0, "Ничья: все здания уничтожены")
 		} else {
 			g.finish(0, "Ничья: все штабы потеряны")
@@ -611,7 +613,7 @@ func (g *Game) decide() {
 		return
 	}
 	if count <= 1 && len(g.players) >= 2 {
-		if g.world.width() > 89 {
+		if g.standard {
 			g.finish(winner, "Последняя сторона со зданиями")
 		} else {
 			g.finish(winner, "Последний действующий штаб")

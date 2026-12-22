@@ -340,7 +340,7 @@ func (g *Game) bestEnemyExcept(e *actor, r float64, ignore int) *actor {
 			return
 		}
 		prio := -math.Sqrt(d2)
-		if g.world.width() > 89 {
+		if g.standard {
 			if frontline(t) && d2 <= 25 {
 				prio += 1.75
 			}

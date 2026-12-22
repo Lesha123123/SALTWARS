@@ -86,7 +86,7 @@ func (g *Game) followLine(u *actor) bool {
 // Short idle pursuit is bounded by the initial guard position. Explicit hold,
 // mining, construction and queued orders always take precedence.
 func (g *Game) guardStep(u *actor) {
-	if !fighter(u) || u.Kind == "suppressor" || g.world.width() <= 89 {
+	if !fighter(u) || u.Kind == "suppressor" || !g.standard {
 		return
 	}
 	o := &u.ord

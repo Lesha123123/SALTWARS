@@ -151,7 +151,7 @@ func (g *Game) Command(id int, c Command) error {
 			goal = g.spaceFormationSlot(p, e, goal, slots[:n])
 			slots[n] = formationSlot{goal, e.spec.Radius}
 			op := c.Op
-			if op == "assault" && g.world.width() > 89 {
+			if op == "assault" && g.standard {
 				lead := g.leader(e, sel)
 				if e.spec.Damage == 0 && lead == nil {
 					lead = g.leader(e, g.actors)
@@ -197,7 +197,7 @@ func (g *Game) Command(id int, c Command) error {
 			applyManual(e, c.Append, "attack", pos(t), t.ID)
 			n++
 		}
-		if n > 0 && c.Op == "attack" && !c.Append && g.world.width() > 89 {
+		if n > 0 && c.Op == "attack" && !c.Append && g.standard {
 			for _, u := range sel {
 				if u.spec.Damage == 0 && u.spec.Speed > 0 {
 					if lead := g.leader(u, sel); lead != nil {
@@ -280,7 +280,7 @@ func (g *Game) Command(id int, c Command) error {
 			}
 			return nil
 		}
-		spec := specFor(p.Faction, c.Kind)
+		spec := g.spec(p, c.Kind)
 		if p.ore < spec.Cost {
 			return fmt.Errorf("Не хватает соли: нужно %d", spec.Cost)
 		}

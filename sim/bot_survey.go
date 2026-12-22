@@ -225,7 +225,7 @@ func (g *Game) botOreSurvey(p *playerState, workers []*actor, combat, queued int
 	// A last resort, not an opening harassment or an alternative build.
 	// An army or incoming unit can provide safer vision as it moves.
 	if g.tick < oreSurveyStart || g.tick < a.next || (combat != 0 || queued != 0) && !a.restricted ||
-		p.ore >= baseSpecs["scout"].Cost || len(workers) == 0 {
+		p.ore >= g.spec(p, "scout").Cost || len(workers) == 0 {
 		return 0
 	}
 	a.next = g.tick + oreSurveyRetry
@@ -289,7 +289,7 @@ func (g *Game) nearestAutomaticOre(worker *actor) *actor {
 		return g.surveyIdleOre(p, worker, g.oreSurveyEnemies(p))
 	}
 	o := g.nearestOre(worker, true)
-	if o == nil && g.world.width() > 89 && !p.Bot {
+	if o == nil && g.standard && !p.Bot {
 		o = g.nearestOreWhere(worker, false, func(t *actor) bool {
 			i := g.world.cell(pos(t))
 			return i >= 0 && p.memory[i] == '.' && !g.alliedReserve(p, t)

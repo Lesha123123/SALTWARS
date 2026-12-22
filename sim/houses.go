@@ -89,6 +89,9 @@ func (g *Game) specialize(p *playerState, sel []*actor, c Command, q vec) error 
 		return nil
 	}
 	cost := 85
+	if g.standard {
+		cost = 100
+	}
 	switch p.Faction {
 	case "prism":
 		if e.Kind != "lab" {
@@ -109,6 +112,9 @@ func (g *Game) specialize(p *playerState, sel []*actor, c Command, q vec) error 
 			return bad
 		}
 		cost = 65
+		if g.standard {
+			cost = 75
+		}
 	case "bastion":
 		a, ok := choices[e.Kind]
 		if !ok || e.Mod != "" || (c.Kind != a[0] && c.Kind != a[1]) {
@@ -222,7 +228,7 @@ func (g *Game) stepSites() {
 			}
 			for _, v := range g.actors {
 				if v.Kind == "nurse" && v != u && v.Owner == u.Owner && v.HP > 0 && distance(pos(v), pos(u)) < 3.6 {
-					if g.world.width() > 89 {
+					if g.standard {
 						if !g.world.clearRay(g.world.cell(pos(v)), g.world.cell(pos(u))) {
 							continue
 						}

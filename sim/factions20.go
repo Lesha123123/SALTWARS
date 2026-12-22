@@ -23,6 +23,13 @@ func factionTech(faction string) (Technology, bool) {
 }
 
 func (g *Game) spec(p *playerState, kind string) Spec {
+	s := g.unitSpec(p, kind)
+	if g.standard {
+		return standardSpec(kind, s)
+	}
+	return s
+}
+func (g *Game) unitSpec(p *playerState, kind string) Spec {
 	if p == nil || g.objective == SkirmishObjective {
 		return baseSpecs[kind]
 	}
@@ -70,7 +77,7 @@ func (g *Game) factionTraining(p *playerState, producerKind string) string {
 		}
 		return headquartersChoice(p.Faction)
 	case "yard":
-		t, ok := factionTech(p.Faction)
+		t, ok := g.techFor(p.Faction)
 		if ok && t.Building == producerKind {
 			return t.Upgrade
 		}
@@ -101,7 +108,7 @@ func (g *Game) factionUnlock(p *playerState, producerKind string) string {
 	if p == nil || !p.research.complete {
 		return ""
 	}
-	t, ok := factionTech(p.Faction)
+	t, ok := g.techFor(p.Faction)
 	if ok && t.Building == producerKind {
 		return t.Unlock
 	}
@@ -130,7 +137,7 @@ func (g *Game) produces(p *playerState, producerKind string) []string {
 }
 
 func (g *Game) tech(p *playerState, kind string) error {
-	t, ok := factionTech(p.Faction)
+	t, ok := g.techFor(p.Faction)
 	if !ok || kind != t.ID {
 		return errors.New("Эта технология недоступна вашей фракции")
 	}
@@ -161,7 +168,7 @@ func (g *Game) stepTechnologies() {
 		if p.research.source == 0 || p.out {
 			continue
 		}
-		t, ok := factionTech(p.Faction)
+		t, ok := g.techFor(p.Faction)
 		if !ok {
 			continue
 		}
@@ -185,7 +192,7 @@ func (g *Game) stepTechnologies() {
 }
 
 func (g *Game) technologyView(p *playerState) []TechState {
-	t, ok := factionTech(p.Faction)
+	t, ok := g.techFor(p.Faction)
 	if !ok {
 		return nil
 	}

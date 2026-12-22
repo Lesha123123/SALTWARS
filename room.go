@@ -132,7 +132,7 @@ func newHub() *hub {
 	return &hub{
 		rooms:    make(map[string]*room),
 		sessions: make(map[string]*seat),
-		rules:    sim.Catalog(),
+		rules:    sim.StandardRules(),
 	}
 }
 

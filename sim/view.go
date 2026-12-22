@@ -22,7 +22,7 @@ func (g *Game) refreshSight() {
 				r = 13
 			}
 		}
-		if g.world.width() > 89 {
+		if g.standard {
 			r += 2
 		}
 		if e.Build < 1 {

@@ -38,7 +38,7 @@ func TestNewHQ(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := g.actors[len(g.actors)-1]
-	if p.ore != 750 {
+	if p.ore != 725 {
 		t.Fatal(p.ore)
 	}
 	g.alive(p.hq).HP = 0

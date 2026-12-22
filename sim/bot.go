@@ -271,13 +271,13 @@ func (g *Game) botStep(p *playerState) {
 	if guardFirst && pop+baseSpecs["guard"].Pop <= cap {
 		site = ""
 	}
-	if site != "" && p.ore >= baseSpecs[site].Cost && g.tick-b.lastBuild >= 24 {
+	if site != "" && p.ore >= g.spec(p, site).Cost && g.tick-b.lastBuild >= 24 {
 		b.lastBuild = g.tick
 		g.botPlace(p, u["worker"], site, anchor, towardCenter)
 	}
 
-	t, hasTech := factionTech(p.Faction)
-	if hasTech && !b.training && len(threats) == 0 && g.tick > 75*Hz && len(u[t.Upgrade]) > 0 && p.ore >= t.Cost+baseSpecs["guard"].Cost+30 && len(u["guard"])+len(u["heavy"]) >= 2 {
+	t, hasTech := g.techFor(p.Faction)
+	if hasTech && !b.training && len(threats) == 0 && g.tick > 75*Hz && len(u[t.Upgrade]) > 0 && p.ore >= t.Cost+g.spec(p, "guard").Cost+30 && len(u["guard"])+len(u["heavy"]) >= 2 {
 		_ = g.Command(p.ID, Command{Op: "tech", Kind: t.ID})
 	}
 	for _, yard := range u["yard"] {
@@ -291,7 +291,7 @@ func (g *Game) botStep(p *playerState) {
 			want = "heavy"
 		}
 		if len(threats) == 0 && guard >= 1 && hasTech && len(u[t.Upgrade])+queued[t.Upgrade] < 1 &&
-			g.tick > 30*Hz && p.ore >= baseSpecs[t.Upgrade].Cost+36 && (t.Upgrade != "observer" || guard >= 2) {
+			g.tick > 30*Hz && p.ore >= g.spec(p, t.Upgrade).Cost+36 && (t.Upgrade != "observer" || guard >= 2) {
 			want = t.Upgrade
 		}
 		if isBastion(p) {
@@ -305,10 +305,10 @@ func (g *Game) botStep(p *playerState) {
 				}
 			}
 		}
-		if site == "depot" && pop+baseSpecs[want].Pop >= cap && p.ore < baseSpecs[site].Cost+baseSpecs[want].Cost {
+		if site == "depot" && pop+baseSpecs[want].Pop >= cap && p.ore < g.spec(p, site).Cost+g.spec(p, want).Cost {
 			continue
 		}
-		if site == "tower" && len(u["guard"]) >= 2 && p.ore < baseSpecs[site].Cost {
+		if site == "tower" && len(u["guard"]) >= 2 && p.ore < g.spec(p, site).Cost {
 			continue
 		}
 		if g.Command(p.ID, Command{Op: "train", IDs: []int{yard.ID}, Kind: want}) == nil {
@@ -326,10 +326,10 @@ func (g *Game) botHQChoice(p *playerState, hq *actor, u map[string][]*actor, que
 		return
 	}
 	b := &p.bot
-	price := baseSpecs[k].Cost
+	price := g.spec(p, k).Cost
 	reserve := 36
 	if len(u["yard"]) == 0 {
-		reserve = baseSpecs["yard"].Cost
+		reserve = g.spec(p, "yard").Cost
 	}
 	if p.ore < price+reserve {
 		return

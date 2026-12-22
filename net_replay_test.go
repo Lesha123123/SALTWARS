@@ -185,7 +185,7 @@ func TestReplayHTTPSeatOnlyFogContinuityFinalAndTwoRounds(t *testing.T) {
 			t.Fatal("observer leaked into replay")
 		}
 	}
-	if first.Ticks != 68 || first.Frames != 36 || first.Reason != "Последний действующий штаб" {
+	if first.Ticks != 68 || first.Frames != 36 || first.Reason != "Последняя сторона со зданиями" {
 		t.Fatal(first)
 	}
 	n.check(n.req("GET", fmt.Sprintf("/api/replay?round=%d&chunk=0", round), stranger.Token, ""), 404, nil)

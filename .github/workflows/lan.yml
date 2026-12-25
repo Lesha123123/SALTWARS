@@ -19,15 +19,18 @@ jobs:
         with:
           go-version: '1.24.x'
           cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.14.0'
       - name: Check release inputs and defaults
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "e426d5ac2cf08294df40d72695f4dcd0706d750a"
           python3 packaging/release330.py --check-inputs
           python3 packaging/release330.py --check-inputs --lite
-          node --experimental-default-type=module acceptance/local-metrics-default.mjs
-          node --experimental-default-type=module acceptance/local-metrics.mjs
-          node --experimental-default-type=module acceptance/game-brand.mjs
+          node acceptance/local-metrics-default.mjs
+          node acceptance/local-metrics.mjs
+          node acceptance/game-brand.mjs
       - name: Build and verify both editions and standalone atlas
         run: |
           set -euo pipefail
@@ -41,7 +44,7 @@ jobs:
             (cd "$RUNNER_TEMP/check/$base" && sha256sum --quiet -c SHA256SUMS && test -s Windows/SALTWARS.exe && test -s Start-Windows.cmd && test -x Linux/saltwars-linux-amd64 && Linux/saltwars-linux-amd64 --version && test "$(jq -r .version VERSION.json)" = "4.0.0" && test "$(jq -r .revision VERSION.json)" = "e426d5ac2cf08294df40d72695f4dcd0706d750a")
           done
           "$RUNNER_TEMP/check/SALTWARS-4.0.0-Full/Linux/saltwars-linux-amd64" --encyclopedia-json > "$RUNNER_TEMP/atlas-data.json"
-          node --experimental-default-type=module acceptance/painted-research-hud.mjs "$RUNNER_TEMP/atlas-data.json"
+          node acceptance/painted-research-hud.mjs "$RUNNER_TEMP/atlas-data.json"
           python3 packaging/encyclopedia.py "$RUNNER_TEMP/atlas-output" --binary "$RUNNER_TEMP/check/SALTWARS-4.0.0-Full/Linux/saltwars-linux-amd64" --single-html "$OUT/SALTWARS-4.0.0-Atlas.html"
           (cd "$OUT" && sha256sum *-LAN.zip *-source.zip *-Atlas.html | tee SHA256SUMS.txt)
       - name: Publish new release

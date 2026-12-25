@@ -1,0 +1,77 @@
+name: SALTWARS 4.1.0 LAN
+on:
+  push:
+    branches: [build-4.1.0-lan]
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      SALTWARS_METRICS_URL: "off"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cbaa2e909dea1946a2694791edc0cfa0a239e6a8
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.14.0'
+      - name: Test release inputs and graphics preferences
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "cbaa2e909dea1946a2694791edc0cfa0a239e6a8"
+          python3 packaging/release330.py --check-inputs
+          node acceptance/universal-graphics.mjs
+          node acceptance/local-metrics-default.mjs
+          node acceptance/game-brand.mjs
+          go test . -run '^Test(Universal|ModelAuditAssets)' -count=1
+      - name: Build and verify universal LAN package
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/packages"
+          mkdir -p "$OUT"
+          python3 packaging/release330.py --output-dir "$OUT"
+          base="SALTWARS-4.1.0"
+          unzip -q "$OUT/$base-LAN.zip" -d "$RUNNER_TEMP/check"
+          (cd "$RUNNER_TEMP/check/$base" && sha256sum --quiet -c SHA256SUMS && test -s Windows/SALTWARS.exe && test -s Start-Windows.cmd && test -x Linux/saltwars-linux-amd64 && test "$(Linux/saltwars-linux-amd64 --version)" = "SALTWARS 4.1.0" && test "$(jq -r .version VERSION.json)" = "4.1.0" && test "$(jq -r .revision VERSION.json)" = "cbaa2e909dea1946a2694791edc0cfa0a239e6a8" && test "$(jq -r .edition VERSION.json)" = "Universal")
+          (cd "$OUT" && sha256sum "$base-LAN.zip" | tee SHA256SUMS.txt)
+      - name: Publish new release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/packages"
+          test "$(git rev-parse HEAD)" = "cbaa2e909dea1946a2694791edc0cfa0a239e6a8"
+          refs=$(git ls-remote --tags origin refs/tags/v4.1.0 'refs/tags/v4.1.0^{}')
+          if test -n "$refs"; then echo 'Tag v4.1.0 exists; refusing to publish over it.' >&2; exit 1; fi
+          cat >"$RUNNER_TEMP/notes.md" <<'NOTES'
+          Теперь нужен один архив на все компьютеры. В настройках графики каждый игрок выбирает Full или Lite отдельно от остальных. Менять режим можно прямо во время матча, без перезапуска игры.
+
+          В Full доступны четыре уровня графики, в Lite два облегчённых профиля и облегчённые текстуры. Слабые компьютеры могут играть на Lite в одной комнате с игроками на Full.
+
+          Подробные замеры по-прежнему сохраняются в браузере. Их можно отключить в лобби или скачать вручную в JSON.
+
+          Распакуйте архив. На Windows запустите `Start-Windows.cmd`, на Linux `start-linux.sh`. Остальные игроки подключаются к адресу хоста через браузер. Справочник входит в архив.
+          NOTES
+          gh release create v4.1.0 "$OUT"/SALTWARS-4.1.0-LAN.zip "$OUT"/SHA256SUMS.txt --target cbaa2e909dea1946a2694791edc0cfa0a239e6a8 --title "SALTWARS 4.1.0" --notes-file "$RUNNER_TEMP/notes.md" --latest
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/v4.1.0" > "$RUNNER_TEMP/published-release.json"
+          python3 - "$OUT" "$RUNNER_TEMP/published-release.json" <<'PY'
+          import hashlib, json, sys
+          from pathlib import Path
+          folder, receipt = map(Path, sys.argv[1:])
+          meta = json.loads(receipt.read_text())
+          assert meta["tag_name"] == "v4.1.0" and not meta["draft"] and not meta["prerelease"]
+          assets = {x["name"]: x for x in meta["assets"]}
+          assert set(assets) == {"SALTWARS-4.1.0-LAN.zip","SHA256SUMS.txt"}
+          for name, a in sorted(assets.items()):
+              p = folder / name
+              assert p.stat().st_size == a["size"] and a["state"] == "uploaded"
+              assert "sha256:"+hashlib.sha256(p.read_bytes()).hexdigest() == a["digest"]
+              print(a["name"], a["size"], a["digest"])
+          PY

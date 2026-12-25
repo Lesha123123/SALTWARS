@@ -4,9 +4,7 @@ import vm from 'node:vm';
 
 // Exercise the exact browser decoder without starting a browser process;
 // only the metrics import is stubbed because no transport is started here.
-const net=await readFile(new URL('../web/net.js',import.meta.url),'utf8');
-const decoder=net.replace(/^import[^\n]*\n/,'const takeMetric=()=>{},takeMetrics=()=>{},delay=()=>{};\n')+'\nexport {applyDelta, validPause};';
-const {applyDelta,validPause}=await import('data:text/javascript;base64,'+Buffer.from(decoder).toString('base64'));
+const {applyDelta,validPause}=await import('../web/net.js');
 const pause={paused:false,eligible:true,voted:true,votes:2,required:3,rev:4};
 const previous={phase:'game',viewRev:0,players:[],host:1,pause,game:{tick:24,w:2,h:2,fog:'2222',terrain:'....',entities:[],events:[],scores:[]}};
 const paused={...pause,paused:true,voted:false,votes:0,rev:5};

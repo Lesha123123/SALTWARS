@@ -39,8 +39,9 @@ test('live view and offline build use the same presentation; source guide points
  const app=await readFile(new URL('../web/app.js',import.meta.url),'utf8');
  assert(js.includes('const shown=presentedStats(entry,data.stats)'));assert(js.includes('const ls=presentedStats(entry,data.stats),rs=presentedStats(target,data.stats)'));
  assert(js.includes('function mapPlayerRows(map)')&&js.includes('function techRequirements(entry)'));
- assert(pack.includes('MODULES = ("faction-visual.js", "lore.js", "edition.js", "atlas-media.js")'));
- assert(!pack.includes('"encyclopedia-present.js"'));
+ assert(pack.includes("def module_graph():")&&pack.includes('entry = visit("encyclopedia.js")'));
+ assert(pack.includes("modules, js = module_graph()")&&pack.includes("data_url(visit("));
+ assert(!/from\s*['"]\.\/encyclopedia-present\.js['"]/.test(js));
  assert(game.includes('Сдавайте груз только в своё готовое главное здание'));
  assert(game.includes('После гибели Матки свободные личинки живут ещё 15 с'));
  assert(game.includes('На паузе новые приказы не принимаются'));

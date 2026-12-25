@@ -143,7 +143,7 @@ func TestHeightQuarryStaticTopology(t *testing.T) {
 				t.Fatal("board lost", id, expanded)
 			}
 			field := other.View(1).Elevation
-			if (field != "") != (expanded && id == "quarry") {
+			if (field != "") != (expanded && (id == "quarry" || id == ringMap)) {
 				t.Fatal("legacy or Standard scope", id, expanded)
 			}
 			if field == "" {
@@ -154,7 +154,7 @@ func TestHeightQuarryStaticTopology(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("Quarry154 all 33 roster/seed cases; tags SHA256 %x; low=%d high=%d ramp=%d cliff=%d; %d coarse cells and independent actual contour hash exact; no open-cell edge bypass; other maps/Classic omitted", sha256.Sum256([]byte(stable)), counts[elevLow], counts[elevHigh], counts[elevRamp], counts[elevCliff], len(w.terrain))
+	t.Logf("Quarry154 all 33 roster/seed cases; tags SHA256 %x; low=%d high=%d ramp=%d cliff=%d; %d coarse cells and independent actual contour hash exact; no open-cell edge bypass; Quarry and Ring Standard heights; other maps/Classic omitted", sha256.Sum256([]byte(stable)), counts[elevLow], counts[elevHigh], counts[elevRamp], counts[elevCliff], len(w.terrain))
 }
 
 // The accepted map placement guarantees must remain legal after height

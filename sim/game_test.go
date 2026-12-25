@@ -50,6 +50,13 @@ func fixtureScout(g *Game, id int) *actor {
 // Focused line-of-sight fixtures should not use whichever decorative ridge
 // happens to cross their hard-coded observation boundary.
 func fixtureOpenPatch(g *Game, q vec, r float64) {
+	// These targeted synthetic fixtures explicitly replace authored rock
+	// geometry and may add their own walls/tags next. They are not real-map
+	// contour tests. Do not mutate the shared immutable contact profile.
+	g.world.contact = nil
+	if len(g.world.elevation) > 0 {
+		g.world.setElevation("")
+	}
 	for i := range g.world.terrain {
 		if distance(g.world.center(i), q) <= r {
 			g.world.terrain[i] = '.'

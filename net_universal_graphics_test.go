@@ -104,10 +104,19 @@ func TestUniversalGraphicsAssets(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if visual != 22 || poster != 64 || checked != 86 {
+	if visual != 27 || poster != 64 || checked != 91 {
 		t.Fatalf("variant inventory %d %d %d", visual, poster, checked)
 	}
-	for _, p := range []string{"/assets/lite/visual/ultra-forge.png", "/assets/lite/visual/ring-stone.webp", "/assets/lite/../visual/sites.png", "/assets/lite/atlas/unlisted.webp"} {
+	// Delta's small seamless ground texture is shared, not a second Lite alias.
+	ashPath := "/assets/materials/delta-ash.webp"
+	ash, err := embedded.ReadFile("web" + ashPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, tag, body := request(ashPath, http.MethodGet, ""); code != 200 || tag != tagFor(ash) || !bytes.Equal(ash, body) {
+		t.Fatal("missing or stale shared ground texture")
+	}
+	for _, p := range []string{"/assets/lite/visual/ultra-forge.png", "/assets/lite/visual/unlisted-stone.webp", "/assets/lite/../visual/sites.png", "/assets/lite/atlas/unlisted.webp"} {
 		if code, _, _ := request(p, http.MethodGet, ""); code != 404 {
 			t.Fatal("unexpected alias", path.Clean(p), code)
 		}

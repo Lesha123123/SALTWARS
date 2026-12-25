@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -13,13 +14,18 @@ import (
 func TestModelAuditAssets(t *testing.T) {
 	n := newNetTest(t, false)
 	paths := map[string]string{
-		"/assets/visual/special-actors.webp": "web/assets/visual/special-actors.webp",
-		"/assets/visual/bastion.png":         "web/assets/visual/bastion.png",
-		"/assets/visual/ultra-bastion.png":   "web/assets/visual/ultra-bastion.png",
-		"/assets/visual/growth.png":          "web/assets/visual/growth.png",
-		"/assets/visual/sites.png":           "web/assets/visual/sites.png",
-		"/assets/lite/visual/growth.webp":    "art/lite/visual/growth.webp",
-		"/assets/lite/visual/sites.webp":     "art/lite/visual/sites.webp",
+		"/assets/visual/special-actors.webp":          "web/assets/visual/special-actors.webp",
+		"/assets/visual/articulated.webp":             "web/assets/visual/articulated.webp",
+		"/assets/visual/ostov-walk.webp":              "web/assets/visual/ostov-walk.webp",
+		"/assets/visual/evolution-organs.webp":        "web/assets/visual/evolution-organs.webp",
+		"/assets/visual/reservoir-standard.webp":      "web/assets/visual/reservoir-standard.webp",
+		"/assets/lite/visual/reservoir-standard.webp": "art/lite/visual/reservoir-standard.webp",
+		"/assets/visual/bastion.png":                  "web/assets/visual/bastion.png",
+		"/assets/visual/ultra-bastion.png":            "web/assets/visual/ultra-bastion.png",
+		"/assets/visual/growth.png":                   "web/assets/visual/growth.png",
+		"/assets/visual/sites.png":                    "web/assets/visual/sites.png",
+		"/assets/lite/visual/growth.webp":             "art/lite/visual/growth.webp",
+		"/assets/lite/visual/sites.webp":              "art/lite/visual/sites.webp",
 	}
 	for path, source := range paths {
 		want, err := embedded.ReadFile(source)
@@ -39,7 +45,7 @@ func TestModelAuditAssets(t *testing.T) {
 		if resp.StatusCode != http.StatusOK || !bytes.Equal(actual, want) || resp.Header.Get("ETag") == "" {
 			t.Fatalf("locked model bytes not served: %s (%d)", path, resp.StatusCode)
 		}
-		if (path == "/assets/visual/special-actors.webp" || path == "/assets/lite/visual/growth.webp" || path == "/assets/lite/visual/sites.webp") && resp.Header.Get("Content-Type") != "image/webp" {
+		if strings.HasSuffix(path, ".webp") && resp.Header.Get("Content-Type") != "image/webp" {
 			t.Fatalf("unexpected special sprite MIME %q", resp.Header.Get("Content-Type"))
 		}
 		q = n.req("GET", path, "", "")

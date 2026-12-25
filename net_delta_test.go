@@ -17,6 +17,7 @@ import (
 // access to authoritative state, just the two documented SSE frame types.
 type wireDelta struct {
 	ForbiddenBuild  *string             `json:"fb"`
+	BuildBlocked    *string             `json:"bb"`
 	Field           *string             `json:"fld"`
 	Pause           *pauseView          `json:"pv"`
 	Base            uint64              `json:"base"`
@@ -139,6 +140,9 @@ func (d wireDelta) apply(old snapshot, seq uint64) (snapshot, error) {
 	}
 	if d.ForbiddenBuild != nil {
 		g.ForbiddenBuild = *d.ForbiddenBuild
+	}
+	if d.BuildBlocked != nil {
+		g.BuildBlocked = *d.BuildBlocked
 	}
 	if d.PlacementBlocks != nil {
 		g.PlacementBlocks = *d.PlacementBlocks
@@ -308,6 +312,7 @@ func TestDeltaExactTransitionAndForget(t *testing.T) {
 	before := snapshot{Round: 1, Code: "CODE", You: 1, Host: 1, Phase: "game", Pause: &pauseView{Rev: 1, Eligible: true, Required: 2}, Game: &sim.State{
 		Tick: 50, W: 3, H: 3, Fog: "222000222", Terrain: "...???#..", Ore: 120, Pop: 2, Cap: 4,
 		ForbiddenBuild:  "0,1;",
+		BuildBlocked:    "1,2;",
 		PlacementBlocks: []sim.KnownBlock{{X: 1, Y: 1, Radius: .5}},
 		Entities:        []sim.Entity{{ID: 1, Kind: "worker", Owner: 1, Target: 2, Holding: true, Plan: &sim.PlannedOrder{Op: "build", Kind: "depot", X: 1.5, Y: 2.5}}, {ID: 2, Kind: "ore", Owner: 0}, {ID: 3, Kind: "guard", Owner: 2}, {ID: 4, Kind: "hq", Owner: 1, Queue: []string{"worker"}, ReserveSec: 17}},
 		Events:          []sim.Event{{ID: 1, Tick: 49, From: 3}, {ID: 2, Tick: 50, Target: 3}}, Scores: []sim.Score{{ID: 1, Score: 4}},
@@ -322,6 +327,7 @@ func TestDeltaExactTransitionAndForget(t *testing.T) {
 	g.Ore, g.Pop = 0, 0
 	g.PlacementBlocks = nil
 	g.ForbiddenBuild = ""
+	g.BuildBlocked = ""
 	g.Events = []sim.Event{{ID: 2, Tick: 50}, {ID: 4, Tick: 73}}
 	g.Scores = []sim.Score{}
 	g.Entities = []sim.Entity{{ID: 5, Owner: 2, Kind: "guard"}, {ID: 1, Owner: 1, Kind: "worker"}, {ID: 4, Owner: 1, Kind: "hq"}}
@@ -330,10 +336,10 @@ func TestDeltaExactTransitionAndForget(t *testing.T) {
 	if !ok {
 		t.Fatal("expected delta")
 	}
-	if (&deltaFrame{Pause: change.Pause}).clockOnly() || (&deltaFrame{ForbiddenBuild: change.ForbiddenBuild}).clockOnly() {
+	if (&deltaFrame{Pause: change.Pause}).clockOnly() || (&deltaFrame{ForbiddenBuild: change.ForbiddenBuild}).clockOnly() || (&deltaFrame{BuildBlocked: change.BuildBlocked}).clockOnly() {
 		t.Fatal("either private pause or forbidden-mask change must publish immediately")
 	}
-	if change.Pause == nil || change.ForbiddenBuild == nil || change.clockOnly() {
+	if change.Pause == nil || change.ForbiddenBuild == nil || change.BuildBlocked == nil || *change.BuildBlocked != "" || change.clockOnly() {
 		t.Fatal("combined pause+forbidden mask must not be coalesced into clock-only")
 	}
 	if !slices.Equal(change.RemoveEntities, []int{2, 3}) || change.Seq != 4 || change.Base != 3 || len(change.EntityOrder) != 3 {
@@ -360,6 +366,31 @@ func TestDeltaExactTransitionAndForget(t *testing.T) {
 	other.Round++
 	if _, ok := b.build(before, other, 3); ok {
 		t.Fatal("allowed cross-round delta")
+	}
+}
+
+func TestDeltaBuildBlockedStandalone(t *testing.T) {
+	before := snapshot{Round: 1, Code: "CODE", You: 1, Host: 1, Phase: "game", Game: &sim.State{W: 3, H: 3, Fog: "222222222", Terrain: "........."}}
+	after := before
+	value := *before.Game
+	after.Game = &value
+	value.BuildBlocked = "1,2;5,1;"
+	var scratch deltaScratch
+	change, ok := scratch.build(before, after, 5)
+	if !ok || change.BuildBlocked == nil || *change.BuildBlocked != value.BuildBlocked || change.clockOnly() {
+		t.Fatal("build mask-only delta must publish")
+	}
+	raw, _ := json.Marshal(change)
+	var parse wireDelta
+	if json.Unmarshal(raw, &parse) != nil {
+		t.Fatal("bad build mask delta")
+	}
+	got, err := parse.apply(before, 5)
+	if err != nil || got.Game.BuildBlocked != value.BuildBlocked {
+		t.Fatal("mask update missing in decoded state", err)
+	}
+	if change, ok := scratch.build(after, before, 6); !ok || change.BuildBlocked == nil || *change.BuildBlocked != "" {
+		t.Fatal("release requires explicit empty mask delta")
 	}
 }
 

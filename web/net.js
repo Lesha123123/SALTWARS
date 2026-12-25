@@ -1,4 +1,5 @@
-import {takeMetric,takeMetrics,delay,observeLocalSnapshot,observeLocalPulse,observeLocalRTT} from './metrics.js';
+import {parseLANRooms} from './lan-menu.js';
+import {takeMetric,takeMetrics,delay,observeLocalSnapshot,observeLocalPulse,observeLocalRTT,clearLocalMetricsResume} from './metrics.js';
 const key = 'contour-session-v1';
 const recoveryKey = 'contour-recovery-v2';
 const validToken = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
@@ -87,6 +88,16 @@ function saveToken(value) {
 export function validElevation(g){
  const e=g?.elevation;
  return e===undefined || typeof e==='string'&&Number.isSafeInteger(g.w)&&Number.isSafeInteger(g.h)&&g.w>0&&g.w<=178&&g.h===g.w&&e.length===g.w*g.h&&!/[^lhrc]/.test(e);
+}
+// Bounded canonical received occupancy mask. Absence is supported for old
+// clients/replays; an explicit empty string from a delta is an empty mask.
+export function validBuildBlocked(g){
+ const raw=g?.buildBlocked;
+ if(raw===undefined)return true;
+ const n=g?.w*g?.h;
+ if(typeof raw!=='string'||!Number.isSafeInteger(n)||n<1||n>178*178||raw.length>n*13||! /^(?:(?:0|[1-9][0-9]*),[1-9][0-9]*;)*$/.test(raw))return false;
+ let end=0;for(const run of raw.split(';')){if(!run)continue;const [start,len]=run.split(',').map(Number);if(!Number.isSafeInteger(start)||!Number.isSafeInteger(len)||start<end||len<=0||start+len>n)return false;end=start+len;}
+ return true;
 }
 function revision(snap) {
   const view = snap?.viewRev ?? 0;
@@ -178,6 +189,9 @@ async function request(path, { auth = '', body, round, signal } = {}) {
 export function rules() {
   return request('/api/rules');
 }
+export async function listRooms(signal) {
+  return parseLANRooms(await request('/api/rooms', {signal}));
+}
 
 export async function enter({ name, code = '' }) {
   const attempt = ++latestLogin;
@@ -187,7 +201,8 @@ export async function enter({ name, code = '' }) {
   }
   if (attempt !== latestLogin) throw new NetError('Вход в комнату уже выполняется.');
   stopWatch?.();
-  if(!validElevation(reply.snapshot.game))corrupt();
+  if(!validElevation(reply.snapshot.game)||!validBuildBlocked(reply.snapshot.game))corrupt();
+  clearLocalMetricsResume();
   saveToken(reply.token);
   observeRound(reply.snapshot);
   rememberRecovery(reply.token, reply.snapshot);
@@ -232,7 +247,7 @@ export async function recover(inviteCode = '') {
     throw new NetError('Не удалось восстановить участие в сохранённой комнате.');
   }
   revision(snapshot);
-  if(!validElevation(snapshot.game))corrupt();
+  if(!validElevation(snapshot.game)||!validBuildBlocked(snapshot.game))corrupt();
   saveToken(saved.token);
   observeRound(snapshot);
   return snapshot;
@@ -245,7 +260,7 @@ export async function resume() {
     const snapshot = await request('/api/resume', { auth: own });
     if (token !== own) return null;
     if (olderView(snapshot)) return observed?.snap ?? null;
-    if(!validElevation(snapshot.game))corrupt();
+    if(!validElevation(snapshot.game)||!validBuildBlocked(snapshot.game))corrupt();
     observeRound(snapshot);
     return snapshot;
   } catch (error) {
@@ -478,18 +493,18 @@ function unpackMotion(old, packed) {
   return motion;
 }
 
-function validBaseSites(game){
+export function validBaseSites(game){
   const sites=game?.baseSites;
   return sites===undefined||Array.isArray(sites)&&sites.length<=32&&sites.every(p=>p&&Object.keys(p).length===2&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.x>=0&&p.x<game.w&&p.y>=0&&p.y<game.h);
 }
 
-function validPause(p) {
+export function validPause(p) {
   return !!p && typeof p.paused==='boolean' && typeof p.eligible==='boolean' && typeof p.voted==='boolean' &&
     Number.isSafeInteger(p.rev)&&p.rev>0 && Number.isSafeInteger(p.votes)&&p.votes>=0&&p.votes<=8 &&
     Number.isSafeInteger(p.required)&&p.required>=0&&p.required<=6 && (!p.voted||p.eligible) && (p.required>0||p.votes===0&&!p.eligible);
 }
 
-function applyDelta(previous, seq, d, motion, packedMotion, packedCells) {
+export function applyDelta(previous, seq, d, motion, packedMotion, packedCells) {
   if (!previous || previous.phase !== 'game' || !previous.game || !d ||
       (!motion && d.m !== undefined) || (d.q !== undefined && (!packedMotion || d.m !== undefined)) ||
       (d.fg !== undefined && (!packedCells || d.f !== undefined)) ||
@@ -534,6 +549,10 @@ function applyDelta(previous, seq, d, motion, packedMotion, packedCells) {
    let end=0;
    for(const run of d.fb.split(';')){if(!run)continue;const [start,len]=run.split(',').map(Number);if(!Number.isSafeInteger(start)||!Number.isSafeInteger(len)||start<end||len<=0||start+len>old.w*old.h)corrupt();end=start+len;}
    if(d.fb)game.forbiddenBuild=d.fb;else delete game.forbiddenBuild;
+  }
+  if(d.bb!==undefined){
+   if(!validBuildBlocked({w:old.w,h:old.h,buildBlocked:d.bb}))corrupt();
+   game.buildBlocked=d.bb;
   }
   if(d.pb!==undefined){
    if(!Array.isArray(d.pb)||!d.pb.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)&&Number.isFinite(p.radius)&&p.radius>0))corrupt();
@@ -580,7 +599,7 @@ export async function replayBlock(manifest,part,signal) {
        typeof g.fog!=='string'||g.fog.length!==g.w*g.h||/[^012]/.test(g.fog)||
        typeof g.terrain!=='string'||g.terrain.length!==g.w*g.h||/[^.#?]/.test(g.terrain)||
        !Array.isArray(g.entities)||!Array.isArray(g.events)||!Array.isArray(g.scores)||
-       (f.full&&!validElevation(g))||(last&&last.game.elevation!==g.elevation)||
+       (f.full&&(!validElevation(g)||!validBuildBlocked(g)))||(last&&last.game.elevation!==g.elevation)||
        (last&&(!final?g.tick!==last.game.tick+2:g.tick<last.game.tick||g.tick>last.game.tick+2))||
        (!final&&g.tick!==(block.first+i)*2)||(final&&g.tick!==manifest.ticks)) corrupt();
     last=frame;
@@ -608,7 +627,7 @@ export function decodeArenaReplayBlock(manifest,block,body){
       if(!!mark!==(n===chapter.end)||mark&&(!f.full||!['finish','stopped'].includes(mark.kind)||mark.fight!==chapter.fight||!Array.isArray(mark.wins)||mark.wins.length!==2||!mark.wins.every(v=>Number.isSafeInteger(v)&&v>=0&&v<=3)||Object.keys(mark).length!==3))corrupt();
       const frame=f.full??applyDelta(last,i,f.delta,true,true,true),g=frame?.game;
       const size=expectedSeats===4?33:25;
-      if(!g||frame.code!==''||frame.you!==manifest.you||frame.round!==manifest.round+chapter.fight-1||frame.skirmish||
+      if(!g||!validBuildBlocked(g)||frame.code!==''||frame.you!==manifest.you||frame.round!==manifest.round+chapter.fight-1||frame.skirmish||
          frame.config?.objective!=='skirmish'||frame.config?.map!==manifest.config.map||frame.phase!==(g.over?'over':'game')||
          !!g.over!==(mark?.kind==='finish')||!Array.isArray(frame.players)||frame.players.length!==expectedSeats||
          !Number.isSafeInteger(g.tick)||g.tick<0||g.tick>500||at!==times[chapter.frame]+100*g.tick||
@@ -741,7 +760,7 @@ export function watch(onSnapshot, onStatus = () => {}) {
               throw new NetError('Не удалось прочитать данные матча.');
             }
             revision(snap);
-            if((snap.pause!==undefined&&!validPause(snap.pause))||!validBaseSites(snap.game)||!validElevation(snap.game))corrupt();
+            if((snap.pause!==undefined&&!validPause(snap.pause))||!validBaseSites(snap.game)||!validElevation(snap.game)||!validBuildBlocked(snap.game))corrupt();
             if (olderView(snap) && previous && !olderView(previous)) continue;
             if (previous && snap.round === previous.round && revision(snap) === revision(previous) &&
                 snap.game && previous.game && snap.game.tick < previous.game.tick) corrupt();

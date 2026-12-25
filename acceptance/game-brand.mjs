@@ -1,32 +1,30 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {TITLE,VERSION} from '../web/lore.js';
-
-assert.equal(TITLE,'Кальд');
-assert.equal(VERSION,'4.1.0');
+assert.equal(TITLE,'SALTWARS');
+assert.match(VERSION,/^\d+\.\d+\.\d+$/);
 const load=path=>readFile(new URL('../'+path,import.meta.url),'utf8');
-const [app,index,mark,atlas]=await Promise.all([
- load('web/app.js'),load('web/index.html'),load('web/assets/kald-wordmark.svg'),load('web/encyclopedia.html')
+const [app,index,mark,atlas,css,composition]=await Promise.all([
+ load('web/app.js'),load('web/index.html'),load('web/assets/wordmark.svg'),load('web/encyclopedia.html'),load('web/lobby.css'),load('art/menu/vortex.svg')
 ]);
-assert(index.includes('<title>Кальд · Локальная стратегия</title>'));
-assert.equal([...app.matchAll(/src="\/assets\/kald-wordmark\.svg" alt="\$\{TITLE\}"/g)].length,2);
-assert(!app.includes('src="/assets/wordmark.svg"'));
-assert(mark.includes('viewBox="0 0 354 96"')&&mark.includes('<title>Kald</title>'));
-assert.deepEqual([...mark.matchAll(/<path id="([A-Z])"/g)].map(m=>m[1]),['K','A','L','D']);
-assert(atlas.includes('src="./assets/wordmark.svg"')); // legacy atlas remains independently controlled
-// Exercise the exact title-setting code for every ordinary app route.
-const start=app.indexOf('function setPhase(phase) {'),end=app.indexOf('// Pick once per page load.',start);
+assert(index.includes('<title>SALTWARS · Локальная стратегия</title>'));
+assert(app.includes('src="/assets/wordmark.svg" alt="${TITLE}"')&&app.includes('class="salt-wordmark">${TITLE}')&&!app.includes('kald-wordmark'));
+assert.equal([...mark.matchAll(/<path /g)].length,8);
+assert(atlas.includes('src="./assets/wordmark.svg"'));
+assert(css.includes('/assets/menu-vortex.webp')&&css.includes('/assets/lite/menu-vortex.webp'));
+assert(!composition.includes('<text')&&['drift-heavy-v3','prism-heavy-v7','bastion-guard-v4','forge-heavy-v2'].every(x=>composition.includes(x)));
+const start=app.indexOf('function setPhase(phase) {'),end=app.indexOf('// The approved cinematic composition',start);
 assert(start>=0&&end>start);
 const create=new Function('TITLE',`
  const app={dataset:{phase:'loading'},replaceChildren(){}},guide={open:false};
  const document={documentElement:{}};
  const resetMatchFreshness=()=>{},notice=()=>{},cancelLocalMetricsDefault=()=>{};
- let arenaClock=null,swapPick=null,swapRoster='',gameUI=null,snap={code:'ABC234'};
+ let arenaClock=null,swapPick=null,swapRoster='',gameUI=null,snap={code:'ABC234'},scanner=null,homeGeneration=0;
  ${app.slice(start,end)}
  return {setPhase,document};
 `);
 const p=create(TITLE);
-for(const [phase,suffix] of [['home','Локальная стратегия'],['room','Комната ABC234'],['game','Матч'],['over','Итоги'],['replay','Повтор']]){
- p.setPhase(phase);assert.equal(p.document.title,'Кальд · '+suffix);
+for(const [phase,suffix] of [['home','Локальная стратегия'],['lobby','Лобби'],['game','Матч'],['over','Итоги'],['replay','Повтор']]){
+ p.setPhase(phase);assert.equal(p.document.title,'SALTWARS · '+suffix);
 }
-console.log('PASS game branding: home, room, match, results, replay; Russian titles, KALD vector; legacy atlas untouched.');
+console.log('PASS SALTWARS brand, canonical routes and static four-art menu composition without baked text');

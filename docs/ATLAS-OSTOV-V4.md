@@ -1,0 +1,15 @@
+# Ostov V4: desktop atlas presentation
+
+This isolated atlas change uses the owner-approved V4 visual direction. The three large cards are live links to `bastion:hq`, `bastion:yard`, `bastion:depot` in the same canonical encyclopedia JSON. Their names, roles, first descriptive sentences and existing cinematic illustrations come from the current game catalog. The editorial title is brief; the complete original faction overview, mechanics, listing, search and tech tree remain below it. Entry pages and tree retain their existing content and controls. Other races retain the existing presentation.
+
+## Material and geometry
+
+- Source: exact accepted V4 Blender surface geometry, SHA256 `712e1021b4984c4143bfd49ec12382df1c951a28fcc670d26271ea291ede80f6`. The artist exported continuous membrane, seven independent clean RGBA overhang layers and three alpha silhouettes; no rendered interface or artwork is part of the skin.
+- 11 locally served WebP files, total 268,190 bytes. The masks were converted from the artist's PNGs losslessly; every decoded alpha pixel matches. Other assets are exact artist-approved bytes. The skin is separate from the 55 canonical posters and six icon atlases.
+- The 1920-wide scene is proportionally anchored to its own actual document section, not the viewport: reference card dimensions 658/402/414 with gaps 102/134, first top 282 relative to the reference section (71px), second +224 and third +161. The new live toolbar above the section is preserved. Layer widths and positions follow the artist's accepted manifest and their natural aspect ratios. Outer mask only, independent overhang siblings, pointer-events disabled on decoration, all image content uses its existing 3:2 proportions.
+- No WebGL, video, external font/CDN assets or continuous animation. Small hover/focus motion only when supported and preferred; reduced-motion mode remains static with the same tissue geometry. Narrow widths retain a plain readable fallback, not a separately designed phone version.
+- The atlas-only static path `assets/atlas/ostov-v4` uses the established immutable lazy WebP handler, no atlas media bytes/cache at starting game or before a targeted image request. Existing static single-file packaging consumes the same local CSS assets and canonical game export; source manifest remains independent from the approved cinematic poster list.
+
+## Verification
+
+`acceptance/ostov-v4-atlas.mjs <actual-cli-export.json>` exercises production DOM-building functions, stable record IDs/scope, real poster selection, canonical text, removal fallback and checks the layer assets. It is not a browser-layout test. `TestOstovAtlasThemeLazyMedia` checks exact individual WebP retrieval, lazy memory/cache behavior and root page isolation. Previous atlas API and presentation checks remain applicable. Physical desktop browser visuals and interaction screenshots at 1920×1080 and 1366×768 are a separate required artistic check; do not infer them from the asset montage or software witnesses.

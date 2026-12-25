@@ -3,7 +3,7 @@ package sim
 import "testing"
 
 func TestRulesContract(t *testing.T) {
-	if Catalog().Goal != 1350 || reserveWait != 250 || Hz != 10 || startOre != 180 || maxCap != 36 ||
+	if Catalog().Goal != 1350 || reserveWait != 250 || Hz != 10 || startOre != 180 || classicCap != 36 ||
 		captureTicks != 45 || stealTicks != 55 || hardQueue != 5 || mineTicks(3) != 34 || mineTicks(4) != 44 {
 		t.Fatal("base rules changed")
 	}

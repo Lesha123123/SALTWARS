@@ -27,7 +27,7 @@ for name in ("web/.env", "web/output.log", "web/secret.pem", "web/backup.zip",
              "web/../x.js", "web\\bad.js", "/etc/passwd", "VERSION.json",
              "SHA256SUMS", "acceptance/integrated-approved-visuals.mjs"):
     assert not r.selected(name), name
-for name in ("main.go", "web/edition.js", "art/atlas-media-SHA256SUMS", "docs/START.txt"):
+for name in ("main.go", "web/edition.js", "art/atlas-media-SHA256SUMS", "docs/START.txt", *r.LAUNCHERS):
     assert r.selected(name), name
 
 with tempfile.TemporaryDirectory(prefix="release-input-test-") as work:
@@ -35,6 +35,7 @@ with tempfile.TemporaryDirectory(prefix="release-input-test-") as work:
     universal, fallback = (work / name for name in ("universal", "fallback"))
     inputs, hashes = r.stage_sources(root, universal)
     assert hashes == inputs["files"]
+    assert r.LAUNCHERS.keys() <= hashes.keys()
     media, posters = r.verify_atlas(universal)
     assert len(posters) == 64
     for name in posters:

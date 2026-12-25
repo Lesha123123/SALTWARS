@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {cameraZoomBounds,clampCameraZoom} from '../web/game.js';
+import {fieldPixelRatio,graphicsFor} from '../web/edition.js';
 import {Battlefield,miniBounds} from '../web/game-world.js';
 
 const close=(a,b)=>assert(Math.abs(a-b)<1e-8,`${a} != ${b}`);
@@ -46,19 +47,13 @@ const actualFunctions=[
  slice(' function fromMini(',' function radarOre('),
  slice(' function miniDown(',' function keyDown('),
 ].join('\n');
-const makeHarness=new Function('clampCameraZoom','miniBounds','config',`
+const makeHarnessInternal=new Function('clampCameraZoom','miniBounds','fieldPixelRatio','graphics','config',`
  const clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
  let state=config.state, W=0,H=0,dpr=1,miniDpr=1,mw=0,mh=0,miniBoundsLast=null,lastMini=1, quality='normal',resolution=1;
  const camera={x:0,y:0,z:30};let cameraStarted=false;
  const surface={width:0,height:0,getBoundingClientRect:()=>({width:config.W,height:config.H,left:0,top:0})};
  const mini={width:0,height:0,getBoundingClientRect:()=>({width:214,height:174,left:0,top:0}),setPointerCapture(){}};
  const document={hidden:false},window={devicePixelRatio:config.dpr||1};
- const graphics={
-  ultra:{scale:1,ceiling:1.5,pixels:2073600},
-  normal:{scale:1,ceiling:1.35,pixels:2073600},
-  light:{scale:.82,ceiling:1,pixels:1900000},
-  minimal:{scale:.65,ceiling:.85,pixels:1250000}
- };
  const you=1,entityById=new Map(config.hq?[[config.hq.id,config.hq]]:[]);
  let modal=null,mode=null,touchOrders=false,miniDrag=null;
  function refreshHover(){}
@@ -71,6 +66,7 @@ const makeHarness=new Function('clampCameraZoom','miniBounds','config',`
   setState(s){state=s;}
  };
 `);
+const makeHarness=(zoom,bounds,config)=>makeHarnessInternal(zoom,bounds,fieldPixelRatio,graphicsFor(false),config);
 const event=(x,y)=>({clientX:x,clientY:y,button:0,pointerId:7,preventDefault(){},stopPropagation(){}});
 test('actual startup clamps before HQ offset, maintains former initial zoom when allowed',()=>{
  for(const [W,H,w,h] of [[900,430,154,154],[1366,768,154,154],[1920,1080,130,130],[3440,1440,130,130],[390,844,89,89]]){
@@ -94,7 +90,8 @@ test('actual resize and preset changes enforce the cap without using backing pix
   assert.equal(p.W,W);assert.equal(p.H,H);close(p.camera.z,original.camera.z);
   capOK(p.camera,W,H,w,h);
  }
- a.setPreset('minimal',4);a.resize();assert.notEqual(a.surface.width,backing,'backing dimensions really change');
+ a.setPreset('ultra',3);a.resize();assert(a.surface.width>backing,'HiDPI can supersample');
+ a.setPreset('minimal',4);a.resize();assert.equal(a.surface.width,backing,'minimal stays sharp at one CSS pixel per sample');
  a.setSize(3440,1440);a.resize();const wide=a.probe();
  capOK(wide.camera,wide.W,wide.H,w,h);assert(wide.camera.z>59);
  const fixed=wide.camera.z;a.zoomAt(1.13);close(a.camera.z,fixed);

@@ -1,6 +1,7 @@
 import {paintPlayerRing} from './player-color.js';
 import {lite,variantAsset} from './edition.js';
 import {makeCombat,isSupportEffect} from './combat.js';
+import {gunKind,towerHeading,walkFrame,movingPartPhase} from './articulated-visual.js';
 /* Contour: self-contained original 2D terrain, silhouettes and battlefield effects. */
 import {hullCell,hullColumns,hullRows,hullSlot,standardEvolutionSlot,standardVisualBoard} from './faction-visual.js';
 const extraUnit={rocket:12,star:13,borer:14,nurse:15};
@@ -63,7 +64,7 @@ function silhouette(g,tile){
 // Temporary contact effects use visible actors only. Cap both work and memory.
 function groundActivity(board,c,actors,now){
  const marks=board.scars||(board.scars=[]),ice=board.landKey.startsWith('ring');
- const sand=board.landKey==='reservoir'||board.landKey.startsWith('quarry');
+ const sand=board.landKey.startsWith('reservoir')||board.landKey.startsWith('quarry');
  const port=board.landKey.startsWith('dams');
  let dust=0;
  for(const a of actors){
@@ -102,6 +103,8 @@ function groundActivity(board,c,actors,now){
  c.globalAlpha=1;
 }
 
+// A small tiling height field for fractured basalt and ash. Bake once without
+// a screen-sized filter; its relief is shaded with a consistent grazing light.
 function groundGrain(key){
  const tile=canvas(),W=768;tile.width=tile.height=W;
  const c=tile.getContext('2d'),ash=key.startsWith('delta'),snow=key.startsWith('ring'),port=key.startsWith('dams');
@@ -138,8 +141,16 @@ function groundGrain(key){
 }
 function paintGrain(board,c,x,y,w,h,z){
  if(z<19)return;
- const tile=board.grain||(board.grain=groundGrain(board.landKey)),span=16;
- c.save();c.beginPath();c.rect(x,y,w,h);c.clip();c.globalAlpha=Math.min(1,(z-19)/23);
+ const ash=board.landKey.startsWith('delta'),span=16;
+ let tile=board.grain;
+ if(!tile&&ash){
+  const img=new Image();board.grain=img;img.decoding='async';img.fetchPriority='low';
+  img.onload=()=>{if(board.grain===img){board.grainReady=true;board.mapVersion++;board.fullGround=true;board.prevProjection=null;board.onLandscape?.();}};
+  img.src=new URL('./assets/materials/delta-ash.webp',import.meta.url).href;return;
+ }
+ if(ash&&!board.grainReady)return;
+ if(!tile)tile=board.grain=groundGrain(board.landKey);
+ c.save();c.beginPath();c.rect(x,y,w,h);c.clip();c.globalAlpha=ash ? .50*Math.min(1,(z-16)/8):Math.min(1,(z-19)/23);
  for(let u=Math.floor(x/span)*span;u<x+w;u+=span)
   for(let v=Math.floor(y/span)*span;v<y+h;v+=span)c.drawImage(tile,u,v,span,span);
  c.restore();
@@ -162,13 +173,14 @@ function loadSheet(board,file){
   // an obsolete image into the new edition's canvas or cache.
   if(board.textures!==textures||textures[file]!==image)return;
   if(!image.naturalWidth||!image.naturalHeight)return image.onerror?.();
-  const sheet=cutMatte(image,file==='special-actors'||file==='standard-evolutions');
+  const sheet=cutMatte(image,shared);
   textures[file]=sheet;releaseImage(image);
  };
  image.onerror=()=>setTimeout(()=>{if(board.textures===textures&&textures[file]===image){delete textures[file];releaseImage(image);}},3000);
- const shared=file==='special-actors'||file==='standard-evolutions';
+ const shared=file==='special-actors'||file==='standard-evolutions'||file==='articulated'||file==='ostov-walk'||file==='evolution-organs';
  image.src=new URL(variantAsset('visual/'+file+(board.lite||shared?'.webp':'.png'),board.lite&&!shared),import.meta.url).href;
 }
+function sheetReady(board,file){loadSheet(board,file);return !!board.textures[file]&&!(board.textures[file] instanceof HTMLImageElement);}
 function stamp(board,c,file,i,n,x,y,s){
  loadSheet(board,file);
  const im=board.textures[file];
@@ -225,64 +237,79 @@ function footing(board,x,y,r){
  }
  return edge;
 }
-function reliefSprites(image,id){
- const ice=id==='ring',lava=id==='delta';
- const sides=ice?['#21405b','#4a7388','#a6d9ea']:lava?['#211622','#392c36','#57424b']:['#542d22','#905337','#cf8750'];
- const sprites=[];
- for(let n=0;n<16;n++){
-  const tile=canvas();tile.width=tile.height=120;
-  const g=tile.getContext('2d');
-  for(let k=0;k<8;k++){
-   const a=hash(n,k,62)*TAU,d=k<3?24:12;
-   const x=58+Math.cos(a)*d,y=61+Math.sin(a)*d*.67;
-   const r=9+hash(n,k,4)*10+(k===7?8:0),h=r*(.44+hash(k,n,74)*.61);
-   const p=[],t=[];
-   for(let j=0;j<7;j++){
-    const u=j*TAU/7+.34,dx=Math.cos(u)*r*(.78+hash(n,j,k)*.36),dy=Math.sin(u)*r*.77;
-    p.push([x+dx,y+dy]);t.push([x+dx*.84-2,y+dy*.82-h+hash(k,j,n)*4]);
-   }
-   ellipse(g,x+5,y+5,r*1.17,r*.72,'#120b1d6b');
-   for(let j=0;j<4;j++){
-    const b=j+1;
-    path(g,[p[j],p[b],t[b],t[j]],sides[j<1?0:j<3?1:2],'#170f1d83',.9);
-    line(g,...t[j],...p[j],ice?'#c5f7ff66':'#ffce8450',1.3);
-   }
-   g.save();path(g,t,sides[1]);g.clip();
-   const s=42+hash(k,n,8)*42;
-   g.drawImage(image,hash(n,k,11)*(image.naturalWidth-s),hash(n,k,12)*(image.naturalHeight-s),s,s,x-r*1.3,y-h-r,2.6*r,2.1*r);
-   g.restore();
-   for(let j=3;j<6;j++)line(g,...t[j],...t[j+1],ice?'#e7fcffad':lava?'#cca79e80':'#ffdb98ca',1.45);
-   if(lava&&k%3===0)line(g,...p[0],...p[1],'#ff812fc7',1.65);
-  }
-  sprites.push(tile);
- }
- return sprites;
+// Close-up geology uses the map artist's actual rock material, in continuous
+// world UVs. A soft interior mask fades it into the illustrated ridge, without
+// exposing movement-cell borders. Lite uses a small source and smaller cache.
+function geologyTile(img){
+ const W=img.naturalWidth,H=img.naturalHeight,px=Math.max(1,Math.floor(W*.12)),py=Math.max(1,Math.floor(H*.12));
+ const w=W-px,h=H-py,inter=canvas();inter.width=w;inter.height=H;
+ const a=inter.getContext('2d');a.drawImage(img,0,0);
+ const edge=canvas();edge.width=px;edge.height=H;
+ let e=edge.getContext('2d');e.drawImage(img,-w,0);
+ let grad=e.createLinearGradient(0,0,px,0);grad.addColorStop(0,'#000');grad.addColorStop(1,'#0000');
+ e.globalCompositeOperation='destination-in';e.fillStyle=grad;e.fillRect(0,0,px,H);a.drawImage(edge,0,0);
+ const t=canvas();t.width=w;t.height=h;const c=t.getContext('2d');c.drawImage(inter,0,0);
+ edge.width=w;edge.height=py;e=edge.getContext('2d');e.drawImage(inter,0,-h);
+ grad=e.createLinearGradient(0,0,0,py);grad.addColorStop(0,'#000');grad.addColorStop(1,'#0000');
+ e.globalCompositeOperation='destination-in';e.fillStyle=grad;e.fillRect(0,0,w,py);c.drawImage(edge,0,0);
+ releaseCanvas(edge);releaseCanvas(inter);return t;
 }
-function reliefLayer(board,c,x,y,w,h){
- if(board.lite)return;
+function paintStoneMaterial(board,c,x,y,w,h,zoom){
  const id=board.landKey.replace(/[0-9]/g,'');
- if(!['ring','delta','quarry'].includes(id))return;
- if(!board.outcrops){
-  const image=new Image();board.outcrops={image};
-  image.onload=()=>{
-   if(board.lite||board.outcrops?.image!==image)return;
-   board.outcrops.sprites=reliefSprites(image,id);
-   board.mapVersion++;board.fullGround=true;board.prevProjection=null;board.onLandscape?.();
-  };
-  image.src=new URL('./assets/visual/'+id+'-stone.webp',import.meta.url).href;
+ if(zoom<15||!['delta','ring','quarry'].includes(id))return;
+ let material=board.stoneMaterial;
+ if(!material){
+  const image=new Image();material=board.stoneMaterial={image,ready:false,chunks:new Map()};
+  image.decoding='async';image.fetchPriority='low';
+  image.onload=()=>{if(board.stoneMaterial!==material)return;material.tile=geologyTile(image);material.ready=true;board.mapVersion++;board.fullGround=true;board.prevProjection=null;board.onLandscape?.();};
+  image.src=new URL(variantAsset('visual/'+id+'-stone.webp',board.lite),import.meta.url).href;
  }
- const sprites=board.outcrops.sprites;
- if(!sprites)return;
- const W=board.w,tr=board.prevTerrain;
- const endX=Math.min(W-1,Math.ceil(x+w)+1),endY=Math.min(board.h-1,Math.ceil(y+h)+1);
- for(let j=Math.max(1,Math.floor(y)-1);j<endY;j++)for(let i=Math.max(1,Math.floor(x)-1);i<endX;i++){
-  const q=j*W+i;
-  if(tr[q]!=='#')continue;
-  const v=hash(i,j,73),a=i+.46+.08*v,b=j+.48;
-  const size=1.38+v*.21;
-  const u=(size/2+i-a)/size,t=(size/2+j-b)/size,s=sprites[Math.floor(v*16)];
-  c.drawImage(s,u*s.width,t*s.height,s.width/size,s.height/size,i,j,1,1);
+ if(!material.ready)return;
+ const side=12,pix=board.lite?20:24,border=side+2,tr=board.prevTerrain,W=board.w,H=board.h;
+ const lastX=Math.min(Math.ceil(W/side),Math.ceil((x+w)/side)),lastY=Math.min(Math.ceil(H/side),Math.ceil((y+h)/side));
+ const rock=(i,j)=>i>=0&&j>=0&&i<W&&j<H&&tr[j*W+i]==='#';
+ c.save();c.beginPath();c.rect(x,y,w,h);c.clip();
+ for(let cy=Math.max(0,Math.floor(y/side));cy<lastY;cy++)for(let cx=Math.max(0,Math.floor(x/side));cx<lastX;cx++){
+  const X=cx*side,Y=cy*side,key=cy*1024+cx,cache=material.chunks;
+  let v=cache.get(key);
+  if(!v||v.version!==board.rockVersion){
+   // Skip vanished obstacles and avoid allocating/rasterising all-empty tiles.
+   let any=false,signature='';
+   for(let j=Y-2;j<Y+side+2;j++){
+    const row=(j<0||j>=H)?'':tr.slice(j*W+Math.max(0,X-2),j*W+Math.min(W,X+side+2));
+    signature+=row+'|';any||=row.includes('#');
+   }
+   if(!v||v.signature!==signature){
+    releaseCanvas(v?.image);v={image:null,signature};
+    if(any){
+     let covered=false;
+     const mask=canvas();mask.width=mask.height=border;const mc=mask.getContext('2d'),im=mc.createImageData(border,border);
+     for(let j=-1;j<=side;j++)for(let i=-1;i<=side;i++){
+      const u=X+i,t=Y+j;
+      if(!rock(u,t))continue;
+      let count=0;for(let b=-1;b<2;b++)for(let a=-1;a<2;a++)if(rock(u+a,t+b))count++;
+      const alpha=count===9?173:count>=7?103:count>=5?47:15;
+      im.data[((j+1)*border+i+1)*4+3]=alpha;
+      covered=true; // neighbouring rocks can feather into an otherwise empty chunk
+     }
+     if(covered){
+      mc.putImageData(im,0,0);const dst=canvas(),N=side*pix;dst.width=dst.height=N;
+      const g=dst.getContext('2d'),img=material.tile,halfW=img.width/2,halfH=img.height/2;
+      g.drawImage(img,(cx%2)*halfW,(cy%2)*halfH,halfW,halfH,0,0,N,N);
+      g.globalCompositeOperation='destination-in';g.drawImage(mask,-pix,-pix,(side+2)*pix,(side+2)*pix);
+      v.image=dst;
+     }
+     // The small scratch bitmap is no longer needed, even for an empty edge.
+     releaseCanvas(mask);
+    }
+   }
+   v.version=board.rockVersion;
+  }
+  cache.delete(key);cache.set(key,v);
+  if(cache.size>(board.lite?24:40)){const first=cache.keys().next().value;releaseCanvas(cache.get(first)?.image);cache.delete(first);}
+  if(v.image)c.drawImage(v.image,X,Y,side,side);
  }
+ c.restore();
 }
 function landscapeMotion(board,c,now,left,top,right,bottom){
  const water=board.landKey.startsWith('dams'),ember=board.landKey.startsWith('delta');
@@ -312,13 +339,13 @@ function landscapeMotion(board,c,now,left,top,right,bottom){
 }
 
 
-function planted(board,c,f,k,slot,stage,x,y,r,modern=-1){
+function planted(board,c,f,k,slot,stage,x,y,r,modern=-1,organ=-1,turret=false){
  const rise=irisVisualRise(f,k,r);
  // While a cold new sheet loads, reuse the exact historical/base sprite.
  // Separate cache keys prevent Classic and Standard forms sharing a tile.
  if(modern>=0){loadSheet(board,'standard-evolutions');if(board.textures['standard-evolutions'] instanceof HTMLImageElement)modern=-1;}
- const evolved=stage>=0||modern>=0;
- const key=modern>=0?64+modern:stage<0?slot:24+stage;
+ const evolved=stage>=0||modern>=0||organ>=0;
+ const key=organ>=0?90+organ:turret?92:modern>=0?64+modern:stage<0?slot:24+stage;
  let tile=board.groundedSprites.get(key);
  if(!tile){
   tile=canvas();tile.width=tile.height=256;
@@ -328,7 +355,7 @@ function planted(board,c,f,k,slot,stage,x,y,r,modern=-1){
   if(!buried&&f!=='bastion')platform(g,f,k,!!rise);
   const size=evolved?2.27:f==='prism'?2.23:2.41;
   const py=buried?0:evolved?-.14:f==='bastion'&&k!=='tower'?-.035:-lift[slot];
-  const ok=stamp(board,g,modern>=0?'standard-evolutions':stage>=0?'growth':'sites',modern>=0?modern:stage>=0?stage:slot,evolved?4:6,-size/2,py-size/2,size);
+  const ok=stamp(board,g,organ>=0?'evolution-organs':turret?'articulated':modern>=0?'standard-evolutions':stage>=0?'growth':'sites',organ>=0?organ:turret?0:modern>=0?modern:stage>=0?stage:slot,organ>=0?2:turret?4:evolved?4:6,-size/2,py-size/2,size);
   if(!ok)return false;
   if(f!=='bastion'||!evolved)front(g,f,k);
   // Ground shadow remains at (x,y); do not bake it into a raised Iris hull.
@@ -368,6 +395,77 @@ function planted(board,c,f,k,slot,stage,x,y,r,modern=-1){
  c.drawImage(tile,x-scale,y-scale-rise,scale*2,scale*2);return true;
 }
 
+function mountedFrame(board,x,y,r){
+ const edge=footing(board,x,y,r),reach=r*1.6,n=Math.ceil(reach*board.zoomPixels)*2;
+ const scale=board.fastTiles&&edge>=reach&&n>0&&n<=256?n/board.zoomPixels*.5:Math.min(reach,Math.max(1.25*r,edge*1.28));
+ return {x,y:y-lift[3]*scale/1.6,size:2.41*scale/1.6};
+}
+// Pigmented surfaces and armored plates, not a second selection ring.
+// Keep these small, contoured accents on actual opaque hulls.
+function ownerHull(c,f,k,r,col,base=false){
+ if(!col||k==='ore')return;
+ c.save();c.scale(r,r);
+ // Hue transfer preserves existing shadow/highlight and texture; a faint
+ // transparent pigment pass restores the swatch in very bright metal.
+ // The polygon masks sit on the model, not the selection outline.
+ const alpha=c.globalAlpha;
+ const shape=()=>{
+  if(f==='bastion'){
+   const sx=base?.39:k==='scout'||k==='guard'?.23:.29,
+    sy=base?.19:.27;
+   for(const a of twoSides){
+    c.beginPath();c.ellipse(a*sx,sy,base?.17:.115,base?.23:.31,a*.24,0,TAU);c.fill();
+   }
+  }else if(f==='prism'){
+   for(const a of twoSides){
+    const xx=a*(base?.49:.43), y=base?.12:.10;
+    path(c,[[xx-a*.14,y-.18],[xx+a*.09,y-.06],[xx+a*.06,y+.21],[xx-a*.12,y+.12]],col);
+   }
+  }else{
+   for(const a of twoSides){
+    const xx=a*(base?.58:.51),y=base?.20:.34;
+    path(c,[[xx-.13,y-.12],[xx+.13,y-.12],[xx+.15,y+.09],[xx-.11,y+.14]],col);
+   }
+  }
+ };
+ c.fillStyle=col;c.globalCompositeOperation='color';c.globalAlpha=alpha*.96;shape();
+ c.globalCompositeOperation='source-over';c.globalAlpha=alpha*.18;c.fillStyle=col;shape();
+ c.restore();
+}
+function driveParts(c,f,k,r,now,id){
+ // A few advancing tread segments or illuminated drive elements. No
+ // effect on walking speed/heading or unit dimensions, and no particles.
+ const p=movingPartPhase(now,id);
+ if(f==='forge'&&(k==='heavy'||k==='guard')){
+  for(const a of twoSides)for(let j=0;j<3;j++){
+   const y=r*(-.49+((j+p)%3)*.39);
+   line(c,a*r*.89-r*.07,y,a*r*.89+r*.07,y,'#9eacac',r*.048);
+  }
+ }else if(f==='drift'){
+  for(const a of twoSides){const y=r*(.49+.08*Math.sin(p*TAU));
+   ellipse(c,a*r*.48,y,r*.12,r*.065,'#89d6efcc');
+  }
+ }
+}
+function productionCycle(c,f,x,y,r,now,id){
+ const p=movingPartPhase(now,id),lift=Math.sin(p*TAU);
+ c.save();c.translate(x,y);c.scale(r,r);
+ if(f==='forge'||f==='drift'){
+  // Mechanical handling arms reciprocate beside the visible hatch.
+  const col=f==='forge'?'#d7baa0':'#b5d7ea';
+  for(const a of twoSides){
+   const v=.12+.10*lift;
+   line(c,a*.57,.38,a*(.39-v),.24,col,.085);
+   ellipse(c,a*(.39-v),.24,.095,.065,'#586577','#eee5d0',.024);
+  }
+ }else if(f==='prism'){
+  for(const a of twoSides)diamond(c,a*(.32+.08*lift),-.08+.06*lift,.105,'#f9d5ff','#8c68a0',.03);
+ }else if(f==='bastion'){
+  for(const a of twoSides)ellipse(c,a*.33,.33,.16+.04*lift,.22+.025*lift,'#d1b86da8','#756631',.032);
+ }
+ c.restore();
+}
+
 function spores(field){
  if(field.sporeBrush)return field.sporeBrush;
  const t=field.sporeBrush=canvas();t.width=t.height=64;
@@ -405,7 +503,7 @@ function paintForbiddenSlime(c,board,left,top,right,bottom){
 function layer(field,raw,w,h){
  if(field.overlayKey===raw&&field.layerW===w&&field.layerH===h)return;
  field.layerW=w;field.layerH=h;field.overlayKey=raw;field.pools=[];
- if(!raw){releaseCanvas(field.moss);field.moss=null;field.bits=null;field.cellCount=0;return}
+ if(!raw){releaseCanvas(field.moss);field.moss=null;field.mossBounds=null;field.bits=null;field.cellCount=0;return}
  const bits=new Uint8Array(w*h),cells=[];
  for(const run of raw.split(';')){
   if(!run)continue;
@@ -416,8 +514,23 @@ function layer(field,raw,w,h){
  if(field.moss&&field.bits?.length===bits.length&&cells.length===field.cellCount&&cells.every(i=>field.bits[i]))return;
  field.bits=bits;field.cellCount=cells.length;
  const surface=field.moss||canvas(),scale=field.lite?12:20;
- surface.width=w*scale;surface.height=h*scale;
- const ctx=surface.getContext('2d');field.moss=surface;
+ // Bound the texture to the reported cells, rounded in eight-cell chunks.
+ // Three cells of padding cover every spore and vein; clipping at the map
+ // boundary exactly matches the old whole-map backing canvas.
+ let x0=w,y0=h,x1=0,y1=0;
+ for(const i of cells){const x=i%w,y=Math.floor(i/w);x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x+1);y1=Math.max(y1,y+1);}
+ const chunk=8;
+ if(cells.length){x0=Math.max(0,Math.floor((x0-3)/chunk)*chunk);y0=Math.max(0,Math.floor((y0-3)/chunk)*chunk);
+  x1=Math.min(w,Math.ceil((x1+3)/chunk)*chunk);y1=Math.min(h,Math.ceil((y1+3)/chunk)*chunk);}
+ else{x0=y0=0;x1=y1=1;}
+ const width=(x1-x0)*scale,height=(y1-y0)*scale;
+ const resized=surface.width!==width||surface.height!==height;
+ if(surface.width!==width)surface.width=width;
+ if(surface.height!==height)surface.height=height;
+ const ctx=surface.getContext('2d');field.moss=surface;field.mossBounds={x:x0,y:y0,w:x1-x0,h:y1-y0,scale};
+ ctx.setTransform(1,0,0,1,0,0);
+ if(!resized)ctx.clearRect(0,0,width,height);
+ ctx.setTransform(1,0,0,1,-x0*scale,-y0*scale);
  const center=i=>[(i%w+.27+.46*hash(i,8))*scale,(Math.floor(i/w)+.27+.46*hash(i,13))*scale];
  for(const i of cells){
   const [x,y]=center(i);
@@ -535,6 +648,7 @@ function factionAtlas(faction){
 const terrainPatches={"ring65":[[1396,29,19],[2036,19,29],[2056,39,29],[2696,29,39]],"ring77":[[2039,35,24],[2875,24,35],[2897,46,35],[3733,35,46]],"ring89":[[2802,41,29],[3858,29,41],[3882,53,41],[4938,41,53]],"delta65":[[1405,37,18],[1581,18,21],[2643,40,37],[2819,21,40]]};
 function terrainKey(id,w,h){
  if(w!==h)return '';
+ if(id==='reservoir'&&w===154)return 'reservoir-standard';
  if(w>89)w/=2;
  if(id==='reservoir')return id;
  if((id==='ring'||id==='delta')&&[65,77,89].includes(w))return id+w;
@@ -636,7 +750,7 @@ export function paintElevation(c,tags,w,h,p=4){
 export class Battlefield {
  constructor(surface,minimap,color,faction=()=>null,isLite=lite){
   this.lite=!!isLite;this.textures={};this.groundedSprites=new Map();this.ultraSheets=new Map();
-  loadSheet(this,'sites');loadSheet(this,'growth');
+  loadSheet(this,'sites');loadSheet(this,'growth');loadSheet(this,'articulated');loadSheet(this,'ostov-walk');loadSheet(this,'evolution-organs');
   this.canvas=surface;this.ctx=surface.getContext('2d',{alpha:false});this.mini=minimap;this.mc=minimap.getContext('2d',{alpha:false});
   this.displayed=new Map();this.color=color;this.faction=faction;this.actors=[];this.relays=[];this.sprites=new Map();this.rotations=new Map();this.rotationArea=0;this.routes=[[],[],[],[],[]];this.epoch=0;this.renderEpoch=0;
   this.combat=makeCombat(this.ctx);
@@ -665,12 +779,8 @@ export class Battlefield {
  }
  releaseLandscape(){
   releaseImage(this.land);this.land=null;this.landReady=false;
-  if(this.outcrops){
-   releaseImage(this.outcrops.image);
-   for(const c of this.outcrops.sprites||[])releaseCanvas(c);
-   this.outcrops=null;
-  }
-  releaseCanvas(this.grain);this.grain=null;this.scars=null;
+  if(this.stoneMaterial){releaseCanvas(this.stoneMaterial.tile);releaseImage(this.stoneMaterial.image);for(const t of this.stoneMaterial.chunks.values())releaseCanvas(t.image);this.stoneMaterial=null;}
+  if(this.grain instanceof HTMLImageElement)releaseImage(this.grain);else releaseCanvas(this.grain);this.grain=null;this.grainReady=false;this.scars=null;
   releaseCanvas(this.relief);this.relief=null;this.reliefTerrain=null;
  }
  loadLandscape(key){
@@ -697,7 +807,7 @@ export class Battlefield {
   if(this.w&&this.h)layer(this,raw,this.w,this.h);
   releaseCanvas(this.fog);this.softVersion=-1;
   if(!this.lite&&this.w&&this.h){this.fog.width=this.w*5;this.fog.height=this.h*5;}
-  loadSheet(this,'sites');loadSheet(this,'growth');
+  loadSheet(this,'sites');loadSheet(this,'growth');loadSheet(this,'articulated');loadSheet(this,'ostov-walk');loadSheet(this,'evolution-organs');
   return true;
  }
  set(state,map='ring',objectives=[],now=performance.now()){
@@ -708,7 +818,7 @@ export class Battlefield {
   if(resized){
    this.w=w;this.h=h;this.tile=key?4:Math.max(2,Math.min(P,Math.floor(2304/Math.max(w,h))));
    this.terrain.width=w*this.tile;this.terrain.height=h*this.tile;this.overview.width=w;this.overview.height=h;
-   this.fog.width=this.lite?0:w*5;this.fog.height=this.lite?0:h*5;this.softVersion=-1;this.fogPixels.width=w;this.fogPixels.height=h;this.decor.width=w*7;this.decor.height=h*7;
+   this.fog.width=this.lite?0:w*5;this.fog.height=this.lite?0:h*5;this.softVersion=-1;this.fogPixels.width=w;this.fogPixels.height=h;this.decor.width=key?0:w*7;this.decor.height=key?0:h*7;
    this.fogImage=this.pixelsCtx.createImageData(w,h);this.tileMarks=new Uint8Array(l);this.liveDeposits=new Uint8Array(l);this.displayed.clear();
   }
   const elevations=state.elevation||'';
@@ -722,6 +832,7 @@ export class Battlefield {
   }
   const tr=state.terrain||'',f=state.fog||'',full=resized||themeChanged||this.prevTerrain===undefined;
   if(full||tr!==this.prevTerrain){
+   this.rockVersion=(this.rockVersion||0)+1;
    this.mapVersion++;this.fullGround=true;const changed=this.changedTiles,marked=this.tileMarks,prev=this.prevTerrain, t=this.terrainCtx,d=this.decorCtx,m=this.overviewCtx;
    changed.length=0;
    if(!full)for(let i=0;i<l;i++){
@@ -736,18 +847,7 @@ export class Battlefield {
     // Keep procedural fallback current while either landscape is loaded.
     paintTile(t,x,y,w,h,this.tile,tr,theme);
     if(!key)paintDecor(d,x,y,w,h,tr);
-    else {
-     const X=x*7,Y=y*7;
-     d.clearRect(X,Y,7,7);
-     if(ch==='#'&&!(map==='quarry'&&w===154&&Array.isArray(state.baseSites)&&state.baseSites.length===16)){
-      d.fillStyle='#14172855';d.fillRect(X,Y,7,7);
-      d.fillStyle='#ffdea7bc';
-      if(tr[i-1]==='.')d.fillRect(X,Y,1,7);
-      if(tr[i+1]==='.')d.fillRect(X+6,Y,1,7);
-      if(tr[i-w]==='.')d.fillRect(X,Y,7,1);
-      if(tr[i+w]==='.')d.fillRect(X,Y+6,7,1);
-     }
-    }
+    // The blocking grid is gameplay data, not a second visible wall on top of the illustrated cliffs.
     const r=hash(x,y,1);rect(m,x,y,1,1,ch==='#'?theme.miniRock[Math.floor(r*theme.miniRock.length)]:ch==='.'?theme.miniSalt[Math.floor(r*theme.miniSalt.length)]:theme.smoke);
    }
    this.prevTerrain=tr;
@@ -758,10 +858,15 @@ export class Battlefield {
   }
   if(full||f!==this.prevFog){
    this.mapVersion++;this.fogVersion++;const pixels=this.fogImage.data,[red,green,blue]=theme.veil;
+   let x0=w,y0=h,x1=-1,y1=-1;
    for(let i=0;i<l;i++){if(!full&&f[i]===this.prevFog[i])continue;
-    if(!this.fullGround)this.dirtyColumns.add(Math.floor((i%w)/6));
+    const x=i%w,y=Math.floor(i/w);
+    if(!this.fullGround)this.dirtyColumns.add(Math.floor(x/6));
+    x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y);
     const j=4*i;if(full){pixels[j]=red;pixels[j+1]=green;pixels[j+2]=blue;}const code=f.charCodeAt(i);pixels[j+3]=code===50?0:code===49?162:255;}
-   this.pixelsCtx.putImageData(this.fogImage,0,0);this.prevFog=f;
+   if(full)this.pixelsCtx.putImageData(this.fogImage,0,0);
+   else if(x1>=x0&&y1>=y0)this.pixelsCtx.putImageData(this.fogImage,0,0,x0,y0,x1-x0+1,y1-y0+1);
+   this.prevFog=f;
   }
   // Use tick spacing as well as inter-arrival spacing. Several SSE messages can
   // arrive at once; a packet burst is not the simulation suddenly running faster.
@@ -912,6 +1017,9 @@ export class Battlefield {
  }
 
 
+ articulatedReady(){return sheetReady(this,'articulated');}
+ visualRadius(kind){return radius(kind,this.rules);}
+ mountedFrame(x,y,r){return mountedFrame(this,x,y,r);}
  drawDrone(c,m,x,y,r,now,low,minimal,flash){
   if(m.e.kind==='bastion_carrier'){
    // Reference-derived airborne body; the separate ground shadow stays at the actor.
@@ -924,6 +1032,7 @@ export class Battlefield {
     for(const sign of [-1,1]){ellipse(c,sign*.67,.13,.36,.67,'#8ba85c','#324a2d',.08);line(c,sign*.24,-.58,sign*.62,.44,'#d7e1a3',.055)}
     ellipse(c,0,.23,.36,.39,'#534f30','#d6e7ab',.065);
    }
+   ownerHull(c,'bastion',m.e.kind,1,this.color?.(m.e.owner));
    if(flash)ellipse(c,0,0,.9,1.05,null,'#ffd586',.12);
    c.restore();return;
   }
@@ -931,12 +1040,13 @@ export class Battlefield {
   const faction=this.faction(e.owner),rise=actorVisualRise(faction,e.kind,r),bodyY=y-rise;
   const unloading=worker&&drop>=0&&drop<450&&(!e.action||e.action==='mine'||e.action==='idle');
   const drilling=worker&&e.extracting&&!unloading,blink=drilling&&!low&&!(Math.floor(now/140)%2);
+  const mounted=gunKind(faction,e.kind)==='heavy'&&sheetReady(this,'articulated');
   const thrust=this.combat.pose(m,now);
   let angle=m.turn;
   const walking=now-(m.walkAt??-1e4)<170;
   const orderedMove=e.action==='move'||e.action==='patrol';
   if(orderedMove||walking&&now-m.aimAt>=240)m.aimUntil=0;
-  if(!worker&&now<m.aimUntil){
+  if(!mounted&&!worker&&now<m.aimUntil){
    const target=this.displayed.get(m.aimId);
    if(target&&target.rendered===this.renderEpoch){
     const dx=target.rx-x,dy=target.ry-y;
@@ -946,7 +1056,7 @@ export class Battlefield {
   }else if(!worker&&!walking&&m.face!=null){
    angle=m.restAngle??m.face;
   }
-  if(!worker&&e.action==='attack'&&e.target){
+  if(!mounted&&!worker&&e.action==='attack'&&e.target){
    const target=this.displayed.get(e.target);
    if(target?.rendered===this.renderEpoch)angle=Math.atan2(target.ry-y,target.rx-x);
   }
@@ -963,11 +1073,26 @@ export class Battlefield {
   if(rise)irisContact(c,x,y,r,false);
   else if(!minimal&&!this.ultra)ellipse(c,x+.18*r,y+.28*r,1.01*r,.70*r,'#26303655');
   if(flash)ellipse(c,x,bodyY,r*1.10,r*.94,'#ffe9b657','#ffd586',Math.max(.018,r*.13));
-  const sz=r*spriteSpan;
-  if(low&&!worker&&this.actors.length>=48&&this.cachedBody(c,m,e.kind,x,bodyY,sz,angle,thrust))return;
-  c.save();c.translate(x,bodyY);c.rotate(angle+Math.PI*.5);if(thrust)c.translate(0,-thrust);
+  const sz=r*spriteSpan,frame=faction==='bastion'&&(e.kind==='scout'||e.kind==='guard')?walkFrame(now,walking,e.id):-1;
+  const animated=frame>=0&&sheetReady(this,'ostov-walk');
+  const col=this.color?.(e.owner);
+  const cached=low&&!worker&&!mounted&&!animated&&this.actors.length>=48&&this.cachedBody(c,m,e.kind,x,bodyY,sz,angle,thrust);
+  c.save();c.translate(x,bodyY);c.rotate(angle+Math.PI*.5);if(thrust&&!mounted)c.translate(0,-thrust);
   if(drilling&&!minimal)c.translate(0,-r*.085*(1+Math.sin(now*.022)));
-  if(extraUnit[e.kind]===undefined||!stamp(this,c,'growth',extraUnit[e.kind],4,-sz*.5,-sz*.5,sz))this.paintHull(c,e.kind,this.faction(e.owner),-sz*.5,-sz*.5,sz,blink);
+  if(!cached){
+   if(mounted)stamp(this,c,'articulated',1,4,-sz*.5,-sz*.5,sz);
+   else if(animated)stamp(this,c,'ostov-walk',frame+(e.kind==='guard'?4:0),4,-sz*.5,-sz*.5,sz);
+   else if(extraUnit[e.kind]===undefined||!stamp(this,c,'growth',extraUnit[e.kind],4,-sz*.5,-sz*.5,sz))this.paintHull(c,e.kind,faction,-sz*.5,-sz*.5,sz,blink);
+  }
+  ownerHull(c,faction,e.kind,r,col);
+  if(walking&&(!minimal||this.zoomPixels*r>=4))driveParts(c,faction,e.kind,r,now,e.id);
+  if(mounted){
+   // Head's angle is from the last visible confirmed shot, not a hidden
+   // target, nor the chassis movement. Idle movement retains bearing.
+   const bearing=Number.isFinite(m.visualGunAngle)?m.visualGunAngle:angle;
+   c.save();c.rotate(bearing-angle);if(thrust)c.translate(0,-thrust);
+   stamp(this,c,'articulated',2,4,-sz*.5,-sz*.5,sz);c.restore();
+  }
   if(worker&&e.action==='kit-deliver'){
    // Compact carried construction case, distinct from yellow salt cargo.
    // Action is owner-only; no foreign target/source or path is disclosed.
@@ -991,7 +1116,7 @@ export class Battlefield {
   }
   c.restore();
  }
- drawBuilding(c,e,k,x,y,r,faction,flash=false,ownWork=null,now=0,low=false,minimal=false){
+ drawBuilding(c,e,k,x,y,r,faction,flash=false,ownWork=null,now=0,low=false,minimal=false,actor=null){
   if(k==='bastion_tumor'){
    c.save();c.translate(x,y);c.scale(r,r);
    if(!stamp(this,c,'special-actors',1,3,-1.2,-1.2,2.4)){
@@ -999,6 +1124,7 @@ export class Battlefield {
     ellipse(c,0,.19,1.15,.66,'#31472c77');ellipse(c,0,0,.85,.77,'#77924e','#344725',.1);
     ellipse(c,-.12,-.33,.38,.32,'#b3c97c','#4d6438',.08);
    }
+   ownerHull(c,'bastion',k,1,this.color?.(e?.owner),true);
    if(flash)ellipse(c,0,0,1.1,.94,null,'#ffd586',.10);c.restore();return;
   }
   const sz=r*spriteSpan,alpha=c.globalAlpha,built=!e||e.build>=.999,rise=irisVisualRise(faction,k,r),bodyY=y-rise;
@@ -1039,6 +1165,7 @@ export class Battlefield {
      c.restore();
     }
    }
+   if(e?.owner)ownerHull(c,faction,k,1,this.color?.(e.owner),true);
    if(flash)ellipse(c,0,-.1,1.08,.7,null,'#ffd586',.10);
    c.restore();c.globalAlpha=alpha;return;
   }
@@ -1050,7 +1177,9 @@ export class Battlefield {
    if(faction==='forge'){c.strokeStyle='#ffae52';c.lineWidth=.07;c.strokeRect(x-r,y-r,2*r,2*r)}
   }
   const cocoon=e?.morph||(!built&&faction==='bastion');
-  const ok=built&&!e?.moving?planted(this,c,faction,k,slot,e?.morph?11:n,x,y,r,modern):cocoon||n>=0?stamp(this,c,'growth',cocoon?11:n,4,x-size*.5,py-size*.5,size):stamp(this,c,'sites',slot,6,x-size*.5,py-size*.5,size);
+  const organ=built&&!cocoon&&faction==='bastion'&&standardVisualBoard(this.w)&&sheetReady(this,'evolution-organs')?(e?.mod==='mother'&&k==='hq'?0:e?.mod==='tumors'&&k==='node'?1:-1):-1;
+  const turret=built&&!cocoon&&gunKind(faction,k)==='tower'&&sheetReady(this,'articulated');
+  const ok=built&&!e?.moving?planted(this,c,faction,k,slot,e?.morph?11:n,x,y,r,modern,organ,turret):cocoon||n>=0?stamp(this,c,'growth',cocoon?11:n,4,x-size*.5,py-size*.5,size):stamp(this,c,'sites',slot,6,x-size*.5,py-size*.5,size);
   if(!ok)this.paintHull(c,k,faction,x-sz*.5,bodyY-sz*.5,sz,false,rise?0:r);
   if(e?.moving){for(const i of [-1,1])rect(c,x-.63*r,y+i*.68*r,r*1.26,.14*r,'#254360')}
   if(e?.linked)diamond(c,x,y+r*.82,r*.115,e.mod==='gate'?'#fff07b':'#e6baff','#53316b',.024*r);
@@ -1058,7 +1187,14 @@ export class Battlefield {
   if(e?.morph){rect(c,x-r,y+r*.8,r*2,.13,'#172a22');rect(c,x-r,y+r*.8,r*2*Math.max(0,1-e.morph/(e.morphTotal||12)),.13,'#b5ea57')}
   c.globalAlpha=alpha;
   if(!built)for(const a of twoSides)for(const b of twoSides)circle(c,x+a*r*.83,y+b*r*.64,r*.075,'#ffd392','#50352d',r*.033);
-  if(e?.queue?.length)circle(c,x+r*.50,y+r*.24,r*.095,'#ffc77c','#332824',r*.046);
+  if(e?.owner){
+   c.save();c.translate(x,bodyY);ownerHull(c,faction,k,r,this.color?.(e.owner),true);c.restore();
+   if(turret&&ok){
+    const m=mountedFrame(this,x,y,r),heading=towerHeading(actor?.visualGunAngle);
+    stamp(this,c,'articulated',3+heading,4,m.x-m.size/2,m.y-m.size/2,m.size);
+   }
+   if(built&&ownWork&&e.queue?.length)productionCycle(c,faction,x,bodyY,r,now,e.id);
+  }else if(turret&&ok){const m=mountedFrame(this,x,y,r);stamp(this,c,'articulated',5,4,m.x-m.size/2,m.y-m.size/2,m.size);}
   if(flash)ellipse(c,x,bodyY+r*.06,r*1.14,r*.75,null,'#ffd586',r*.085);
  }
  destroy(){
@@ -1104,7 +1240,16 @@ export class Battlefield {
   c.setTransform(dpr*z,0,0,dpr*z,-left*dpr*z,-top*dpr*z);
   if(ultra&&dpr*z>20)landscapeMotion(this,c,now,left,top,right,bottom);
   if(this.moss){
-   c.globalAlpha=this.lite?.54:.76;c.drawImage(this.moss,0,0,this.w,this.h);c.globalAlpha=1;
+   const b=this.mossBounds;
+   // A one-cell border retains filtering around the viewport edge. Source
+   // coordinates are integer backing pixels; destination keeps world anchors.
+   const x0=Math.max(b.x,Math.floor(left)-1),y0=Math.max(b.y,Math.floor(top)-1),
+    x1=Math.min(b.x+b.w,Math.ceil(right)+1),y1=Math.min(b.y+b.h,Math.ceil(bottom)+1);
+   if(x1>x0&&y1>y0){
+    c.globalAlpha=this.lite?.54:.76;
+    c.drawImage(this.moss,(x0-b.x)*b.scale,(y0-b.y)*b.scale,(x1-x0)*b.scale,(y1-y0)*b.scale,x0,y0,x1-x0,y1-y0);
+    c.globalAlpha=1;
+   }
    for(const [kind,x,y] of this.pools){
     if(kind==='larva')stamp(this,c,'growth',10,4,x-.48,y-.48,.96);
     else if(kind==='salt'){circle(c,x,y,.32,'#ffb024','#623700',.06);circle(c,x-.08,y-.09,.12,'#fff8be')}
@@ -1137,6 +1282,7 @@ export class Battlefield {
   }
   actors.sort(renderOrder);
   if(ultra&&dpr*z>=18)groundActivity(this,c,actors,now);else this.scars=null;
+  this.rules=rules;
   this.combat.prepare(this,effects,now,low);
   for(const m of relays){
    const e=m.e,x=m.rx,y=m.ry,team=this.color(e.owner),range=2.85;
@@ -1235,15 +1381,16 @@ export class Battlefield {
     const cocoon=e.kind==='bastion_cocoon';
     c.save();c.translate(x,y);c.scale(r,r);
     ellipse(c,0,.24,1.10,.61,'#2b362155');
-    ellipse(c,0,0,cocoon?.81:.91,cocoon?1.0:.63,cocoon?'#77894c':'#b8c88a','#34442a',.11);
+    const breathe=cocoon?.045*Math.sin(now/210+e.id):0;
+    ellipse(c,0,0,(cocoon?.81:.91)+breathe,(cocoon?1.0:.63)+breathe,cocoon?'#77894c':'#b8c88a','#34442a',.11);
     for(const a of [-.35,0,.35])ellipse(c,a,cocoon?-.14:0,.22,cocoon?.61:.43,cocoon?'#9ca867':'#d7e3ab','#536237',.045);
-    if(hpFlash)ellipse(c,0,0,1.08,1.05,null,'#ffd586',.10);c.restore();
+    ownerHull(c,'bastion',e.kind,1,t);if(hpFlash)ellipse(c,0,0,1.08,1.05,null,'#ffd586',.10);c.restore();
    }else if(mobile)this.drawDrone(c,m,x,y,r,now,low,minimal,hpFlash);
    else if(e.kind==='ore'){
     if(!(this.ultra&&ultraNeutral(this,c,0,x,y,r))&&!blitNeutral(c,0,x,y,r)){const sz=r*spriteSpan;c.drawImage(this.sprite('ore'),x-sz*.5,y-sz*.5,sz,sz);}
     if(!low&&Math.sin(now/523+e.id)>.8){line(c,x-.12*r,y-.75*r,x-.12*r,y-.58*r,'#fff0b0',.033*r);line(c,x-.19*r,y-.67*r,x-.05*r,y-.67*r,'#fff0b0',.033*r);}
    }
-   else if(building)this.drawBuilding(c,e,e.kind,x,y,r,this.faction(e.owner),hpFlash,e.owner===you?m:null,now,low,minimal);
+   else if(building)this.drawBuilding(c,e,e.kind,x,y,r,this.faction(e.owner),hpFlash,e.owner===you?m:null,now,low,minimal,m);
    else if(e.kind==='relay'){
     const baked=(this.ultra&&ultraNeutral(this,c,1,x,y,r))||blitNeutral(c,1,x,y,r);
     c.save();c.translate(x,y);c.scale(r,r);relay(c,e.owner?t:'#d5b275',now,low,e,baked);c.restore();
@@ -1300,9 +1447,10 @@ export class Battlefield {
     if(this.prevTerrain[at]==='.'&&px*d<x+w&&py*d<y+h&&(px+7)*d>x&&(py+7)*d>y)
      c.drawImage(this.land,(i*7+.5)*scale*d,(this.w+.5*d)*scale,6*scale*d,6*scale*d,(px+.5)*d,(py+.5)*d,6*d,6*d);
    }
-   if(!low&&w>0&&h>0)paintGrain(this,c,x,y,w,h,dpr*z);
-   if(this.ultra&&dpr*z>14)reliefLayer(this,c,x,y,w,h);
-   if(w>0&&h>0)c.drawImage(this.decor,x*7,y*7,w*7,h*7,x,y,w,h);
+   if(w>0&&h>0){
+    if(!low||this.landKey.startsWith('delta'))paintGrain(this,c,x,y,w,h,dpr*z);
+    paintStoneMaterial(this,c,x,y,w,h,dpr*z);
+   }
   }else{
   c.imageSmoothingEnabled=false;c.drawImage(this.terrain,0,0,this.w,this.h);
   if(!this.landKey){

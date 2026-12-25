@@ -115,7 +115,7 @@ var guideRoles = map[string]string{
 	"heavy": "Осада", "bulwark": "Удержание позиции", "suppressor": "Огневая поддержка", "repairer": "Ремонт",
 	"guide": "Поддержка движения", "pulse": "Огневая поддержка", "observer": "Дальний обзор", "interceptor": "Перехват",
 	"rocket": "Урон по площади", "star": "Огонь и заряд щитов", "borer": "Осада", "nurse": "Лечение",
-	bastionShield: "Прикрытие напарника", bastionPair: "Боевой заказ из двух корпусов", spiderPair: "Выращивание двух Пауков", carrierKind: "Летающий запас мест", larvaKind: "Свободный выводок", cocoonKind: "Оплаченное выращивание",
+	bastionShield: "Прикрытие напарника", bastionPair: "Боевой заказ из двух корпусов", spiderPair: "Выращивание двух Пауков", carrierKind: "Летающий запас мест и обзор", larvaKind: "Свободный выводок", cocoonKind: "Оплаченное выращивание",
 	"hq": "Штаб и экономика", "yard": "Производство", "depot": "Вместимость армии",
 	"tower": "Оборона", "node": "Полевая поддержка", "lab": "Особая механика расы",
 }
@@ -347,7 +347,13 @@ func Encyclopedia(version string) EncyclopediaDocument {
 		}
 		t, hasTech := g.techFor(f.ID)
 		if hasTech {
-			e := makeEntry(t.ID, "research", t.Name, "Исследование", guideResearchDesc[t.ID])
+			desc := guideResearchDesc[t.ID]
+			if desc == "" {
+				// Existing mechanical facts must come from the same live
+				// Standard technology description that the HUD receives.
+				desc = t.Desc
+			}
+			e := makeEntry(t.ID, "research", t.Name, "Исследование", desc)
 			e.Stats["cost"], e.Stats["time"] = t.Cost, t.Seconds
 			e.Requirements = append(e.Requirements, guideNeed("Исследование требует готового здания.", mem[t.Building].ID))
 			e.Producers = append(e.Producers, mem[t.Building].ID)
@@ -440,7 +446,7 @@ func Encyclopedia(version string) EncyclopediaDocument {
 				if g.broodRace(p) {
 					switch opt.id {
 					case "carrier":
-						e.Stats["providesCap"], e.Stats["speed"] = carrierCap, carrierSpec.Speed
+						e.Stats["providesCap"], e.Stats["speed"], e.Stats["sight"] = carrierCap, carrierSpec.Speed, carrierSight
 						e.Produces = append(e.Produces, mem[carrierKind].ID)
 					case "uterus":
 						e.Stats["providesCap"], e.Stats["hp"], e.Stats["organHealPause"], e.Stats["organHealRate"] = uterusCap, uterusHP, organHealTicks/Hz, 1
@@ -491,6 +497,7 @@ func Encyclopedia(version string) EncyclopediaDocument {
 }
 
 func guideModes() []EncyclopediaMode {
+	construction := guideText("Обзор при стройке", fmt.Sprintf("После начала работ здание открывает туман в радиусе %d м, а после завершения даёт полный обзор. Простая разметка будущей стройки обзор не даёт. Сифоны и отдельные отростки, которые сами не дают обзора, остаются исключением.", constructionSight), "sim/view.go · sim/field_orders.go")
 	common := func() map[string]any {
 		return map[string]any{"startSalt": startOre, "capacity": maxCap, "maxPlannedOrders": standardTailLimit, "hz": Hz, "refill": guideSeconds(reserveWait)}
 	}
@@ -499,10 +506,12 @@ func guideModes() []EncyclopediaMode {
 	return []EncyclopediaMode{
 		{"control", "Удержание точек", "Удерживайте захваченные точки бойцами. Побеждает сторона, которая набрала нужное число очков и опередила соперника. Если время вышло, побеждает лидер. Уничтожение всех вражеских зданий тоже завершает матч.", control, []EncyclopediaText{
 			guideText("Общий обзор союзников", "Союзники видят карту сообща, но добывают и расходуют свою соль отдельно. Каждый управляет своими юнитами. Стройте базу на разведанной площадке и занимайте точки боевыми юнитами.", "room.go · sim/expansion.go · sim/view.go"),
+			construction,
 			guideText("Время матча", "Ведущий выбирает длительность. При равном счёте по окончании времени объявляется ничья.", "room.go · sim/game.go"),
 			guideText("Пауза", "Нажмите кнопку паузы и дождитесь нужного числа голосов. В матче двух подключённых игроков нужны оба голоса, четырёх три. Боты и выбывшие не голосуют. Матч не продолжится сам: проголосуйте за продолжение.", "pause.go"),
 		}},
 		{"elimination", "На выбывание", "Уничтожьте все здания противников. Лимита времени и победы по очкам нет. После потери главного здания можно продолжать игру, пока остаются другие свои здания.", common(), []EncyclopediaText{
+			construction,
 			guideText("Восстановление штаба", "Когда готового штаба больше нет, начинается отсчёт до раскрытия оставшихся зданий противникам. Новый готовый штаб снова прячет их туманом.", "sim/expansion.go"),
 			guideText("Пауза", "Нажмите кнопку паузы и дождитесь нужного числа голосов. В матче двух подключённых игроков нужны оба голоса, четырёх три. Боты и выбывшие не голосуют. Матч не продолжится сам: проголосуйте за продолжение.", "pause.go"),
 		}},

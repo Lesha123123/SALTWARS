@@ -15,7 +15,7 @@ globalThis.Image=class{
  set src(v){this.url=v;const ultra=v.includes('ultra');this.naturalWidth=ultra?768:448;this.naturalHeight=ultra?576:336;images.push(this)}
  decode(){return Promise.resolve()}
 };
-const board=Object.create(Battlefield.prototype);board.sprites=new Map();
+const board=Object.create(Battlefield.prototype);board.sprites=new Map();board.ultraSheets=new Map();board.lite=false;
 const target=context();
 for(const [kind,slot] of Object.entries({heavy:1,scout:4,bulwark:8,suppressor:11})){
  assert.equal(hullSlot('forge',kind),slot);assert.equal(irisVisualRise('forge',kind,.47),0);

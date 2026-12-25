@@ -214,11 +214,12 @@ func TestReservoir154StaticLayoutsAndRoster(t *testing.T) {
 	if baseline == nil || baseline.world.width() != 154 || len(baseline.deposits) != 60 || len(baseline.baseSites) != 16 || len(baseline.world.publicStarts()) != 8 {
 		t.Fatal("wrong fixed map")
 	}
+	coarse := reservoirStandardWorld().terrain // untouched historical cells; live contour tested independently
 	old := newReservoir(77)
 	for i, c := range old.terrain {
 		j := 2*(i/77)*154 + 2*(i%77)
 		for _, k := range []int{j, j + 1, j + 154, j + 155} {
-			if baseline.world.terrain[k] != c {
+			if coarse[k] != c {
 				t.Fatal("old shoreline changed", i, k)
 			}
 		}

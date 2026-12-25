@@ -33,6 +33,19 @@ HISTORICAL_TESTS = {
     "acceptance/model-audit-assets.py", "acceptance/standard-evolution-assets.py",
 }
 TARGETS = {"windows": "Windows/SALTWARS.exe", "linux": "Linux/saltwars-linux-amd64"}
+# Diagnostics are separate, explicitly launched by the player. Keep them out of
+# the game startup path, and use the same portable binaries rather than copies.
+LAUNCHERS = {
+    "packaging/Start-Windows.cmd": "Start-Windows.cmd",
+    "packaging/start-linux.sh": "start-linux.sh",
+    "packaging/Collect-Hardware-Windows.cmd": "Диагностика ПК/Collect-Hardware-Windows.cmd",
+    "packaging/collect-hardware-linux.sh": "Диагностика ПК/collect-hardware-linux.sh",
+}
+LAN_GUIDE = "Полевой справочник.html"
+LAN_FILES = set(TARGETS.values()) | set(LAUNCHERS.values()) | {
+    "Лицензии/GO-LICENSE.txt", "Лицензии/Manrope-OFL.txt", LAN_GUIDE,
+    "VERSION.json", "manifest.json",
+}
 GO_ENV = dict(os.environ, GOAMD64="v1", GOARCH="amd64", GOOS="linux",
               CGO_ENABLED="0", GOENV="off", GOFLAGS="", GOWORK="off",
               GOTOOLCHAIN="local", GOPROXY="off", GOSUMDB="off", GOEXPERIMENT="",
@@ -59,7 +72,7 @@ def selected(name):
         return False
     if len(p.parts) == 1:
         return name in {"go.mod", "go.sum", "README.md"} or p.suffix == ".go"
-    return p.parts[0] in DIRS and (p.suffix in SUFFIXES or name == ATLAS_SUMS)
+    return p.parts[0] in DIRS and (p.suffix in SUFFIXES or name in {ATLAS_SUMS, "art/atlas-race-scenes/MANIFEST.json", "art/atlas-race-scenes/geometry.json"})
 
 
 def ordinary_file(root, name):
@@ -103,8 +116,8 @@ def read_inputs(root):
                     f"Source archive differs: {name}")
     required = {"go.mod", "main.go", "README.md", "web/edition.js", "web/game-world.js",
                 "web/index.html", "web/encyclopedia.html", "web/assets/Manrope-OFL.txt",
-                "packaging/release330.py", "packaging/encyclopedia.py", "packaging/Start-Windows.cmd",
-                "packaging/start-linux.sh", "docs/START.txt", ATLAS_SUMS, CATALOG_ICON_SUMS}
+                "packaging/release330.py", "packaging/encyclopedia.py",
+                "docs/START.txt", ATLAS_SUMS, CATALOG_ICON_SUMS} | LAUNCHERS.keys()
     require(required <= files.keys(), "Incomplete release source inventory")
     return inputs
 
@@ -174,13 +187,28 @@ def verify_catalog_icons(folder):
             "Catalog icons must match the exact approved four logos and 17 painted research icons")
 
 
+def verify_race_scene(folder):
+    manifest = json.loads((folder / "art/atlas-race-scenes/MANIFEST.json").read_text(encoding="utf-8"))
+    files = manifest["files"]
+    root = folder / "web"
+    paths = {x.relative_to(root).as_posix() for x in (root / "assets/atlas/race-scenes").rglob("*.webp")}
+    css = (root / "atlas-scene.css").read_text(encoding="utf-8")
+    refs = set(re.findall(r"\./(assets/atlas/race-scenes/(?:forge|drift|prism|bastion)/[a-z0-9-]+\.webp)", css))
+    require(paths == refs == set(files), "Race scenes missing, unreferenced or outside manifest")
+    for name, meta in files.items():
+        asset = root / name
+        require(asset.stat().st_size == meta["bytes"] and digest(asset) == meta["sha256"],
+                f"Race scene checksum mismatch: {name}")
+
+
 LITE_VARIANTS = {
-    "marten.webp", "velt.webp", "iris.webp", "ostov.webp",
+    "visual/delta-stone.webp", "visual/quarry-stone.webp", "visual/ring-stone.webp",
+    "marten.webp", "velt.webp", "iris.webp", "ostov.webp", "menu-vortex.webp",
     "visual/sites.webp", "visual/growth.webp",
     "visual/dams-mini.webp", "visual/dams65.webp", "visual/dams77.webp",
     "visual/delta-mini.webp", "visual/delta65.webp", "visual/delta77.webp", "visual/delta89.webp",
     "visual/quarry-mini.webp", "visual/quarry65.webp", "visual/quarry77.webp",
-    "visual/reservoir-mini.webp", "visual/reservoir.webp",
+    "visual/reservoir-mini.webp", "visual/reservoir.webp", "visual/reservoir-standard.webp",
     "visual/ring-mini.webp", "visual/ring65.webp", "visual/ring77.webp", "visual/ring89.webp",
 }
 
@@ -197,6 +225,7 @@ def stage_sources(root, dest):
     require(read_inputs(root) == inputs, "Source freeze changed during staging")
     verify_atlas(dest)
     verify_catalog_icons(dest)
+    verify_race_scene(dest)
     # Both immutable variants remain in their exact original source paths.
     # Go embeds the Lite files under disjoint HTTP aliases; no copies or
     # changes to the game, artwork or JS are made during packaging.
@@ -245,6 +274,26 @@ def go_output(src, *args, target="linux"):
     return sp.check_output(["go", *args], cwd=src, env=dict(GO_ENV, GOOS=target))
 
 
+def stage_lan_support(src, lan, goroot):
+    # The playable archive contains only entry points and runtime assets. Keep
+    # the full user/developer documentation in the source archive, not here.
+    for name, target in LAUNCHERS.items():
+        out = lan / target
+        out.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src / name, out)
+    license_dir = lan / "Лицензии"
+    license_dir.mkdir()
+    shutil.copy2(goroot / "LICENSE", license_dir / "GO-LICENSE.txt")
+    shutil.copy2(src / "web/assets/Manrope-OFL.txt", license_dir)
+
+
+def verify_lan_layout(lan):
+    present = {p.relative_to(lan).as_posix() for p in lan.rglob("*") if p.is_file()}
+    require(present == LAN_FILES,
+            f"Unexpected playable archive layout: missing {sorted(LAN_FILES - present)}, "
+            f"extra {sorted(present - LAN_FILES)}")
+
+
 def build_release(src, lan, inputs, sources, output_dir):
     edition = "Universal"
     ver = version(src)
@@ -257,7 +306,7 @@ def build_release(src, lan, inputs, sources, output_dir):
     require(read_inputs(ROOT) == inputs and hash_tree(src) == sources, "Source freeze changed before tests")
     for package in ("./sim", "."):
         sp.run(["go", "test", "-mod=readonly", "-p", "1", package,
-                "-run", "^(TestEncyclopedia|TestAtlasMediaLazyStatic|TestUniversalGraphics)", "-count=1"],
+                "-run", "^(TestEncyclopedia|TestAtlasMediaLazyStatic|TestAtlasRaceSceneLazyStatic|TestAtlasBranchTreeStatic|TestUniversalGraphics)", "-count=1"],
                cwd=ROOT, env=GO_ENV, check=True)
     require(read_inputs(ROOT) == inputs and hash_tree(src) == sources, "Source freeze changed during tests")
     binaries = {}
@@ -275,17 +324,11 @@ def build_release(src, lan, inputs, sources, output_dir):
     expected = f"SALTWARS {ver}"
     require(sp.check_output([str(binary), "--version"], env=GO_ENV, text=True).strip() == expected,
             "Binary version differs from release metadata")
-    for name in ["Start-Windows.cmd", "start-linux.sh"]:
-        shutil.copy2(src / "packaging" / name, lan / name)
-    license_dir = lan / "Лицензии"
-    license_dir.mkdir()
     goroot = Path(os.fsdecode(go_output(src, "env", "GOROOT")).strip())
-    shutil.copy2(goroot / "LICENSE", license_dir / "GO-LICENSE.txt")
-    shutil.copy2(src / "web/assets/Manrope-OFL.txt", license_dir)
-    shutil.copy2(src / "docs/START.txt", lan / "Как играть.txt")
+    stage_lan_support(src, lan, goroot)
     export = lan.parent / "encyclopedia-export"
     sp.run([sys.executable, "-B", "packaging/encyclopedia.py", str(export),
-            "--binary", str(binary), "--mobile-html", str(lan / "Полевой справочник.html")],
+            "--binary", str(binary), "--single-html", str(lan / LAN_GUIDE)],
            cwd=src, env=GO_ENV, check=True)
     require(json.loads((export / "encyclopedia-data.json").read_text(encoding="utf-8"))["version"] == ver,
             "Encyclopedia version differs from built game")
@@ -297,6 +340,7 @@ def build_release(src, lan, inputs, sources, output_dir):
     output_dir.mkdir(parents=True, exist_ok=True)
     (src / SOURCE_INPUTS).write_bytes(json_bytes(inputs))
     (src / "VERSION.json").write_bytes(json_bytes(meta))
+    verify_lan_layout(lan)
     pack(lan, outputs["LAN"], release)
     pack(src, outputs["source"], release)
 

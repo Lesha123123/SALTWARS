@@ -292,13 +292,30 @@ func TestIrisPortalBlockedTransferAndDeath(t *testing.T) {
 	g := irisMatch(t)
 	h := g.alive(g.byPlayer[1].hq)
 	yard := g.createAt(1, "yard", pos(h).add(vec{0, 6}), true)
-	// Remote gate, far from the producer. Place a known contiguous clear room
-	// in the fixture; the same authoritative free-spot search is used.
-	q := g.world.middle()
-	for y := -7; y <= 7; y++ {
-		for x := -7; x <= 7; x++ {
-			g.world.terrain[g.world.cell(q.add(vec{float64(x), float64(y)}))] = '.'
+	// Remote gate, far from the producer. Find a genuinely clear room
+	// rather than painting over the authored immutable contact geometry.
+	// Keep enough space for the blocking 9x9 field, the link, and the
+	// authoritative free-spot search without changing actual map physics.
+	q := vec{}
+	mid := g.world.middle()
+	for y := -28; y <= 28 && q == (vec{}); y++ {
+		for x := -28; x <= 28; x++ {
+			at := g.world.center(g.world.cell(mid.add(vec{float64(x), float64(y)})))
+			if distance(at, pos(yard)) < 20 || !g.world.buildTerrainFits(at, 7.5) || !g.clearAt(at, 7.5, 0, true) {
+				continue
+			}
+			nearStation := false
+			for _, relay := range g.stations {
+				nearStation = nearStation || distance(at, pos(relay)) < 7.5+relay.spec.Radius
+			}
+			if !nearStation {
+				q = at
+				break
+			}
 		}
+	}
+	if q == (vec{}) {
+		t.Fatal("no genuinely clear remote gate room on the authored map")
 	}
 	gate := g.createAt(1, "lab", q, true)
 	link := g.createAt(1, "depot", q.add(vec{6, 0}), true)

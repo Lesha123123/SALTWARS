@@ -281,7 +281,7 @@ func (g *Game) botStep(p *playerState) {
 	} else if mayExpand && (len(u["guard"]) >= 2 || lowOre && len(u["guard"]) >= 1 && len(threats) == 0) && g.tick > 750 && expansion.HP >= 180 {
 		site = "depot"
 		anchor = pos(expansion)
-	} else if len(u["depot"]) < 3 && pop+4 >= cap && cap < maxCap &&
+	} else if (g.standard || len(u["depot"]) < 3) && pop+4 >= cap && cap < g.supplyLimit() && (!g.standard || !g.pendingBuild(p.ID, "depot")) &&
 		(len(u["depot"]) == 0 || u["depot"][len(u["depot"])-1].Build >= 1) {
 		site = "depot"
 	} else if b.strategy == "fortify" && g.tick > 500 && len(u["tower"]) == 0 && len(u["yard"]) > 0 {

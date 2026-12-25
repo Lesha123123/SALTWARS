@@ -6,11 +6,14 @@ const (
 	homeTowerWorkRate = 3.2
 )
 
-// An already paid tower being worked on can receive the home-defence
+// Classic only: an already paid tower being worked on can receive the home-defence
 // construction rate. Read only contacts the owner can see in the current
 // authoritative frame; an invisible raider does not accelerate construction.
 // No special shot, repair, vision, or order is granted to the foundation.
 func (g *Game) localDefenceBuild(tower *actor) bool {
+	if g.standard {
+		return false
+	}
 	p := g.byPlayer[tower.Owner]
 	h := g.alive(p.hq)
 	if h == nil || h.HP <= 0 || h.Owner != tower.Owner || h.Build < 1 ||

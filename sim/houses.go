@@ -81,7 +81,20 @@ func (g *Game) specialize(p *playerState, sel []*actor, c Command, q vec) error 
 		if !g.world.flatFoundation(q, e.spec.Radius+.18) {
 			return fmt.Errorf("На склоне нельзя остановить здание.")
 		}
-		if !g.siteInSight(p, q, e.spec.Radius+.18) || (g.world.contact != nil && !g.world.buildTerrainFits(q, e.spec.Radius+.18)) || !g.clearAt(q, e.spec.Radius+.18, e.ID, true) || g.openKnownApproaches(p, q, e.spec.Radius) < 2 {
+		if g.standard {
+			// Command admission can inspect only the player's known scene.
+			// Even a formerly observed neighbouring square may now contain
+			// a hidden fractional-position building in transit.
+			r := siteFootprintRadius(e.Kind, e.spec.Radius)
+			if !g.siteInSight(p, q, r) || !knownBuildGround(g, p, q, r) ||
+				g.knownRelocationApproaches(p, q, e.spec.Radius, e.ID) < 2 {
+				return fmt.Errorf("Нужна свободная видимая площадка")
+			}
+			if g.ownPlanConflict(p.ID, 0, q, r) || g.staticFootprintConflict(p, q, r, true, e.ID) ||
+				!g.visibleRelocationMobilesFit(p, q, r, e.ID) {
+				return fmt.Errorf("Площадка занята или перекрыта")
+			}
+		} else if !g.siteInSight(p, q, e.spec.Radius+.18) || (g.world.contact != nil && !g.world.buildTerrainFits(q, e.spec.Radius+.18)) || !g.clearAt(q, e.spec.Radius+.18, e.ID, true) || g.openKnownApproaches(p, q, e.spec.Radius) < 2 {
 			return fmt.Errorf("Нужна свободная видимая площадка")
 		}
 		if !g.canRoll(e, q) {
@@ -148,7 +161,72 @@ func (g *Game) specialize(p *playerState, sel []*actor, c Command, q vec) error 
 	}
 	return nil
 }
+
+// Arrival checks use actual geometry; command-time approaches must not
+// count an unseen solid, including an enemy building between tile centres.
+func (g *Game) knownRelocationApproaches(p *playerState, q vec, r float64, ignore int) int {
+	n := 0
+	for k := 0; k < 8; k++ {
+		a := float64(k) * math.Pi / 4
+		at := q.add(vec{math.Cos(a) * (r + .65), math.Sin(a) * (r + .65)})
+		if g.siteInSight(p, at, .36) && g.knownFormationFit(p, at, .36, ignore) {
+			n++
+		}
+	}
+	return n
+}
+
+func (g *Game) visibleRelocationMobilesFit(p *playerState, q vec, r float64, ignore int) bool {
+	for _, u := range g.actors {
+		if u.HP <= 0 || u.ID == ignore || u.spec.Speed <= 0 || airborne(u) || !g.canSee(p, u) {
+			continue
+		}
+		if distance(pos(u), q) < r+u.spec.Radius {
+			return false
+		}
+	}
+	return true
+}
+
 func (g *Game) canRoll(e *actor, q vec) bool {
+	// Static exact ridge/bridge geometry and personally known structures
+	// may reject the order, but an unseen actor or shutter may not.
+	profiled := g.world.contact != nil
+	if profiled || g.standard {
+		if profiled {
+			if !g.routeDirectFit(e, q) {
+				return false
+			}
+		} else {
+			// Standard synthetic/flat fixtures without a contact profile:
+			// sample the same player-known scene, never actual hidden solids.
+			d := q.sub(pos(e))
+			n := max(1, int(math.Ceil(distance(q, pos(e))*4)))
+			for j := 1; j <= n; j++ {
+				at := pos(e).add(d.scale(float64(j) / float64(n)))
+				if !g.knownFormationFit(g.byPlayer[e.Owner], at, e.spec.Radius, e.ID) {
+					return false
+				}
+			}
+		}
+		sweep := contactSegment{pos(e), q}
+		for _, u := range g.actors {
+			if u.HP > 0 && u.ID != e.ID && u.spec.Speed > 0 && !airborne(u) && g.canSee(g.byPlayer[e.Owner], u) {
+				r := e.spec.Radius + u.spec.Radius
+				if distanceSegment2(pos(u), sweep) < r*r {
+					return false
+				}
+			}
+		}
+		for _, r := range g.stations {
+			rad := r.spec.Radius + e.spec.Radius + .85
+			if distanceSegment2(pos(r), sweep) < rad*rad {
+				return false
+			}
+		}
+		return true
+	}
+	// Historic maps keep their original admission rule.
 	d := q.sub(pos(e))
 	n := max(1, int(math.Ceil(distance(q, pos(e))*4)))
 	for j := 1; j <= n; j++ {
@@ -177,6 +255,17 @@ func nodeSupportRadius(faction string) float64 {
 	return 0
 }
 
+// Actual stopping destination: unlike the preliminary, player-known
+// route, this final admission uses physical occupancy and all own paid
+// plans. A plan does not become a solid during the journey.
+func (g *Game) actualRelocationFits(e *actor, q vec) bool {
+	r := siteFootprintRadius(e.Kind, e.spec.Radius)
+	return g.world.flatFoundation(q, r) && g.world.buildTerrainFits(q, r) &&
+		g.clearAt(q, r, e.ID, true) &&
+		!g.ownPlanConflict(e.Owner, 0, q, r) &&
+		!g.staticFootprintConflict(g.byPlayer[e.Owner], q, r, false, e.ID)
+}
+
 func (g *Game) stepSites() {
 	converted := false
 	for _, e := range g.solids {
@@ -188,7 +277,9 @@ func (g *Game) stepSites() {
 			if distance(pos(e), q) > .15 {
 				q = pos(e).add(q.sub(pos(e)).unit().scale(.15))
 			}
-			if !g.clearAt(q, e.spec.Radius, e.ID, true) {
+			if !g.clearAt(q, e.spec.Radius, e.ID, true) ||
+				(g.world.contact != nil && !g.world.clearStep(pos(e), q, e.spec.Radius)) ||
+				(g.standard && q == e.dest && !g.actualRelocationFits(e, q)) {
 				e.Moving = false
 				continue
 			}

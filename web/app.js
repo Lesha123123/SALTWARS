@@ -1,6 +1,7 @@
-import {lite as liteEdition,setEdition as chooseEdition,variantAsset} from './edition.js';
+import {lite as liteEdition,setEdition as chooseEdition} from './edition.js';
 // The menu owns phase changes. In-match state and drawing only exist while playing.
 import * as net from './net.js';
+import {invitePath,localServerAddress} from './lan-menu.js';
 import {crest,hullPortrait} from './faction-visual.js';
 import {legacyPlayerColor, playerColor, colorPickerHTML} from './player-color.js';
 import {TITLE,VERSION,objectiveNames,displayCatalog,WORLD_LORE,routeRosterHint,routeSeatLimit,routeStartProblem,routeMapLabel} from './lore.js';
@@ -34,7 +35,7 @@ const iconPaths = {
   play:'M6 4v16l13-8z'
 };
 const icon = (id, w = 18) => `<svg aria-hidden="true" width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="${iconPaths[id] || iconPaths.user}"/></svg>`;
-const brand = `<img class="brand-mark" alt="" src="/assets/mark.svg" width="29" height="29"><img class="brand-name" src="/assets/kald-wordmark.svg" alt="${TITLE}" width="132">`;
+const brand = `<img class="brand-mark" alt="" src="/assets/mark.svg" width="29" height="29"><img class="brand-name" src="/assets/wordmark.svg" alt="${TITLE}" width="132">`;
 const helpBtn = `<button type="button" class="shell-btn quiet how" data-guide>${icon('book')} Как играть</button>`;
 const archiveBtn = `<button type="button" class="shell-btn quiet how lore-trigger" data-lore>${icon('map',17)} Архив плато</button>`;
 const encyclopediaBtn = inRoom => `<a class="shell-btn quiet how encyclopedia-trigger" ${inRoom?'href="/encyclopedia?from=lobby" target="_blank" rel="noopener" aria-label="Энциклопедия (откроется в новой вкладке)"':'href="/encyclopedia"'}>${icon('book',17)} Энциклопедия</a>`;
@@ -43,15 +44,10 @@ const get = (list,id) => list.find(x => x.id === id) || {name:'—',desc:''};
 const current = () => get(snap.players,snap.you);
 const isHost = () => snap && snap.you === snap.host;
 let snap = null, rules = null, gameUI, mountGame, forgetSeatGroups, unwatch, noteTimer, joining = false;
-// Players often type the visible code while their keyboard is set to Russian.
-// Only map the physical letter keys. Do not silently change I/1 or O/0.
-const codeLayout = 'ЙЦУКЕНГШЩЗФЫВАПРОЛДЯЧСМИТЬ';
-const codeASCII = 'QWERTYUIOPASDFGHJKLZXCVBNM';
-const roomCode = text => String(text).toUpperCase().replace(/\s/g,'')
-  .replace(/[А-ЯЁ]/gu, c => codeASCII[codeLayout.indexOf(c)] || c);
-const validRoomCode = text => /^[A-HJ-NP-Z2-9]{6}$/.test(text);
-let inviteCode = roomCode(new URL(location.href).searchParams.get('room') || '');
+const validRoomCode = text => typeof text==='string' && /^[A-HJ-NP-Z2-9]{6}$/.test(text);
+let inviteCode = (new URL(location.href).searchParams.get('room') || '').trim().toUpperCase();
 if (!validRoomCode(inviteCode)) inviteCode = '';
+let scanner=null,homeGeneration=0,homeName='';
 let swapPick = null;
 let swapRoster = '';
 let arenaClock=0;
@@ -136,6 +132,7 @@ function onStatus(connected, message, kind) {
 function setPhase(phase) {
   if (app.dataset.phase === phase) return;
   if(['home','waiting','over','replay','skirmish-pick'].includes(phase))cancelLocalMetricsDefault();
+  if(phase!=='home'){scanner?.abort();scanner=null;homeGeneration++;}
   resetMatchFreshness();
   if (guide.open) guide.close();
   clearInterval(arenaClock);
@@ -146,180 +143,141 @@ function setPhase(phase) {
   app.replaceChildren();
   document.documentElement.scrollTop = 0;
   document.title = phase === 'home' ? TITLE + ' · Локальная стратегия' :
-    TITLE + ' · ' + (phase === 'game' ? 'Матч' : phase === 'over' ? 'Итоги' : phase==='replay' ? 'Повтор' : 'Комната ' + (snap?.code || ''));
+    TITLE + ' · ' + (phase === 'game' ? 'Матч' : phase === 'over' ? 'Итоги' : phase==='replay' ? 'Повтор' : 'Лобби');
   notice('');
 }
-// Pick once per page load. Returning from a room keeps the same scene.
-const chase = ['marten','velt','iris','ostov'][Math.floor(Math.random()*4)];
-const editionAsset=()=>variantAsset(chase+'.webp',liteEdition);
+// The approved cinematic composition is a static local asset and never loads
+// Atlas posters or an animation loop while a match is running.
 function graphicsChoice(){
   return `<label class="local-graphics-choice"><span>Графика этого ПК</span><select id="local-graphics-edition" aria-label="Режим графики этого компьютера"><option value="full"${!liteEdition?' selected':''}>Full</option><option value="lite"${liteEdition?' selected':''}>Lite</option></select></label>`;
 }
 function bindGraphicsChoice(){
   const control=$('local-graphics-edition');if(!control)return;
-  control.onchange=()=>{
-    if(!chooseEdition(control.value))return;
-    // Keep typed names, room setup and all participants unchanged.
-    for(const element of app.querySelectorAll('.shell-scene.chase,.home'))element.style.setProperty('--chase',`url(${editionAsset()})`);
-  };
+  control.onchange=()=>chooseEdition(control.value);
 }
-function home() {
-  dropReplay();
-  unwatch?.(); unwatch = null;
-  snap = null; joining = false;
-  setPhase('home');
-  onStatus(true,'');
-  app.innerHTML = `<div class="shell-scene chase" style="--chase:url(${editionAsset()})" aria-hidden="true"></div>
-    <div class="home" style="--chase:url(${editionAsset()})">
-      <header class="shell-bar"><span class="shell-online"><i></i>Локальная сеть</span><div class="bar-btns">${encyclopediaBtn(false)}${archiveBtn}${helpBtn}</div></header>
-      <section class="launcher" aria-label="Начать игру">
-        <h1 class="wordmark"><img src="/assets/mark.svg" alt="" width="90" height="90"><img src="/assets/kald-wordmark.svg" alt="${TITLE}" width="556" height="90"></h1>
-        <div class="home-meta"><span>${icon('users',17)}2–8 игроков</span><span>${icon('relay',16)}Локальная стратегия</span></div>
-        <form id="enter-form" autocomplete="off" novalidate>
-          <label for="callsign" class="shell-label">Ваше имя</label>
-          <div class="shell-input has-icon">${icon('user',19)}<input id="callsign" type="text" maxlength="22" placeholder="Например, Сокол" autocomplete="off" spellcheck="false" autocapitalize="off" required></div>
-          <button type="button" id="create" class="shell-btn primary wide">Создать комнату ${icon('plus',20)}</button>
-          <div class="separator" id="join-hint">или войти по коду</div>
-          <div class="join-row"><div class="shell-input code"><input type="text" id="join-code" maxlength="6" placeholder="Код комнаты" aria-label="Код комнаты" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
-          <button type="submit" class="shell-btn" id="join">Войти ${icon('arrow',18)}</button></div>
-          <div id="home-recovery"></div>
-          <p id="home-error" class="shell-error" role="alert"></p>
+function home(){
+  dropReplay(); unwatch?.();unwatch=null;
+  snap=null;joining=false;setPhase('home');onStatus(true,'');
+  try{homeName=sessionStorage.getItem('contour-name')||'';}catch{}
+  renderHome(inviteCode||new URL(location.href).searchParams.get('play')==='1'?'servers':'menu');
+}
+const launcherButton=(id,label,glyph,primary=false)=>`<button class="menu-button${primary?' primary':''}" id="${id}" type="button"><span>${label}</span>${icon(glyph,20)}</button>`;
+function renderHome(screen='menu'){
+  scanner?.abort();scanner=null;homeGeneration++;
+  const oldName=$('callsign');if(oldName)homeName=oldName.value;
+  app.innerHTML=`<div class="shell-scene salt-vortex" aria-hidden="true"></div>
+    <div class="home salt-home${screen==='servers'?' server-home':''}">
+      <header class="salt-header"><span class="shell-online">LAN-стратегия</span><div class="salt-utilities">${archiveBtn}${helpBtn}</div></header>
+      <section class="launcher salt-launcher" aria-label="${screen==='servers'?'Локальные комнаты':'Главное меню'}">
+        ${screen==='menu'?`<h1 class="salt-wordmark">${TITLE}</h1>
+        <nav class="salt-menu" aria-label="Главное меню">
+          ${launcherButton('play','Играть','arrow',true)}
+          ${launcherButton('training','Тренировка','bot')}
+          <a class="menu-button" href="/encyclopedia"><span>Энциклопедия</span>${icon('book',20)}</a>
+        </nav><div id="home-recovery"></div><p id="home-error" class="shell-error" role="alert"></p>
+        <div class="home-races"><span>Четыре расы</span><button type="button" data-lore>Особенности рас ${icon('arrow',13)}</button></div>`:
+        `<div class="server-heading"><button id="back-menu" class="shell-btn quiet" type="button" aria-label="Назад в меню">← Меню</button><span>2–8 игроков</span></div>
+        <h1 class="lan-title">Локальная сеть</h1>
+        <form id="enter-form" autocomplete="off">
+         <label for="callsign" class="shell-label">Ваше имя</label>
+         <div class="shell-input has-icon">${icon('user',19)}<input id="callsign" type="text" maxlength="22" placeholder="Например, Сокол" autocomplete="off" spellcheck="false" autocapitalize="off" required></div>
+         <button type="button" id="create" class="menu-button primary"><span>Создать комнату</span>${icon('plus',18)}</button>
+         ${inviteCode?launcherButton('join-invite','Войти по приглашению','arrow'):''}
+         <div id="home-recovery"></div>
+         <p id="home-error" class="shell-error" role="alert"></p>
         </form>
-        <button type="button" id="training" class="shell-btn quiet train">${icon('bot',20)} Тренировка с ботом</button>
+        <div class="server-list-heading"><h2>Открытые комнаты</h2><button id="refresh-lan" type="button" class="shell-btn tiny">Обновить</button></div>
+        <p id="lan-status" role="status" aria-live="polite">Ищем в локальной сети…</p>
+        <div id="lan-rooms" class="lan-rooms" aria-label="Список открытых комнат"></div>
+        <details class="lan-address"><summary>Войти по адресу ведущего</summary><form id="address-form" autocomplete="off"><label for="server-address">Адрес из окна игры</label><div class="lan-address-row"><input id="server-address" placeholder="192.168.1.20:3000" aria-label="Адрес сервера"><button class="shell-btn tiny" type="submit">Открыть</button></div></form></details>`}
       </section>
       <footer class="home-bottom"><span>Соль одна на всех</span>${graphicsChoice()}<span class="deco-label">LAN <i></i> ${VERSION}</span></footer>
     </div>`;
   bindGraphicsChoice();
-  // Shared classroom PC: remember the nickname only in this tab.
-  try { $('callsign').value = sessionStorage.getItem('contour-name') || ''; } catch {}
-  if (inviteCode) $('join-code').value = inviteCode;
-  const code = $('join-code'), name = $('callsign');
-  const highlightJoin = () => {
-    const invited = validRoomCode(code.value);
-    $('enter-form').classList.toggle('has-room', invited);
-    $('create').classList.toggle('primary', !invited);
-    $('join').classList.toggle('primary', invited);
-    $('join-hint').textContent = invited ? 'Вход в комнату' : 'или войти по коду';
-  };
-  highlightJoin();
-  code.addEventListener('input', () => {
-    const caret = code.selectionStart;
-    code.value = roomCode(code.value);
-    code.setSelectionRange(caret,caret);
-    highlightJoin();
-    $('home-error').textContent = '';
-  });
-  code.addEventListener('paste', e => {
-    const raw = e.clipboardData?.getData('text')?.trim();
-    if (!raw) return;
-    let paste = raw;
-    if (/^https?:\/\//i.test(raw)) {
-      try {
-        const url = new URL(raw);
-        if (url.origin !== location.origin) {
-          e.preventDefault();
-          report(new Error('Приглашение ведёт на другой сервер. Откройте его в новой вкладке.'));
-          return;
-        }
-        paste = url.searchParams.get('room') || '';
-      } catch { return; }
-    }
-    if (validRoomCode(roomCode(paste))) {
-      e.preventDefault();
-      code.value = roomCode(paste);
-      code.dispatchEvent(new Event('input'));
-    }
-  });
-  name.addEventListener('input', () => {$('home-error').textContent = ''});
-  name.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && !e.isComposing) {
-      e.preventDefault();
-      join(code.value.trim() ? 'join' : 'create');
-    }
-  });
-  $('enter-form').addEventListener('submit', e => {e.preventDefault(); join('join')});
-  $('create').onclick = () => join('create');
-  $('training').onclick = () => join('training');
+  if(screen==='menu'){
+    $('play').onclick=()=>renderHome('servers');
+    $('training').onclick=()=>join('training');
+  }else{
+    const name=$('callsign');name.value=homeName;name.addEventListener('input',()=>{$('home-error').textContent='';homeName=name.value;});
+    $('back-menu').onclick=()=>renderHome('menu');
+    $('create').onclick=()=>join('create');
+    if($('join-invite'))$('join-invite').onclick=()=>join('join',inviteCode);
+    $('enter-form').addEventListener('submit',e=>{e.preventDefault();if(inviteCode)join('join',inviteCode);else ($('lan-rooms').querySelector('button')||$('create')).focus()});
+    $('refresh-lan').onclick=refreshLAN;
+    $('address-form').addEventListener('submit',e=>{
+      e.preventDefault();const address=localServerAddress($('server-address').value);
+      if(!address){report(new Error('Введите локальный IPv4-адрес ведущего и, при необходимости, порт.'));$('server-address').focus();return;}
+      location.assign(address+'/?play=1');
+    });
+    void refreshLAN();
+    name.focus({preventScroll:true});
+  }
   paintRecovery();
-  if (inviteCode) ($('recover-match') || (name.value ? $('join') : name)).focus({preventScroll:true});
 }
-function paintRecovery() {
-  const slot = $('home-recovery');
-  if (!slot) return;
-  if (!net.canRecover?.(inviteCode)) {
-    slot.replaceChildren();
-    return;
-  }
-  if ($('recover-match')) return;
-  slot.innerHTML = `<button type="button" class="shell-btn wide recover-match" id="recover-match"><span>Вернуться в матч</span>${icon('arrow',18)}</button>`;
-  $('recover-match').onclick = recoverMatch;
+async function refreshLAN(){
+  if(!$('lan-rooms')||joining)return;
+  scanner?.abort();const controller=new AbortController();scanner=controller;const generation=homeGeneration;
+  const list=$('lan-rooms'),info=$('lan-status'),refresh=$('refresh-lan');refresh.disabled=true;info.textContent='Ищем в локальной сети…';
+  try{
+    const data=await net.listRooms(controller.signal);
+    if(scanner!==controller||generation!==homeGeneration||!list.isConnected)return;
+    list.replaceChildren();
+    if(data.rooms.length){
+      const byServer=new Map(),numberByServer=new Map();
+      for(const room of data.rooms){const k=room.local?'local':room.address;byServer.set(k,(byServer.get(k)||0)+1);}
+      for(const room of data.rooms){
+        const row=document.createElement('button');row.type='button';row.className='lan-room';
+        const map=get(rules.maps,room.map),server=room.local?'local':room.address,source=room.local?'Этот сервер':room.address.replace('http://','');
+        const number=(numberByServer.get(server)||0)+1;numberByServer.set(server,number);
+        const roomLabel=byServer.get(server)>1?source+' · Комната '+number:source;
+        row.innerHTML=`<span class="lan-room-main"><b>${h(map.name)}</b><small>${h(objectiveNames[room.objective])} · ${h(modeName(room.mode))}</small><small>${h(roomLabel)}</small></span><strong>${room.players}/8</strong>${icon('arrow',17)}`;
+        row.onclick=()=>{if(joining)return;if(room.local)join('join',room.code);else location.assign(room.address + invitePath(room.code));};
+        list.append(row);
+      }
+      info.textContent=data.searchAvailable?'Комнаты этого сервера и обнаруженные в сети.':'Комнаты этого сервера. Автопоиск в сети недоступен.';
+    }else info.textContent=data.searchAvailable?'Открытых комнат не найдено. Создайте свою или введите адрес ведущего.':'На этом сервере пока нет комнат. Автопоиск недоступен; можно ввести адрес ведущего.';
+  }catch(e){
+    if(scanner!==controller||generation!==homeGeneration||!list.isConnected)return;
+    list.replaceChildren();info.textContent=e?.message||'Не удалось получить список. Откройте адрес ведущего или обновите список.';
+  }finally{if(scanner===controller&&generation===homeGeneration){scanner=null;refresh.disabled=false;}}
 }
-const homeButtons = () => ['create','join','training','recover-match'].map($).filter(Boolean);
-async function recoverMatch() {
-  if (joining || snap) return;
-  const button = $('recover-match');
-  if (!button) return;
-  joining = true;
-  $('home-error').textContent = '';
-  const buttons = homeButtons();
-  for (const b of buttons) b.disabled = true;
-  button.querySelector('span').textContent = 'Возвращаемся…';
-  button.setAttribute('aria-busy','true');
-  try {
-    // The URL invitation is the only room constraint. The typed code is a
-    // separate sign-in flow and cannot change which saved seat can be offered.
-    const restored = await net.recover(inviteCode);
-    if (!restored) {
-      paintRecovery();
-      report(new Error('Не удалось восстановить участие в матче. Войдите по коду комнаты или создайте новую.'));
-      if (!$('recover-match')) $('join-code')?.focus({preventScroll:true});
-      return;
-    }
-    inviteCode = '';
-    try { history.replaceState(null,'',location.pathname); } catch {}
+function paintRecovery(){
+  const slot=$('home-recovery');
+  if(!slot)return;
+  if(!net.canRecover?.(inviteCode)){slot.replaceChildren();return;}
+  if($('recover-match'))return;
+  slot.innerHTML=`<button type="button" class="menu-button recovery" id="recover-match"><span>Вернуться в матч</span>${icon('arrow',18)}</button>`;
+  $('recover-match').onclick=recoverMatch;
+}
+const homeButtons=()=>['play','create','join-invite','training','recover-match','refresh-lan','back-menu'].map($).filter(Boolean).concat(Array.from(app.querySelectorAll('.lan-room')));
+async function recoverMatch(){
+  if(joining||snap)return;
+  const button=$('recover-match');if(!button)return;
+  joining=true;scanner?.abort();scanner=null;$('home-error').textContent='';
+  const buttons=homeButtons();for(const b of buttons)b.disabled=true;
+  button.querySelector('span').textContent='Возвращаемся…';button.setAttribute('aria-busy','true');
+  try{
+    const restored=await net.recover(inviteCode);
+    if(!restored){paintRecovery();report(new Error('Не удалось восстановить участие в матче. Выберите открытую комнату или создайте новую.'));if(!$('recover-match'))($('play')||$('callsign'))?.focus({preventScroll:true});return;}
+    inviteCode='';try{history.replaceState(null,'',location.pathname)}catch{}
     connect(restored);
-  } catch(e) {
-    paintRecovery();
-    report(e);
-  } finally {
-    button.querySelector('span').textContent = 'Вернуться в матч';
-    button.removeAttribute('aria-busy');
-    for (const b of buttons) b.disabled = false;
-    joining = false;
-  }
+  }catch(e){paintRecovery();report(e)}
+  finally{button.querySelector('span').textContent='Вернуться в матч';button.removeAttribute('aria-busy');for(const b of buttons)b.disabled=false;joining=false;}
 }
-async function join(which) {
-  if (joining || snap) return;
-  const code = which === 'join' ? $('join-code').value.trim().toUpperCase() : '';
-  const name = $('callsign').value.trim() || (which === 'training' ? 'Пилот' : '');
-  if (!name) {
-    $('callsign').focus(); report(new Error('Введите имя игрока.')); return;
-  }
-  if (which === 'join' && !validRoomCode(code)) {
-    $('join-code').focus(); report(new Error('В коде 6 знаков: латинские буквы без I, O и цифры от 2 до 9.')); return;
-  }
-  joining = true;
-  $('home-error').textContent = '';
-  const buttons = homeButtons();
-  for (const b of buttons) b.disabled = true;
-  try {
-    const first = await net.enter({name,code});
-    forgetSeatGroups(first);
-    try {
-      if ($('callsign').value.trim()) sessionStorage.setItem('contour-name', name);
-      history.replaceState(null,'',location.pathname);
-    } catch {}
-    inviteCode = '';
-    connect(first);
-    if (which === 'training') {
-      await net.send({op:'bot',kind:'add'});
-      await net.send({op:'start'});
-    }
-  } catch (e) { report(e); }
-  finally {
-    for (const b of buttons) b.disabled = false;
-    joining = false;
-  }
+async function join(which,code=''){
+  if(joining||snap)return;
+  const name=($('callsign')?.value||homeName).trim()||(which==='training'?'Пилот':'');
+  if(!name){$('callsign')?.focus();report(new Error('Введите имя игрока.'));return;}
+  if(which==='join'&&!validRoomCode(code)){report(new Error('Приглашение недействительно. Обновите список.'));return;}
+  joining=true;scanner?.abort();scanner=null;$('home-error').textContent='';
+  const buttons=homeButtons();for(const b of buttons)b.disabled=true;
+  try{
+    const first=await net.enter({name,code});forgetSeatGroups(first);
+    try{sessionStorage.setItem('contour-name',name);history.replaceState(null,'',location.pathname)}catch{}
+    inviteCode='';connect(first);
+    if(which==='training'){await net.send({op:'bot',kind:'add'});await net.send({op:'start'});}
+  }catch(e){report(e);}
+  finally{for(const b of buttons)b.disabled=false;joining=false;}
 }
 function connect(first) {
   unwatch?.();
@@ -522,7 +480,7 @@ let controlMinutes=15;
 function renderWaiting() {
   if (app.querySelector('.waiting-sheet')) return;
   app.innerHTML = `<div class="lobby-back" aria-hidden="true"></div><div class="room-view">
-    <header class="shell-bar"><div class="shell-brand">${brand}</div><span class="round-info">Комната ${h(snap.code)}</span></header>
+    <header class="shell-bar"><div class="shell-brand">${brand}</div><span class="round-info">Лобби</span></header>
     <section class="shell-panel waiting-sheet" aria-labelledby="waiting-title"><h1 id="waiting-title">Матч продолжается</h1>
     <p>Вы вышли из боя. Можно вернуться к наблюдению, дождаться итогов здесь или выйти из комнаты.</p>
     <div><button id="watch-match" type="button" class="shell-btn primary">Смотреть матч ${icon('arrow')}</button>
@@ -549,13 +507,13 @@ function renderLobby() {
       <button id="replay-lobby" type="button" class="shell-btn quiet">Повторы матчей</button>
       <button id="leave" type="button" class="shell-btn quiet">${icon('exit')}Выйти</button></div>
     </header>
-    <div class="room-head"><h1>Комната <button id="copy-code" class="copy-code" title="Скопировать код комнаты" aria-label="Скопировать код комнаты"><span id="room-code">${h(snap.code)}</span>${icon('copy',19)}</button></h1>
+    <div class="room-head"><h1>Комната <span class="room-open-state">Открыта</span></h1>
     <div class="invite">${bases.length ? `${addr}<button id="invite" type="button" class="shell-btn tiny">${icon('copy',15)}Ссылка для друзей</button>` : '<span>Не найден сетевой адрес для приглашения. Проверьте подключение к локальной сети.</span>'}</div></div>
     <section class="local-perf-panel" aria-label="Локальные замеры производительности">
       <div id="sw-local-perf-notice">
         <strong>Локальный отчёт JSON</strong>
         <span id="sw-local-perf-status" aria-live="polite"></span>
-        <p>Показатели производительности сохраняются в этом браузере, без имени, IP и кода комнаты. Этот подробный отчёт не передаётся по сети; скачать его можно вручную.</p>
+        <p>Показатели производительности сохраняются в этом браузере, без имени, IP и кода комнаты. Этот подробный отчёт не передаётся по сети; скачать его можно вручную. Сохраняются до 80 последних интервалов каждого из шести матчей: в JSON отмечены потерянные окна и неполное покрытие.</p>
       </div>
       <button type="button" class="shell-btn tiny" id="sw-local-perf" aria-describedby="sw-local-perf-notice"></button>
     </section>
@@ -611,10 +569,6 @@ function renderLobby() {
   bindGraphicsChoice();
   $('replay-lobby').onclick=()=>void openReplay();
   const room = snap.code;
-  $('copy-code').onclick = async () => {
-    const copied = await copyText(room);
-    if (snap?.code === room && snap.phase === 'lobby') notice(copied ? 'Код комнаты скопирован.' : 'Код: ' + room);
-  };
   if ($('invite')) $('invite').onclick = async () => {
     const link = chosenBase + '/?room=' + encodeURIComponent(room);
     const copied = await copyText(link);

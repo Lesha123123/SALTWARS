@@ -170,3 +170,96 @@ func TestHomeTower24ThreeCrewRateAppliedOncePerTick(t *testing.T) {
 		})
 	}
 }
+
+// The new Standard price is charged once by the actual field order. Its
+// effective construction time must not depend on a nearby visible attacker.
+func TestStandardTower180NoEmergencyAllRaces(t *testing.T) {
+	rules := StandardRules()
+	for id := 1; id <= 4; id++ {
+		t.Run(fmt.Sprint(id), func(t *testing.T) {
+			g, p, u := stage2Fixture(4, id)
+			s := g.spec(p, "tower")
+			price := 180
+			workerCost := 0
+			if id == 4 {
+				price = 130
+				workerCost = g.spec(p, "worker").Cost
+			}
+			if s.Cost != price || s.Cost+workerCost != 180 || rules.Sites[p.Faction]["tower"].Cost != price ||
+				s.HP+s.Shield != 390 || s.Pop != 0 || s.Damage != 34 || s.Range != 6.4 ||
+				attackInterval("tower", "") != 12 {
+				t.Fatal("price/catalog or unchanged combat/supply rule", p.Faction, s)
+			}
+			q := fieldSite(t, g, p, "tower")
+			before, _ := g.used(id)
+			initial := p.ore
+			fieldCmd(t, g, id, fieldBuild("tower", q, false, u.ID))
+			if p.ore != initial-price || len(g.buildPlans) != 1 {
+				t.Fatal("incorrect tower debit")
+			}
+			if !fieldAdvance(g, 300, func() bool { return findOwnedSite(g, id, "tower", q) != nil }) {
+				t.Fatal("actual tower plan failed to produce foundation")
+			}
+			tower := findOwnedSite(g, id, "tower", q)
+			wantPop := before
+			if id == 4 {
+				wantPop--
+				if g.alive(u.ID) != nil || !tower.consumedBuilder {
+					t.Fatal("Ostov tower did not consume worker")
+				}
+			}
+			if pop, _ := g.used(id); pop != wantPop || tower.paidBuildCost != price {
+				t.Fatal("turret changed population or paid price", pop, wantPop)
+			}
+			fieldCmd(t, g, id, Command{Op: "cancel", IDs: []int{tower.ID}})
+			if p.ore != initial-price+(7*price+5)/10 {
+				t.Fatal("price cancellation changed/refunded twice")
+			}
+
+			// Independent rate fixtures: same actual position/scenario, a
+			// visible enemy close to home vs no enemy, new Standard time.
+			for _, nearby := range []bool{false, true} {
+				g, p, _ := stage2Fixture(4, id)
+				h := g.alive(p.hq)
+				spot := g.world.center(g.world.cell(pos(h).add(vec{4, 0})))
+				fixtureOpenPatch(g, pos(h), 14)
+				tower := g.createAt(id, "tower", spot, false)
+				tower.started = true
+				ws := mineWorkers(g, id)
+				for i, wid := range ws {
+					w := g.alive(wid)
+					a := math.Pi + float64(i-1)*.65
+					at := spot.add(vec{math.Cos(a), math.Sin(a)}.scale(1.30))
+					w.X, w.Y = at.x, at.y
+					setOrder(w, "build", spot, tower.ID)
+				}
+				if nearby {
+					e := g.createAt(id%4+1, "scout", pos(h).add(vec{-4, 2}), true)
+					g.reveal()
+					if !g.canSee(p, e) {
+						t.Fatal("fixture failed to expose home threat")
+					}
+				}
+				g.tick++
+				g.fillBuckets()
+				g.reveal()
+				if g.localDefenceBuild(tower) {
+					t.Fatal("Standard emergency multiplier is still enabled")
+				}
+				// Three Marten builders keep their normal 2.1 factor;
+				// all autonomous buildings remain one ordinary site.
+				rate := 1.
+				Seconds := 20.
+				if id == 1 {
+					rate = 2.1
+					Seconds = 16
+				}
+				g.stepBuildWithPower(tower, 1)
+				want := rate / (Seconds * Hz)
+				if math.Abs(tower.Build-want) > 1e-10 {
+					t.Fatalf("Standard rate near enemy=%v: got %v want %v", nearby, tower.Build, want)
+				}
+			}
+		})
+	}
+}

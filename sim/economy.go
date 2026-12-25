@@ -7,7 +7,7 @@ var prices = map[string]int{
 	"repairer": 80, "guide": 70, "pulse": 70, "observer": 90, "interceptor": 110,
 	"suppressor": 140, "rocket": 160, "star": 130, "borer": 90, "nurse": 100,
 	bastionShield: 70,
-	"hq":          300, "yard": 110, "depot": 80, "tower": 120, "node": 110, "lab": 150,
+	"hq":          300, "yard": 110, "depot": 80, "tower": 180, "node": 110, "lab": 150,
 }
 
 // Effective production/build times from the accepted rules. Forge keeps its
@@ -114,6 +114,7 @@ func standardSpec(faction, kind string, s Spec) Spec {
 }
 func StandardRules() Rules {
 	r := Catalog()
+	r.ConstructionSight = constructionSight
 	for i, m := range r.Maps {
 		if m.ID == damsMap {
 			r.Maps[i] = damsStandardOption(m)
@@ -184,11 +185,14 @@ func StandardRules() Rules {
 
 	for i := range r.Technologies {
 		r.Technologies[i].Cost += 15
-		if r.Technologies[i].ID == "deep_sight" {
-			r.Technologies[i].Desc = standardDeepSightDescription
-		}
+		r.Technologies[i].Desc = standardTechnologyDescription(r.Technologies[i])
 	}
 	r.Technologies = append(r.Technologies, symbiosis)
+	for i := range r.Technologies {
+		t := &r.Technologies[i]
+		t.Affected = technologyAffected(*t)
+	}
+	r.Specializations = standardSpecializationInfo()
 	return r
 }
 func (g *Game) techFor(f string) (Technology, bool) {
@@ -198,9 +202,18 @@ func (g *Game) techFor(f string) (Technology, bool) {
 	t, ok := factionTech(f)
 	if g.standard && ok {
 		t.Cost += 15
-		if t.ID == "deep_sight" {
-			t.Desc = standardDeepSightDescription
-		}
+		t.Desc = standardTechnologyDescription(t)
 	}
 	return t, ok
+}
+
+func standardTechnologyDescription(t Technology) string {
+	switch t.ID {
+	case "field_repair":
+		return "Открывает Залп в Роддоме. Сварщик восстанавливает до 7 здоровья за 1 ед. соли в секунду вместо 4."
+	case "deep_sight":
+		return standardDeepSightDescription
+	default:
+		return t.Desc
+	}
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {createGraphicsPreferences,graphicsFor,variantAsset} from '../web/edition.js';
+import {createGraphicsPreferences,graphicsFor,variantAsset,fieldPixelRatio} from '../web/edition.js';
 const prefix='contour-v2-game-';
 class Store{
  constructor(entries={}){this.values=new Map(Object.entries(entries));}
@@ -25,7 +25,8 @@ const denied=createGraphicsPreferences({getItem(){throw Error('denied')},setItem
 assert(denied.selectEdition('lite'));assert(denied.selectQuality('minimal'));assert.equal(denied.quality(),'minimal');
 const full=graphicsFor(false),lite=graphicsFor(true);
 assert.deepEqual(Object.keys(full),['ultra','normal','light','minimal']);assert.deepEqual(Object.keys(lite),['light','minimal']);
-assert.deepEqual([lite.light.scale,lite.light.pixels,lite.light.radarMS,lite.minimal.scale,lite.minimal.pixels,lite.minimal.radarMS],[.75,1340000,110,.58,930000,130]);
+assert.deepEqual([lite.light.radarMS,lite.minimal.radarMS],[110,130]);
+for(const p of [...Object.values(full),...Object.values(lite)])assert.equal(fieldPixelRatio(1920,952,1,p),1,'all editions use a CSS-native field at observed desktop size');
 assert.equal(variantAsset('visual/dams77.webp',true),'./assets/lite/visual/dams77.webp');
 assert.equal(variantAsset('visual/dams77.webp',false),'./assets/visual/dams77.webp');
 // Real diagnostics functions: same quality and canvas size, only edition
@@ -51,5 +52,8 @@ const load=n=>readFileSync(new URL('../web/'+n,import.meta.url),'utf8');
 assert(load('game.js').includes('data-action="edition:lite"')&&load('game.js').includes('painter.setEdition(lite)'));
 assert(load('game.css').includes('assets/lite/visual/sites.webp')&&load('game.css').includes('assets/lite/visual/growth.webp'));
 for(const map of ['ring','delta','quarry','dams','reservoir'])assert(load('lobby.css').includes('assets/lite/visual/'+map+'-mini.webp'));
-assert(load('encyclopedia.js').includes('./assets/lite/atlas/'));
-console.log('PASS isolated/persisted Full/Lite preferences, legacy migration and storage denial; old Lite budgets and distinct asset paths; actual edition-only profile splits, unchanged legacy envelope and local privacy.');
+// The game still switches art variants, but the Atlas uses the approved
+// full-resolution originals and disables continuous lighting in Lite.
+assert(load('encyclopedia.js').includes('const atlasMedia=originalAtlasMedia;'));
+assert(!load('encyclopedia.js').includes('./assets/lite/atlas/'));
+console.log('PASS isolated/persisted Full/Lite preferences, legacy migration and storage denial; Lite radar intervals and sharp field and distinct asset paths; actual edition-only profile splits, unchanged legacy envelope and local privacy.');

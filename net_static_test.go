@@ -29,7 +29,7 @@ func TestReleaseStaticNegotiation(t *testing.T) {
 		}
 		return resp, raw
 	}
-	expect := []string{"/", "/app.js", "/net.js", "/game.js", "/game-world.js", "/game.css", "/lobby.css", "/assets/plateau.svg", "/assets/delta.svg", "/assets/quarry.svg", "/assets/dams.svg", "/assets/Manrope.ttf"}
+	expect := []string{"/", "/app.js", "/net.js", "/lan-menu.js", "/game.js", "/game-world.js", "/game.css", "/lobby.css", "/assets/plateau.svg", "/assets/delta.svg", "/assets/quarry.svg", "/assets/dams.svg", "/assets/Manrope.ttf"}
 	var coldRaw, coldPacked, cacheOpaque int
 	for _, path := range expect {
 		raw, identity := request("GET", path, "identity", nil)

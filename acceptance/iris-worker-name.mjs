@@ -9,7 +9,7 @@ const game=readFileSync(new URL('../web/game.js',import.meta.url),'utf8');
 const app=readFileSync(new URL('../web/app.js',import.meta.url),'utf8');
 const enc=readFileSync(new URL('../web/encyclopedia.js',import.meta.url),'utf8');
 function between(source,a,b){const start=source.indexOf(a),end=source.indexOf(b,start);assert(start>=0&&end>start,[a,b]);return source.slice(start,end);}
-const script=between(game,'const guides=[','const clamp=')+between(game,' function playsIris()',' function passive(')+between(game,' function name(k',' function allied(')+between(game,' function paintGuide()',' const isThreatEvent=')+between(game,' function modalHtml(kind)',' function openModal(kind)');
+const script=between(game,'const guides=[','export function researchTooltipData(')+between(game,' function playsIris()',' function passive(')+between(game,' function name(k',' function allied(')+between(game,' function paintGuide()',' const isThreatEvent=')+between(game,' function modalHtml(kind)',' function openModal(kind)');
 const ctx=vm.createContext({rules:rules.expanded,arena:false,you:1,players:new Map([[1,{faction:'prism'}]]),state:{w:130},touch:false,stage:0,helpDone:false,canChoose:()=>true,workers:()=>[],fields:{guide:{hidden:true,innerHTML:'',contains:()=>false}},properties:{},document:{activeElement:null},icon:()=>'',elimination:()=>true,teamSignals:()=>false});
 vm.runInContext(script,ctx);
 assert.equal(vm.runInContext("name('worker')",ctx),'Ткач');

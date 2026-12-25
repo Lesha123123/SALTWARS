@@ -135,7 +135,7 @@ func (g *Game) exposed(e *actor) bool {
 // can intrude into the swept disk on a single (sub-cell) movement step.
 func (w *world) clearStep(a, b vec, r float64) bool {
 	if w.contact != nil {
-		return w.contactClearStep(a, b, r)
+		return w.contactClearStep(a, b, r) && w.gateClearStep(a, b, r, nil)
 	}
 	d := b.sub(a)
 	for y := int(min(a.y, b.y) - r); y <= int(max(a.y, b.y)+r); y++ {

@@ -302,7 +302,7 @@ func TestIrisBuildPowerSiphonAndPrivateCounts(t *testing.T) {
 	t.Log("paid Siphon unaffected even at zero live Tkach; same-race ally has only own counts, hidden counterfactual opponent View exact, Classic/spectator omit field")
 }
 
-func TestIrisBuildPowerHomeTowerException(t *testing.T) {
+func TestIrisBuildPowerNoHomeTowerException(t *testing.T) {
 	g := irisMatch(t)
 	p := g.byPlayer[1]
 	home := pos(g.alive(p.hq))
@@ -320,14 +320,14 @@ func TestIrisBuildPowerHomeTowerException(t *testing.T) {
 	g.tick++
 	g.fillBuckets()
 	g.reveal()
-	if !g.localDefenceBuild(tower) {
-		t.Fatal("fixture did not establish old visible home threat")
+	if g.localDefenceBuild(tower) {
+		t.Fatal("Standard home defence acceleration still active")
 	}
 	power := g.irisConstructionSnapshot()[p.ID].share()
 	irisTestClose(t, power, .5)
 	g.stepBuildWithPower(tower, power)
 	g.stepBuildWithPower(depot, power)
-	irisTestClose(t, tower.Build, homeTowerWorkRate*.5/(tower.spec.Seconds*Hz))
+	irisTestClose(t, tower.Build, .5/(tower.spec.Seconds*Hz))
 	irisTestClose(t, depot.Build, .5/(depot.spec.Seconds*Hz))
-	t.Log("old home threat 3.2 multiplier preserved, Iris power independently .5 for both sites")
+	t.Log("Standard home threat has no multiplier, Iris power independently .5 for both sites")
 }

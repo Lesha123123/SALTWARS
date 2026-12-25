@@ -6,6 +6,9 @@ const consentKey='sw-local-perf-consent-v1', dataPrefix='sw-local-perf-data-v1:'
 // An automatic write racing a disable can never overwrite its 'off' marker.
 const autoKey='sw-local-perf-default-v1',autoUsedKey='sw-local-perf-default-used-v1',autoBlockedKey='sw-local-perf-default-blocked-v1';
 const dataKey=id=>dataPrefix+id;
+// A volatile same-tab continuation hint uses only already existing report/consent IDs
+// and seat/round numbers. It never stores a room code, token, name or address.
+const resumeKey='sw-local-perf-resume-v1';
 const maxMatches=6,maxWindows=80,maxStoredChars=240000;
 const mapIDs=['ring','delta','reservoir','quarry','dams'], modes=['teams','ffa'], objectives=['control','elimination'];
 const qualities=['minimal','light','normal','ultra'], editions=['full','lite'], purposes=['unknown','real','test'];
@@ -21,19 +24,28 @@ const ramBuckets=['unknown','≤2','>2–4','>4–8','>8'];
 const browserFamilies=['unknown','edge','chrome','chromium','firefox','safari','opera'];
 const windowKeys=['quality','edition','width','height','dprMilli','frames','durationMS','fps','frameP50MS','frameP95MS','frameP99MS','maxFrameMS','stalls','drawSubmitTotalMS','drawSubmitMaxMS','visibleObjectsMax'];
 const numericWindowKeys=windowKeys.slice(2);
+const intervalKeys=['tickStart','tickEnd','segment'];
+const coverageKeys=['segments','firstObservedTick','lastObservedTick','startedLate','discardedWindows','discardedFrames','discardedDurationMS','discardedTickStart','discardedTickEnd','hiddenBreaks'];
 const networkKeys=['acceptedSSEJSONUTF8Bytes','sseMessages','attemptedPulseJSONUTF8Bytes','pulseAttempts','rttSamples','rttMinMS','rttMaxMS','rttTotalMS'];
 const hardwareKeys=['logicalCoresBucket','deviceMemoryGiBBucket','browserFamily'];
 const reportKeys=['id','clientVersion','map','mode','objective','matchSource','sourceDeclaration','hardware','windows','network','finished'];
 const emptyNetwork=()=>Object.fromEntries(networkKeys.map(k=>[k,0]));
 function validWindow(w) {
- return hasKeys(w,windowKeys)&&qualities.includes(w.quality)&&editions.includes(w.edition)&&numericWindowKeys.every(k=>number(w[k]))&&
+ const legacy=hasKeys(w,windowKeys),modern=hasKeys(w,[...windowKeys,...intervalKeys])&&int(w.tickStart)&&int(w.tickEnd)&&w.tickEnd>=w.tickStart&&int(w.segment)&&w.segment>=1;
+ return (legacy||modern)&&qualities.includes(w.quality)&&editions.includes(w.edition)&&numericWindowKeys.every(k=>number(w[k]))&&
   int(w.width,16384)&&int(w.height,16384)&&int(w.dprMilli,8000)&&int(w.frames,30000)&&int(w.visibleObjectsMax,50000);
 }
+function validCoverage(c){
+ return hasKeys(c,coverageKeys)&&int(c.segments)&&c.segments>=1&&int(c.firstObservedTick)&&int(c.lastObservedTick)&&c.firstObservedTick<=c.lastObservedTick&&
+  typeof c.startedLate==='boolean'&&int(c.discardedWindows)&&int(c.discardedFrames)&&number(c.discardedDurationMS)&&int(c.hiddenBreaks)&&
+  (c.discardedWindows===0?c.discardedTickStart===null&&c.discardedTickEnd===null:int(c.discardedTickStart)&&int(c.discardedTickEnd)&&c.discardedTickEnd>=c.discardedTickStart&&c.discardedTickEnd<=c.lastObservedTick);
+}
 function validReport(r) {
- return hasKeys(r,reportKeys)&&validID(r.id)&&validVersion(r.clientVersion)&&mapIDs.includes(r.map)&&modes.includes(r.mode)&&objectives.includes(r.objective)&&
+ const legacy=hasKeys(r,reportKeys),modern=hasKeys(r,[...reportKeys,'coverage'])&&validCoverage(r.coverage);
+ return (legacy||modern)&&validID(r.id)&&validVersion(r.clientVersion)&&mapIDs.includes(r.map)&&modes.includes(r.mode)&&objectives.includes(r.objective)&&
   purposes.includes(r.matchSource)&&r.sourceDeclaration===(r.matchSource==='unknown'?'none':'local-player')&&
   hasKeys(r.hardware,hardwareKeys)&&cpuBuckets.includes(r.hardware.logicalCoresBucket)&&ramBuckets.includes(r.hardware.deviceMemoryGiBBucket)&&browserFamilies.includes(r.hardware.browserFamily)&&
-  Array.isArray(r.windows)&&r.windows.length<=maxWindows&&r.windows.every(validWindow)&&hasKeys(r.network,networkKeys)&&networkKeys.every(k=>number(r.network[k]))&&typeof r.finished==='boolean';
+  Array.isArray(r.windows)&&r.windows.length<=maxWindows&&r.windows.every(w=>validWindow(w)&&(legacy?!Object.hasOwn(w,'tickStart'):Object.hasOwn(w,'tickStart')&&w.tickStart>=r.coverage.firstObservedTick&&w.tickEnd<=r.coverage.lastObservedTick&&w.segment<=r.coverage.segments))&&hasKeys(r.network,networkKeys)&&networkKeys.every(k=>number(r.network[k]))&&typeof r.finished==='boolean';
 }
 function readStore(storage,id) {
  if(!validID(id))return null;
@@ -41,8 +53,9 @@ function readStore(storage,id) {
  if(!raw||raw.length>maxStoredChars)return null;
  try{
   const x=JSON.parse(raw);
-  if(!hasKeys(x,['schema','installation','matches'])||x.schema!==1||x.installation!==id||!Array.isArray(x.matches)||x.matches.length>maxMatches||!x.matches.every(validReport))return null;
-  return x;
+  const legacy=hasKeys(x,['schema','installation','matches']),modern=hasKeys(x,['schema','installation','matches','discardedMatches','legacyHistoryUnknown'])&&int(x.discardedMatches)&&typeof x.legacyHistoryUnknown==='boolean';
+  if(!(legacy||modern)||x.schema!==1||x.installation!==id||!Array.isArray(x.matches)||x.matches.length>maxMatches||!x.matches.every(validReport))return null;
+  return legacy?{...x,discardedMatches:0,legacyHistoryUnknown:true}:x;
  }catch{return null;}
 }
 function randomID(crypto) {
@@ -87,18 +100,35 @@ export function utf8Bytes(text) {
  return n;
 }
 function live(snap) {
- return snap?.phase==='game'&&snap.game&&!snap.game.over&&!snap.disposition&&!snap.skirmish&&
+ return snap?.phase==='game'&&snap.game&&int(snap.game.tick)&&!snap.game.over&&!snap.disposition&&!snap.skirmish&&
   mapIDs.includes(snap.config?.map)&&modes.includes(snap.config?.mode)&&objectives.includes(snap.config?.objective)&&
   typeof snap.code==='string'&&int(snap.round)&&int(snap.you,8)&&snap.you>0&&!snap.game.scores?.some(s=>s.id===snap.you&&s.out);
 }
 function capHistory(stored,matches) {
  const byID=new Map(stored.map(x=>[x.id,x]));
  for(const r of matches)byID.set(r.id,r);
- return Array.from(byID.values()).slice(-maxMatches);
+ return Array.from(byID.values());
 }
 // Dependencies are injected for deterministic non-browser privacy tests.
 export function createLocalMetrics({storage,session,crypto,nav,hidden=()=>false,schedule=setTimeout,cancel=clearTimeout}={}) {
  let installation=null,owned=[],record=null,match=null,window=null,stamp=null,pendingPurpose='unknown',timer=null,storageFailed=false,defaultArm=null;
+ function clearResume(){try{session?.removeItem(resumeKey);}catch{}}
+ function readResume(snap,id){
+  try{
+   const hint=JSON.parse(session.getItem(resumeKey));clearResume();
+   if(!hasKeys(hint,['installation','id','round','you'])||hint.installation!==id||!validID(hint.id)||hint.round!==snap.round||hint.you!==snap.you)return null;
+   const saved=activeData(id)?.matches.find(r=>r.id===hint.id);
+   if(!saved?.coverage||saved.finished||saved.clientVersion!==VERSION||saved.map!==snap.config.map||saved.mode!==snap.config.mode||saved.objective!==snap.config.objective||
+      !int(snap.game.tick)||snap.game.tick<saved.coverage.lastObservedTick)return null;
+   // Already authorised report data, no identifier creation or hardware probe.
+   saved.coverage.segments++;return saved;
+  }catch{return null;}
+ }
+ function rememberResume(){
+  if(!record||!match||!installation)return;
+  try{session.setItem(resumeKey,JSON.stringify({installation,id:record.id,round:match.round,you:match.you}));}catch{}
+ }
+ const initialStore=id=>({schema:1,installation:id,matches:[],discardedMatches:0,legacyHistoryUnknown:false});
  const legacyAllowed=()=>storage&&session&&storage.getItem(disabledKey)!=='1'&&session.getItem('sw-perf-opt-in')!=='0';
  // Explicit consent always takes precedence, including malformed/old off
  // values. First-run automatic consent uses a separate generation and cannot
@@ -140,14 +170,14 @@ export function createLocalMetrics({storage,session,crypto,nav,hidden=()=>false,
    id=randomID(crypto);
    storage.setItem(autoKey,id);
    if(authority()!==id){rejectGeneration(id);return false;}
-   storage.setItem(dataKey(id),JSON.stringify({schema:1,installation:id,matches:[]}));
+   storage.setItem(dataKey(id),JSON.stringify(initialStore(id)));
    if(authority()!==id||!activeData(id)){rejectGeneration(id);return false;}
    installation=id;owned=[];cleanup();return true;
   }catch{rejectGeneration(id);storageFailed=true;return false;}
  }
  function stop(){
   if(timer!==null){cancel(timer);timer=null;}
-  installation=null;owned=[];record=match=window=stamp=defaultArm=null;pendingPurpose='unknown';
+  clearResume();installation=null;owned=[];record=match=window=stamp=defaultArm=null;pendingPurpose='unknown';
  }
  function purgeGeneration(id){
   if(validID(id)&&authority()!==id)storage.removeItem(dataKey(id));
@@ -255,7 +285,7 @@ export function createLocalMetrics({storage,session,crypto,nav,hidden=()=>false,
    id=randomID(crypto);
    storage.setItem(consentKey,id);
    if(authority()!==id){rejectGeneration(id);return false;}
-   storage.setItem(dataKey(id),JSON.stringify({schema:1,installation:id,matches:[]}));
+   storage.setItem(dataKey(id),JSON.stringify(initialStore(id)));
    if(authority()!==id){rejectGeneration(id);return false;}
    installation=id;owned=[];storageFailed=false;
    cleanup();return true;
@@ -269,43 +299,68 @@ export function createLocalMetrics({storage,session,crypto,nav,hidden=()=>false,
    return prior;
   }catch{rejectGeneration(id);storageFailed=true;return null;}
  }
- function flush(){
-  if(timer!==null){cancel(timer);timer=null;}
-  const id=installation;
-  const prior=allowedForWrite(id);if(!prior)return;
-  closeWindow(false);
-  try{
-   const data={schema:1,installation:id,matches:capHistory(prior.matches,owned)};
-   let text=JSON.stringify(data);
-   while(text.length>maxStoredChars&&data.matches.length>1){data.matches.shift();text=JSON.stringify(data);}
-   if(text.length>maxStoredChars)throw new Error('local metrics bound');
-   if(authority()!==id){rejectGeneration(id);return;}
-   storage.setItem(dataKey(id),text);
-   // A concurrent disable/reset can happen inside setItem. A stale write
-   // cannot reinstate consent, and must be removed immediately if possible.
-   if(authority()!==id){rejectGeneration(id);return;}
-   owned=record?[record]:[];
-  }catch{rejectGeneration(id);storageFailed=true;}
+ function addWindow(r,w){
+  r.windows.push(w);
+  if(r.windows.length>maxWindows){
+   const old=r.windows.shift(),c=r.coverage;
+   c.discardedWindows++;c.discardedFrames+=old.frames;c.discardedDurationMS=round(c.discardedDurationMS+old.durationMS);
+   if(c.discardedTickStart===null)c.discardedTickStart=old.tickStart;
+   c.discardedTickEnd=old.tickEnd;
+  }
  }
- function dirty(){if(installation&&timer===null)timer=schedule(flush,15000);}
- function closeWindow(queue=true){
-  if(!window)return;
-  const w=window;window=null;
-  if(!record||w.frames<1)return;
+ function windowResult(w){
+  if(!w||w.frames<1)return null;
   const ranks=[.50,.95,.99].map(q=>Math.ceil(w.frames*q)),quantiles=[];
   let sum=0;
   for(let i=0;i<w.hist.length&&quantiles.length<3;i++){
    sum+=w.hist[i];while(quantiles.length<3&&sum>=ranks[quantiles.length])quantiles.push(i);
   }
-  record.windows.push({...w.profile,frames:w.frames,durationMS:round(w.ms),fps:Math.round(1000*w.frames/w.ms),
+  return {...w.profile,frames:w.frames,durationMS:round(w.ms),fps:Math.round(1000*w.frames/w.ms),
    frameP50MS:quantiles[0],frameP95MS:quantiles[1],frameP99MS:quantiles[2],maxFrameMS:round(w.worst),stalls:w.stalls,
-   drawSubmitTotalMS:round(w.draw),drawSubmitMaxMS:round(w.maxDraw),visibleObjectsMax:w.objects});
-  if(record.windows.length>maxWindows)record.windows.shift();
+   drawSubmitTotalMS:round(w.draw),drawSubmitMaxMS:round(w.maxDraw),visibleObjectsMax:w.objects,
+   tickStart:w.tickStart,tickEnd:w.tickEnd,segment:w.segment};
+ }
+ function flush(close=true,prepareResume=false){
+  if(timer!==null){cancel(timer);timer=null;}
+  const id=installation;
+  const prior=allowedForWrite(id);if(!prior)return;
+  if(close)closeWindow(false);
+  try{
+   let batch=owned;
+   // Timer writes snapshot the in-progress interval without splitting it.
+   // A subsequent flush replaces that same record, not a duplicate window.
+   const pending=windowResult(window);
+   if(!close&&record&&pending){
+    const preview={...record,windows:[...record.windows],coverage:{...record.coverage}};
+    addWindow(preview,pending);batch=owned.map(r=>r===record?preview:r);
+   }
+   // Old duplicated tabs cannot overwrite a newer continuation after F5.
+   batch=batch.filter(r=>!prior.matches.some(p=>p.id===r.id&&(p.coverage?.segments||0)>(r.coverage?.segments||0)));
+   const merged=capHistory(prior.matches,batch),removed=Math.max(0,merged.length-maxMatches);
+   const data={schema:1,installation:id,matches:merged.slice(-maxMatches),discardedMatches:prior.discardedMatches+removed,legacyHistoryUnknown:prior.legacyHistoryUnknown};
+   let text=JSON.stringify(data);
+   while(text.length>maxStoredChars&&data.matches.length>1){data.matches.shift();data.discardedMatches++;text=JSON.stringify(data);}
+   if(text.length>maxStoredChars)throw new Error('local metrics bound');
+   if(authority()!==id){rejectGeneration(id);return;}
+   storage.setItem(dataKey(id),text);
+   if(authority()!==id){rejectGeneration(id);return;}
+   if(record&&!batch.some(r=>r.id===record.id)){record=match=window=stamp=null;clearResume();}
+   owned=record?[record]:[];
+   if(prepareResume)rememberResume();
+  }catch{rejectGeneration(id);storageFailed=true;}
+ }
+ function dirty(){if(installation&&timer===null)timer=schedule(()=>flush(false),15000);}
+ function closeWindow(queue=true){
+  if(!window)return;
+  const result=windowResult(window);window=null;
+  if(!record||!result)return;
+  addWindow(record,result);
   if(queue)dirty();
  }
- function finish(finished=false){
+ function observedTick(tick){if(record&&int(tick))record.coverage.lastObservedTick=Math.max(record.coverage.lastObservedTick,tick);}
+ function finish(finished=false,tick){
   if(!record)return;
-  closeWindow();record.finished=finished;dirty();record=match=stamp=null;
+  observedTick(tick);closeWindow();record.finished=finished;dirty();record=match=stamp=null;clearResume();
  }
  function matching(snap){return !!match&&match.code===snap.code&&match.round===snap.round&&match.you===snap.you;}
  function ensure(snap){
@@ -313,13 +368,16 @@ export function createLocalMetrics({storage,session,crypto,nav,hidden=()=>false,
   if(!installation&&defaultArm)beginDefault(snap);
   if(!consented())return null;
   if(!live(snap)){
-   finish(!!snap?.game?.over&&matching(snap));return null;
+   const same=matching(snap);finish(!!snap?.game?.over&&same,same?snap.game?.tick:undefined);return null;
   }
-  if(matching(snap))return record;
+  if(matching(snap)){observedTick(snap.game.tick);return record;}
   finish();
   try{
-   record={id:randomID(crypto),clientVersion:VERSION,map:snap.config.map,mode:snap.config.mode,objective:snap.config.objective,
-    matchSource:pendingPurpose,sourceDeclaration:pendingPurpose==='unknown'?'none':'local-player',hardware:coarseHardware(nav),windows:[],network:emptyNetwork(),finished:false};
+   const tick=int(snap.game.tick)?snap.game.tick:0;
+   record=readResume(snap,installation)||{id:randomID(crypto),clientVersion:VERSION,map:snap.config.map,mode:snap.config.mode,objective:snap.config.objective,
+    matchSource:pendingPurpose,sourceDeclaration:pendingPurpose==='unknown'?'none':'local-player',hardware:coarseHardware(nav),windows:[],network:emptyNetwork(),finished:false,
+    coverage:{segments:1,firstObservedTick:tick,lastObservedTick:tick,startedLate:tick>0,discardedWindows:0,discardedFrames:0,discardedDurationMS:0,discardedTickStart:null,discardedTickEnd:null,hiddenBreaks:0}};
+   observedTick(tick);
    pendingPurpose='unknown';match={code:snap.code,round:snap.round,you:snap.you};
    owned.push(record);if(owned.length>maxMatches)owned.shift();
    dirty();return record;
@@ -336,8 +394,9 @@ export function createLocalMetrics({storage,session,crypto,nav,hidden=()=>false,
   if(changed||(window&&window.bucket!==bucket)||window?.frames>=30000)closeWindow();
   stamp=profile;
   if(changed)return; // never attribute an interval crossing a preset/size/DPR change
-  if(!window)window={profile,bucket,hist:new Uint32Array(10001),frames:0,ms:0,worst:0,stalls:0,draw:0,maxDraw:0,objects:0};
-  const w=window;
+  if(!window)window={profile,bucket,hist:new Uint32Array(10001),frames:0,ms:0,worst:0,stalls:0,draw:0,maxDraw:0,objects:0,tickStart:game.tick,tickEnd:game.tick,segment:record.coverage.segments};
+  if(game.tick<window.tickEnd)return;
+  const w=window;observedTick(game.tick);w.tickEnd=game.tick;
   w.hist[Math.round(gap)]++;w.frames++;w.ms+=gap;w.worst=Math.max(w.worst,gap);if(gap>=100)w.stalls++;
   w.draw+=draw;w.maxDraw=Math.max(w.maxDraw,draw);w.objects=Math.max(w.objects,Math.min(50000,game.entities?.length||0));
   dirty();
@@ -361,7 +420,7 @@ export function createLocalMetrics({storage,session,crypto,nav,hidden=()=>false,
   enabled:consented,failed:()=>storageFailed,enable,disable,canDefault,armDefault,
   cancelDefault:()=>{defaultArm=null;pendingPurpose='unknown';},
   purpose:()=>pendingPurpose,setPurpose:p=>{if((consented()||canDefault())&&purposes.includes(p))pendingPurpose=p;},
-  frame,snapshot,pulse,rtt,flush,hide:()=>{if(consented()){closeWindow();stamp=null;}},
+  frame,snapshot,pulse,rtt,flush,clearResume,pagehide:()=>flush(true,true),hide:()=>{if(consented()){if(record&&hidden()){record.coverage.hiddenBreaks++;dirty();}closeWindow();stamp=null;}},
   storageChange:name=>{
    if(name?.startsWith(dataPrefix)){
     try{purgeGeneration(name.slice(dataPrefix.length));}catch{storageFailed=true;}
@@ -374,7 +433,7 @@ export function createLocalMetrics({storage,session,crypto,nav,hidden=()=>false,
    if(!installation)return null;flush();if(!installation)return null;
    // All historic/local values validated and current values built solely by fixed schema.
    const id=installation,data=allowedForWrite(id);if(!data)return null;
-   const json=JSON.stringify({...data,units:{frameQuantiles:'nearest rank, intervals rounded to 1 ms',drawSubmit:'CPU wall ms around Canvas draw call including minimap; not GPU time',network:'UTF-8 decoded accepted live game snapshot/delta JSON and attempted pulse JSON bodies only; no HTTP/TCP/gzip/headers/heartbeats',cpu:'hardwareConcurrency, coarse browser-reported bucket; actual CPU unknown',memory:'deviceMemory approximate browser bucket; exact RAM and heap/GPU time unknown',browser:'coarse recognized userAgentData brand, if provided',rtt:'successful pulse round-trip min/max/total ms, not clock synchronisation',scope:'random identifier per origin, local player declaration, bounded local records; no room code or account ID'}},null,2);
+   const json=JSON.stringify({...data,retention:{maxMatches,maxWindowsPerMatch:maxWindows,maxStoredChars,discardedMatches:data.discardedMatches,legacyHistoryUnknown:data.legacyHistoryUnknown},units:{frameQuantiles:'nearest rank, intervals rounded to 1 ms',drawSubmit:'CPU wall ms around Canvas draw call including minimap; not GPU time',network:'UTF-8 decoded accepted live game snapshot/delta JSON and attempted pulse JSON bodies only; no HTTP/TCP/gzip/headers/heartbeats',cpu:'hardwareConcurrency, coarse browser-reported bucket; actual CPU unknown',memory:'deviceMemory approximate browser bucket; exact RAM and heap/GPU time unknown',browser:'coarse recognized userAgentData brand, if provided',rtt:'successful pulse round-trip min/max/total ms, not clock synchronisation',interval:'tickStart/tickEnd are observed game ticks at 10 Hz, inclusive; durationMS is measured frame wall time, not game seconds. Segment counts page refreshes; older records without coverage have unknown timing. Hidden/missing time and truncated windows are not full match coverage.',scope:'random identifier per origin, local player declaration, bounded local records; no room code or account ID'}},null,2);
    try{if(authority()===id)return json;}catch{}
    rejectGeneration(id);return null;
   }
@@ -384,5 +443,5 @@ function browserStorage(name){try{return globalThis[name];}catch{return undefine
 export const localMetrics=createLocalMetrics({storage:browserStorage('localStorage'),session:browserStorage('sessionStorage'),crypto:globalThis.crypto,nav:globalThis.navigator,hidden:()=>typeof document!=='undefined'&&document.hidden});
 if(typeof window!=='undefined'){
  window.addEventListener('storage',e=>localMetrics.storageChange(e.key));
- window.addEventListener('pagehide',()=>localMetrics.flush());
+ window.addEventListener('pagehide',()=>localMetrics.pagehide());
 }

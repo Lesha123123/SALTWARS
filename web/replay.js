@@ -2,7 +2,7 @@ import {playerColor} from './player-color.js';
 import {displayResultReason} from './lore.js';
 import * as net from './net.js';
 import {Battlefield,miniBounds} from './game-world.js';
-import {lite,graphicsFor} from './edition.js';
+import {lite,fieldPixelRatio,graphicsFor} from './edition.js';
 
 const scope='contour-replay-position-v1';
 const none=new Set(), noEffects=[];
@@ -149,7 +149,7 @@ export function mountReplay(root,{rules,snap,color,round=0,frame=0,ms,onExit}) {
  function fit(){
    if(destroyed||!current)return;
    const g=geometry,device=window.devicePixelRatio||1,miniD=Math.min(1.5,device),r=scene.getBoundingClientRect(),m=mini.getBoundingClientRect();
-   const profile=graphicsFor(lite).light,d=lite?Math.min(profile.ceiling,Math.max(profile.scale,device*profile.scale),Math.sqrt(profile.pixels/Math.max(1,r.width*r.height))):miniD;
+   const d=fieldPixelRatio(r.width,r.height,device,graphicsFor(lite)[lite?'light':'normal']);
    [g.W,g.H,g.miniW,g.miniH,g.dpr,g.miniDpr]=[r.width,r.height,m.width,m.height,d,miniD];
    for(const [c,w,h,scale] of [[scene,r.width,r.height,d],[mini,m.width,m.height,miniD]]){
      const a=Math.round(w*scale),b=Math.round(h*scale);

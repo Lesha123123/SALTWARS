@@ -324,9 +324,26 @@ func (w *world) visibleFrom(from, r int) []uint16 {
 	return cells
 }
 
+// Airborne observers see over terrain. The small circle is written into
+// existing team sight directly, without allocating per-origin ray caches.
+func (w *world) revealAir(from, r int, sight []byte) {
+	if from < 0 || r <= 0 {
+		return
+	}
+	x, y := w.xy(from)
+	for cy := max(0, y-r); cy <= min(w.width()-1, y+r); cy++ {
+		for cx := max(0, x-r); cx <= min(w.width()-1, x+r); cx++ {
+			dx, dy := cx-x, cy-y
+			if dx*dx+dy*dy <= r*r {
+				sight[w.idx(cx, cy)] = 2
+			}
+		}
+	}
+}
+
 func (w *world) terrainFits(p vec, r float64) bool {
 	if w.contact != nil {
-		return w.contactFits(p, r, nil)
+		return w.contactFits(p, r, nil) && w.gateFits(p, r, nil)
 	}
 	return w.buildTerrainFits(p, r)
 }

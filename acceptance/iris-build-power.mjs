@@ -12,9 +12,7 @@ assert.equal(irisBuildDisplayPercent(.998,true),99);assert.equal(irisBuildDispla
 assert.equal(irisBuildDisplayPercent(.994,true),99);assert.equal(irisBuildDisplayPercent(.5,true),50);
 assert.equal(irisBuildDisplayPercent(.998,false),100); // unchanged old/other-race path
 assert(game.includes('irisBuildDisplayPercent(e.build,ownOrdinary&&!!state.irisConstruction)'));
-const net=await readFile(new URL('../web/net.js',import.meta.url),'utf8');
-const decoder=net.replace(/^import[^\n]*\n/,'const takeMetric=()=>{},takeMetrics=()=>{},delay=()=>{};\n')+'\nexport {applyDelta};';
-const {applyDelta}=await import('data:text/javascript;base64,'+Buffer.from(decoder).toString('base64'));
+const {applyDelta}=await import('../web/net.js');
 const old={phase:'game',viewRev:0,you:1,players:[{id:1,faction:'prism'}],host:1,game:{tick:4,w:2,h:2,fog:'2222',terrain:'....',entities:[],events:[],scores:[{id:1,out:false}]}};
 const msg={base:1,seq:2,t:4};
 const oldResult=applyDelta(old,1,msg,false,false,false);assert.equal(oldResult.game.irisConstruction,undefined);assert.equal(irisConstructionWarning(oldResult.game.irisConstruction),'');

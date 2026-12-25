@@ -1,3 +1,4 @@
+import {gunKind,towerHeading,towerMuzzles,heavyMuzzles} from './articulated-visual.js';
 // Distances in this module are nominal pixels at 59 px/cell.
 // The authoritative simulation has already resolved the attack.
 const weaponIndex={
@@ -44,6 +45,30 @@ function flare(x,y,t,col,s=26,n=0){if(t<0||t>.4)return;let u=t/.4;ring(x,y,s*Mat
 function diamond(x,y,r,col,angle=0){c.save();c.translate(x,y);c.rotate(angle);c.beginPath();c.moveTo(-r,0);c.lineTo(0,-r*.62);c.lineTo(r,0);c.lineTo(0,r*.62);c.closePath();c.fillStyle=col;c.fill();c.strokeStyle='#fff9ff';c.lineWidth=1;c.stroke();line(-r*.55,0,r*.58,0,1.7,'white');c.restore()}
 function beam(x,y,b,d,w,col){line(x,y,b,d,w+3,col+'55');line(x,y,b,d,w,col);line(x,y,b,d,w*.38,'#fff')}
 
+// Frozen impact coordinates: a wave of short spines grows out of one seam
+// rather than tracking a moving victim like an acid glob.
+function ridgeWave(x,y,dx,dy,t,light){
+ const d=Math.hypot(dx,dy);if(d<.02)return;
+ const start=Math.min(.32,d*.25),length=d-start;
+ const head=clamp(t/.58),reach=start+length*head;
+ const teeth=Math.min(light?6:14,Math.max(1,Math.ceil(length/(light?.82:.48))));
+ c.save();c.translate(x,y);c.rotate(Math.atan2(dy,dx));
+ if(t<.78){
+  c.globalAlpha=clamp((.78-t)/.18);
+  line(Math.max(start,reach-length*.46),0,reach,0,light?.05:.07,'#322b22');
+  line(Math.max(start,reach-length*.24),0,reach,0,.027,'#dcdf7c');
+ }
+ for(let i=1;i<=teeth;i++){
+  const q=i/teeth,age=t-.58*q;
+  if(age<0||age>.33)continue;
+  const h=Math.min(1,age/.065)*Math.min(1,(.33-age)/.19);
+  const a=start+length*q,side=i%2?1:-1,span=Math.min(.16,length/teeth*.36);
+  c.globalAlpha=Math.min(1,h*2.5);
+  c.fillStyle='#48452b';c.beginPath();c.moveTo(a-span,-.035);c.lineTo(a+.055+span*h,side*.26*h);c.lineTo(a+span,.035);c.closePath();c.fill();
+  line(a,0,a+.04+span*h,side*.24*h,.037,'#e5e6a3');
+ }
+ c.restore()
+}
 function weapon(f,i,a,D,M,X){
  const m=M;
  if(f==='forge'){
@@ -112,13 +137,27 @@ function prepare(world,effects,now,low){
    fx.origin={x:active?src.rx:src.e.x,y:active?src.ry:src.e.y};
    fx.house=world.faction(src.e.owner)||'forge';
    fx.index=weaponIndex[fx.house]?.[src.e.kind]??2;
-   fx.radius=world.rules?.rosters?.[fx.house]?.[src.e.kind]?.radius||.34;
+   fx.ridge=src.e.kind==='tower'&&src.e.mod==='ridge'&&!src.e.morph;
+   fx.stinger=src.e.kind==='tower'&&src.e.mod==='stinger'&&!src.e.morph;
+   fx.radius=world.visualRadius?.(src.e.kind)||world.rules?.rosters?.[fx.house]?.[src.e.kind]?.radius||world.rules?.sites?.[fx.house]?.[src.e.kind]?.radius||world.rules?.kinds?.[src.e.kind]?.radius||.34;
+   const gun=gunKind(fx.house,src.e.kind);
+   // New articulated visuals only from an actively rendered shooter.
+   // A previously visible position/hiddenOrigin must never derive bearing.
+   if(active&&gun&&world.articulatedReady?.()){
+    const dx=fx.x-fx.origin.x,dy=fx.y-fx.origin.y,a=Math.atan2(dy,dx);
+    fx.articulated=gun;fx.gunAngle=a;
+    if(gun==='tower'){
+     const frame=world.mountedFrame?.(fx.origin.x,fx.origin.y,fx.radius)||{x:fx.origin.x,y:fx.origin.y-.08*fx.radius,size:2.41*fx.radius};
+     fx.muzzles=towerMuzzles(frame,towerHeading(a));
+    }else fx.muzzles=heavyMuzzles(fx.origin.x,fx.origin.y,fx.radius,a);
+   }
   }
   if(src.fire!==fx&&fx.at>=(src.aimAt??-Infinity)){
    src.aimAt=fx.at;src.aimUntil=fx.at+1250;src.aimId=fx.target;
    src.fire=fx;
    const dx=fx.x-src.e.x,dy=fx.y-src.e.y;
    src.fireAngle=Math.atan2(dy,dx);
+   if(fx.articulated&&src.rendered===world.renderEpoch)src.visualGunAngle=fx.gunAngle;
    src.reach=Math.min(fx.radius*.46,Math.max(0,Math.hypot(dx,dy)-fx.radius-.31))
   }
  }
@@ -146,7 +185,8 @@ function shots(world,effects,now,left,top,right,bottom,minimal){
   const t=(now-fx.at)/fx.ms;if(t<0||t>=1)continue;
   const src=world.displayed.get(fx.from),dst=world.displayed.get(fx.target);
   const target=dst?.rendered===world.renderEpoch;
-  const tx=target?dst.rx:fx.x,ty=target?dst.ry:fx.y;
+  const frozen=fx.ridge||fx.stinger||fx.articulated;
+  const tx=target&&!frozen?dst.rx:fx.x,ty=target&&!frozen?dst.ry:fx.y;
   if(!target&&src?.rendered!==world.renderEpoch&&(tx+1<left||ty+1<top||tx-1>right||ty-1>bottom))continue;
   // Never reconstruct a hidden shooter's bearing, even if it becomes visible later.
   if(!src||!fx.origin||fx.hiddenOrigin){
@@ -154,6 +194,38 @@ function shots(world,effects,now,left,top,right,bottom,minimal){
   }
   const f=fx.house,i=fx.index,col=tint[f]||tint.forge;
   const x=fx.origin.x,y=fx.origin.y,dx=tx-x,dy=ty-y;
+  if(fx.articulated&&fx.muzzles?.length){
+   if(src.rendered!==world.renderEpoch){if(t<.42)dot(tx,ty,.13*(1-t*2),'#fff3b7');continue;}
+   // Both painted emitters originate at their actual projected muzzle.
+   // Impact is the server-confirmed frozen point, not tracked hidden actor.
+   const limit=detail--<=0||minimal,age=t*fx.ms/1000;
+   for(let j=0;j<fx.muzzles.length;j++){
+    const m=fx.muzzles[j],b=age-j*.10,duration=.19;if(b<0)continue;
+    const p=clamp(b/duration),ux=tx-m.x,uy=ty-m.y;
+    if(b<.075&&!limit){c.save();c.translate(m.x,m.y);c.scale(1/59,1/59);glow(0,0,10*(1-b/.075),'#ffae55');c.restore()}
+    if(p<1){
+     const q=Math.max(0,p-.15),a=m.x+ux*q,v=m.y+uy*q;
+     line(a,v,m.x+ux*p,m.y+uy*p,limit?.04:.07,'#e7a146');
+     line(a,v,m.x+ux*p,m.y+uy*p,.028,'#fff3bf');
+    }else if(b-duration<.18&&!limit){c.save();c.translate(tx,ty);c.scale(1/59,1/59);hit(0,0,b-duration,'#ff9a30',.65);c.restore();}
+   }
+   continue;
+  }
+  if(fx.stinger){
+   if(src.rendered!==world.renderEpoch){if(t<.42)dot(tx,ty,.13*(1-t*2),'#fff3b7');continue;}
+   // Distinct single needle, not the ridge wave or generic acid glob.
+   const p=clamp(t/.50),d=Math.hypot(dx,dy),ux=d?dx/d:0,uy=d?dy/d:0;
+   const start=Math.min(d*.32,fx.radius*.45),h=x+ux*start,k=y+uy*start,
+    endX=h+(tx-h)*p,endY=k+(ty-k)*p;
+   if(t<.5){c.save();c.translate(endX,endY);c.rotate(Math.atan2(dy,dx));c.beginPath();
+    c.moveTo(.15,0);c.lineTo(-.22,-.045);c.lineTo(-.13,0);c.lineTo(-.22,.045);c.closePath();c.fillStyle='#e9dba4';c.fill();line(-.17,0,.1,0,.025,'#fff4ce');c.restore()}
+   else if(t<.78){const q=(t-.5)/.28;c.save();c.globalAlpha=1-q;line(tx-.1*ux,ty-.1*uy,tx+.12*ux,ty+.12*uy,.055,'#e3d7a0');c.restore()}
+   detail--;continue;
+  }
+  if(fx.ridge){
+   // Saturated scenes retain the direction cue without unbounded detail.
+   if(detail<=0){const u=Math.min(1,t/.58);if(t<.75)line(x+dx*Math.max(0,u-.15),y+dy*Math.max(0,u-.15),x+dx*u,y+dy*u,.048,'#d7dc88')}
+   else ridgeWave(x,y,dx,dy,t,cheap||minimal);detail--;continue}
   const travel=f==='forge'&&i===4?.96:f==='drift'&&i===4?.84:.63;
   if(detail--<=0){
    const p=Math.min(1,t/travel),u=x+p*dx,v=y+p*dy;

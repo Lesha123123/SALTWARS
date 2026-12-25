@@ -42,9 +42,9 @@ for(const [i,key] of ['hq','yard','depot'].entries()){
 }
 // All card links preserve the existing race scope/deleted-entry route behavior;
 // no duplicate records or mobile-specific copy. Guard the real dispatch point.
-assert(js.includes("!item&&faction?.id==='bastion'&&!route.tree?ostovChapter(head):head"));
-assert(js.includes("(!faction||entry.faction===faction)&&matchesCategory(entry,categoryId)"));
-assert(js.includes('compareEntry(item)')&&js.includes('techTree(faction,route.node)')&&js.includes('fetch(catalogURL)'));
+assert(js.includes("if(isLanding()&&faction)")&&js.includes("stage.append(ostovChapter(head))")&&js.includes("else stage=createRaceScene"));
+assert(js.includes("atlasCatalogMatches(searchIndex,{scope:route.faction?.id||'',query:query.value,category:category.value})"));
+assert(js.includes('compareEntry(x,results,true)')&&js.includes('techTree(faction,route.node)')&&js.includes('fetch(catalogURL)'));
 const missing=entries.get('bastion:yard');entries.delete('bastion:yard');
 assert.equal(vm.runInContext("ostovChapter(make('header')).children[2].childElementCount",ctx),2);entries.set(missing.id,missing);
 const themeAssets=[...css.matchAll(/url\("(\.\/assets\/atlas\/ostov-v4\/[a-z0-9-]+\.webp)"\)/g)].map(m=>m[1]);

@@ -7,7 +7,8 @@ import (
 
 const standardTailLimit = 10
 
-// Paid plans are private intent, not actors, occupancy or sight providers.
+// Paid plans reserve their owner’s build squares only, never physical
+// movement occupancy, actors or sight.
 // One plan may have many workers. Its cost is settled once, when a real
 // foundation is created or the final unstarted reference is released.
 type buildPlan struct {
@@ -145,8 +146,7 @@ func knownBuildGround(g *Game, p *playerState, q vec, r float64) bool {
 	}
 	for y := int(q.y - r); y <= int(q.y+r); y++ {
 		for x := int(q.x - r); x <= int(q.x+r); x++ {
-			edge := vec{max(float64(x), min(float64(x+1), q.x)), max(float64(y), min(float64(y+1), q.y))}
-			if q.sub(edge).len2() < r*r && g.terrainKnown(p, g.world.idx(x, y)) != '.' {
+			if cellCovered(q, r, x, y) && g.terrainKnown(p, g.world.idx(x, y)) != '.' {
 				return false
 			}
 		}
@@ -206,7 +206,7 @@ func (g *Game) reserveBuild(p *playerState, selected []*actor, c Command, q vec)
 		return nil
 	}
 	for _, b := range g.buildPlans {
-		if b.owner != p.ID || b.kind != c.Kind || b.site != q || b.failed || b.foundation != 0 {
+		if b.owner != p.ID || b.kind != c.Kind || b.site != q || !liveBuildPlan(b) {
 			continue
 		}
 		for _, u := range workers {
@@ -228,7 +228,7 @@ func (g *Game) reserveBuild(p *playerState, selected []*actor, c Command, q vec)
 	if p.ore < s.Cost {
 		return fmt.Errorf("Не хватает соли: нужно %d", s.Cost)
 	}
-	r := s.Radius + .18
+	r := siteFootprintRadius(c.Kind, s.Radius)
 	// Only remembered terrain and currently legitimate actors at command
 	// time. Newly occupied fog cannot change this response.
 	if g.forbiddenSlime(p, q, r, true) {
@@ -239,6 +239,9 @@ func (g *Game) reserveBuild(p *playerState, selected []*actor, c Command, q vec)
 	}
 	if !knownBuildGround(g, p, q, r) {
 		return fmt.Errorf("Для строительства найдите свободную разведанную площадку")
+	}
+	if g.ownPlanConflict(p.ID, 0, q, r) || g.staticFootprintConflict(p, q, r, true, 0) {
+		return fmt.Errorf("Площадка занята или перекрыта")
 	}
 	selectedIDs := map[int]bool{}
 	for _, u := range workers {
@@ -252,11 +255,6 @@ func (g *Game) reserveBuild(p *playerState, selected []*actor, c Command, q vec)
 			continue
 		}
 		return fmt.Errorf("Площадка занята или перекрыта")
-	}
-	for _, m := range g.hiddenKnownBlocks(p) {
-		if distance(vec{m.X, m.Y}, q) < r+m.Radius {
-			return fmt.Errorf("На последнем осмотре площадка была занята")
-		}
 	}
 	for _, a := range g.stations {
 		if distance(pos(a), q) < r+a.spec.Radius+.85 {
@@ -366,7 +364,7 @@ func (g *Game) stepBuildPlan(u *actor) {
 		return
 	}
 	s := g.spec(p, b.kind)
-	r := s.Radius + .18
+	r := siteFootprintRadius(b.kind, s.Radius)
 	if !g.buildApproach(u, b, s.Radius) {
 		if u.ord.failed >= maxPlanRetries {
 			g.finishField(u, false)
@@ -376,7 +374,7 @@ func (g *Game) stepBuildPlan(u *actor) {
 	// No pre-arrival information from the physical scene. At the site
 	// require the complete clearance envelope to be currently observed,
 	// then run physical and occupancy checks.
-	if !g.siteInSight(p, b.site, r) {
+	if !g.siteInSight(p, b.site, r) || !g.buildStampInSight(p, b.site, r) {
 		g.failBuild(b, u, "Не удалось осмотреть площадку.")
 		return
 	}
@@ -390,6 +388,13 @@ func (g *Game) stepBuildPlan(u *actor) {
 	}
 	if !g.world.buildTerrainFits(b.site, r) || g.openKnownApproaches(p, b.site, s.Radius) < 2 {
 		g.failBuild(b, u, "Площадка перекрыта или нет подхода.")
+		return
+	}
+	// The own private reservation cannot pre-empt another player's physical
+	// arrival. Recheck actual static cell stamps only after approaching and
+	// observing the full site. A competing player may have built first.
+	if g.ownPlanConflict(p.ID, b.id, b.site, r) || g.staticFootprintConflict(p, b.site, r, false, 0) {
+		g.failBuild(b, u, "Площадка занята другим объектом.")
 		return
 	}
 	for _, a := range g.stations {

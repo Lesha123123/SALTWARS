@@ -181,7 +181,7 @@ func (g *Game) tryTumor(b *actor) {
 			continue
 		}
 		q := g.world.center(cur.i)
-		if !g.world.flatFoundation(q, tumorSpec.Radius) || !g.siteInSight(p, q, tumorSpec.Radius) || (g.world.contact != nil && !g.world.buildTerrainFits(q, tumorSpec.Radius)) || !g.clearAt(q, tumorSpec.Radius, 0, true) || g.forbiddenSlime(p, q, tumorSpec.Radius, false) {
+		if !g.world.flatFoundation(q, tumorSpec.Radius) || !g.siteInSight(p, q, tumorSpec.Radius) || (g.world.contact != nil && !g.world.buildTerrainFits(q, tumorSpec.Radius)) || !g.clearAt(q, tumorSpec.Radius, 0, true) || g.ownPlanConflict(b.Owner, 0, q, tumorSpec.Radius) || g.staticFootprintConflict(p, q, tumorSpec.Radius, false, 0) || g.forbiddenSlime(p, q, tumorSpec.Radius, false) {
 			continue
 		}
 		seenLegal++

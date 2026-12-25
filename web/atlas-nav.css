@@ -1,0 +1,145 @@
+/* Atlas navigation is normal document flow. The artwork is isolated in its
+   own column; sticky controls never sit over the grid. */
+:root{--atlas-sticky-offset:58px;--atlas-sidebar-width:220px}
+html{scroll-padding-top:var(--atlas-sticky-offset)}
+body main,body[data-house=bastion] main{
+ width:min(100%,1880px);padding-inline:clamp(18px,2.5vw,48px);
+}
+body .atlas-tools,body[data-house=bastion] .atlas-tools{
+ position:sticky;top:0;z-index:30;display:flex;align-items:center;justify-content:space-between;gap:10px;
+ margin:0 0 20px;padding:10px 2px;border-bottom:1px solid var(--line);
+ background:linear-gradient(180deg,#131c23 82%,#131c23f5);isolation:isolate;
+}
+body[data-house=bastion] .atlas-tools{background:linear-gradient(180deg,#17231b 82%,#17231bf5)}
+.atlas-view-links{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
+.atlas-view-link{display:inline-flex;align-items:center;min-height:39px;padding:6px 13px;color:var(--muted);text-decoration:none;border:1px solid transparent;border-radius:5px;font-weight:650;font-size:14px;white-space:nowrap}
+.atlas-view-link:hover,.atlas-view-link:is([aria-current],:focus-visible){color:var(--ink);background:#27363e;border-color:var(--line)}
+.atlas-view-link[aria-current]{box-shadow:inset 0 -2px var(--thread)}
+.workspace{display:grid;grid-template-columns:var(--atlas-sidebar-width) minmax(0,1fr);align-items:start;gap:24px;min-width:0;overflow:visible}
+.workspace>.detail{min-width:0;max-width:100%;display:block;position:relative;container-type:inline-size;isolation:isolate;}
+/* The left column never needs an independently scrolling list. */
+body .workspace>.catalog,body[data-house=bastion] .workspace>.catalog{
+ display:block;position:sticky;top:calc(var(--atlas-sticky-offset) + 10px);width:100%;min-width:0;max-width:100%;
+ margin:0;padding:10px 12px 13px;background:#142129;border:1px solid var(--line);border-radius:9px;
+ z-index:12;isolation:isolate;overflow:visible;
+}
+body[data-house=bastion] .workspace>.catalog{background:#16241bf5}
+.catalog .catalog-head{display:block;padding:3px 2px 10px;border:0}
+.catalog .catalog-head h2{font-size:18px;line-height:1.2;letter-spacing:-.02em;margin-bottom:5px}
+.catalog .catalog-head span{font-size:12px;color:var(--muted)}
+.catalog .filters{display:flex;flex-direction:column;gap:6px;width:100%;min-width:0;align-items:stretch;margin:0 0 12px}
+.catalog .filters label{position:static;clip-path:none;width:auto;height:auto;overflow:visible;color:var(--muted);font-size:12px;font-weight:650;margin:4px 0 0}
+.search-control{display:grid;grid-template-columns:minmax(0,1fr) 34px;min-width:0;gap:4px}
+.catalog .filters input,.catalog .filters select{width:100%;max-width:none;min-width:0;height:36px;padding:4px 8px;font-size:13px}
+.catalog .filters select{padding-right:20px}
+.catalog .filters button{display:flex;align-items:center;justify-content:center;height:36px;padding:2px 8px;font-size:22px;line-height:1}
+.catalog .filters button:disabled{opacity:.45;cursor:default}
+body .catalog #catalog,body.index-open .catalog #catalog{
+ display:grid;grid-template-columns:minmax(0,1fr);gap:3px;max-height:none;overflow:visible;padding:8px 0 0;
+ border-top:1px solid var(--line);
+}
+.atlas-toc-link{width:100%;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px;padding:9px 8px;min-height:34px;border:1px solid transparent;border-radius:4px;background:transparent;color:var(--muted);text-align:left;font-size:13px;font-weight:600;cursor:pointer}
+.atlas-toc-link .toc-name{min-width:0;overflow-wrap:anywhere;line-height:1.3}
+.atlas-toc-link .toc-count{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.atlas-toc-link:is(:hover,:focus-visible){background:color-mix(in srgb,var(--mat) 65%,#17232b);color:var(--ink);border-color:var(--line)}
+.atlas-toc-link[aria-current=location]{background:color-mix(in srgb,var(--mat) 72%,#162129);color:var(--ink);border-color:var(--line);box-shadow:inset 3px 0 var(--thread)}
+.atlas-toc-link[aria-current] .toc-count{color:var(--thread)}
+.race-chapter,.race-features-block,.race-catalog-section,.race-catalog-group,.overview-section,.dossier{scroll-margin-top:12px}
+.race-features-block{margin:18px 0 24px;padding:16px;border:1px solid var(--line);border-top:2px solid var(--thread);border-radius:8px;background:color-mix(in srgb,var(--fog) 36%,#131c23)}
+.race-features-block h3,.race-catalog-heading h3{font-size:clamp(20px,1.55vw,29px);line-height:1.2;letter-spacing:-.025em;margin:0}
+.race-features-block h3{margin-bottom:12px}
+.race-features-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:start}
+.race-feature-fold,.race-lore-fold{border:1px solid var(--line);border-radius:5px;background:color-mix(in srgb,var(--mat) 35%,#152028);color:var(--ink);min-width:0}
+.race-feature-fold summary,.race-lore-fold summary{padding:8px 9px;font-size:13px;font-weight:650;cursor:pointer;overflow-wrap:anywhere}
+.race-feature-fold p,.race-lore-fold p{padding:3px 11px 11px;font-size:13px;line-height:1.55;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere;margin:0;}
+.race-feature-fold[open],.race-lore-fold[open]{background:#17232b;border-color:var(--thread)}
+.race-lore-fold{margin-top:7px}
+.race-catalog-section{min-width:0;padding:10px 4px 18px}
+.race-catalog-heading,.race-catalog-group-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:0 0 12px;border-bottom:1px solid var(--line)}
+.race-catalog-total,.race-catalog-group-head>span{color:var(--muted);font-size:13px}
+.race-catalog-group{margin:24px 0 12px;min-width:0}
+.race-catalog-group-head{border:0;padding:0 2px 13px;gap:8px}
+.race-catalog-group-head h4{font-size:clamp(18px,1.3vw,25px);letter-spacing:-.025em;font-weight:750;margin:0;color:var(--ink)}
+.race-catalog-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:16px;align-items:stretch}
+.race-catalog-card{position:relative;isolation:isolate;display:flex;flex-direction:column;min-width:0;max-width:100%;text-decoration:none;color:var(--ink);border:1px solid var(--line);border-radius:8px;background:color-mix(in srgb,var(--fog) 45%,#13212a);
+ padding:5px;outline-offset:4px;transition:transform .25s ease,filter .25s ease,border-color .25s ease}
+.race-catalog-card:hover,.race-catalog-card:focus-visible{transform:translateY(-3px) scale(1.015);filter:brightness(1.055);border-color:var(--thread);z-index:4}
+.race-catalog-art{display:grid;place-items:center;width:100%;min-width:0;aspect-ratio:4/3;border-radius:4px;background:#10181c;overflow:hidden;position:relative;z-index:0}
+.race-catalog-poster{display:block;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;object-position:center}
+.race-catalog-art .insignia{width:min(68%,110px);height:auto;aspect-ratio:1/1;display:grid;place-items:center}
+.race-catalog-art .insignia svg,.race-catalog-art .atlas-research-glyph{width:100%;height:auto;aspect-ratio:1/1;max-width:100%}
+.race-catalog-copy{display:flex;flex-direction:column;gap:4px;min-width:0;padding:9px 8px 11px;position:relative;z-index:2;flex:1;overflow-wrap:anywhere}
+.race-catalog-tag{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:11px;line-height:1.3;min-height:15px}
+.race-catalog-mark{display:inline-flex;flex-shrink:0}
+.race-catalog-tag>.atlas-research-glyph{display:inline-block;width:24px;height:24px;flex:0 0 24px}
+.race-catalog-name{font-size:clamp(16px,1.22vw,21px);font-weight:750;line-height:1.18;letter-spacing:-.025em;white-space:normal}
+.race-catalog-role{font-size:12px;color:var(--muted);line-height:1.35}
+.atlas-group-empty{grid-column:1/-1;min-height:40px;background:color-mix(in srgb,var(--fog) 30%,#14212a);padding:10px;border-radius:4px;color:var(--muted)}
+.race-feature-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:16px 0} /* neutral local fallback only */
+.race-feature-grid .race-feature-card{display:block;min-width:0;color:inherit;text-decoration:none;background:#17242c;border:1px solid var(--line);border-radius:6px}
+.race-feature-grid .race-feature-art{display:block;width:100%;aspect-ratio:4/3;object-fit:contain}
+.race-feature-grid strong{display:block;padding:10px}
+.atlas-compare-page{padding:18px 0 30px}
+.atlas-compare-page>.entry-desc{max-width:80ch;color:var(--muted)}
+.atlas-compare-base{position:relative;display:grid;gap:6px;width:min(100%,430px);margin:16px 0}
+.atlas-compare-base label{font-weight:650}
+.atlas-compare-base input{width:100%;height:43px;border:1px solid var(--line);background:#14212a;color:var(--ink);border-radius:5px;padding:8px 10px;font-size:14px}
+.atlas-compare-base .compare-base-options{position:relative;top:auto;max-height:260px;margin:0;z-index:6;overflow:auto}
+.atlas-compare-result:empty{display:none}
+.atlas-compare-result h3{font-size:22px;margin:17px 0 10px}
+.is-entry .back-catalog{margin:0 0 12px;min-height:40px}
+.workspace .overview-section,.workspace .faction-deck .dossier-tile,.workspace .mechanics{animation:none!important}
+.detail .race-chapter .dossier.house-cover .chapter-art{height:clamp(135px,18cqw,240px);object-fit:contain}
+.detail .faction-deck .tile-art{aspect-ratio:4/3}
+.detail .faction-deck .tile-art .tile-image{width:100%;height:100%;object-fit:contain}
+.race-card-contact,.ostov-tissue,.ostov-stage::before{pointer-events:none!important}
+/* Older V4 masks were authored against the full viewport. Constrain them
+   to the actual right-column width, and keep the accepted sculpt visible
+   without putting a layer above the text, sticky controls, or next section. */
+@media(min-width:1021px){
+ body[data-house=bastion] .detail .race-chapter .ostov-stage{
+  --ostov-scene-width:calc(100cqw * 1.122807);
+  grid-template-rows:minmax(clamp(147px,calc(var(--ostov-scene-width)*.146875),230px),auto) auto;
+  padding-inline:0;padding-bottom:25px;overflow:clip;isolation:isolate;min-width:0;
+ }
+ body[data-house=bastion] .detail .race-chapter .ostov-stage .ostov-intro{padding-inline:10px;z-index:6}
+ body[data-house=bastion] .detail .race-chapter .ostov-stage .ostov-intro h2{font-size:clamp(50px,5.3cqw,110px)}
+ body[data-house=bastion] .detail .race-chapter .ostov-stage .ostov-intro .faction-caption{font-size:clamp(15px,1.55cqw,23px)}
+ body[data-house=bastion] .detail .race-chapter .ostov-stage .ostov-section-label{margin:0 8px 8px;z-index:6}
+ body[data-house=bastion] .detail .race-chapter .ostov-stage .ostov-features{overflow:clip;isolation:isolate;z-index:1;padding:6px 6px 18px}
+ body[data-house=bastion] .detail .race-chapter .ostov-stage .ostov-feature-card .ostov-surface{
+  mask-image:none;-webkit-mask-image:none;border-radius:15px 12px 16px 14px;
+  box-shadow:0 4px 12px #0c120eaa;
+ }
+ body[data-house=bastion] .detail .race-chapter .ostov-stage .ostov-caption{position:relative;z-index:4;min-height:90px;padding:10px 12px}
+ body[data-house=bastion] .detail .race-chapter .ostov-stage .ostov-poster{aspect-ratio:4/3}
+ body[data-house=bastion] .detail .race-chapter .ostov-stage .ostov-description{font-size:12px;line-height:1.34;overflow-wrap:anywhere}
+ body[data-house=bastion] .detail .race-chapter .ostov-stage .ostov-feature-card .ostov-name{font-size:clamp(20px,2cqw,33px);overflow-wrap:anywhere}
+ body[data-house=bastion] .detail .race-chapter .ostov-stage .ostov-feature-card[data-specimen=depot] .ostov-lobe{
+   width:106%;left:-3%;transform:translateY(-92%);z-index:3;
+ }
+ body[data-house=bastion] .detail .race-chapter .ostov-stage .ostov-feature-card[data-specimen=hq] .ostov-lobe{
+   width:34%;left:94%;transform:translateY(-59%);z-index:3;
+ }
+ body[data-house=bastion] .detail .race-chapter .ostov-stage .ostov-contact-two{z-index:0}
+}
+@media(min-width:1600px){:root{--atlas-sidebar-width:240px}.race-catalog-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(min-width:1021px) and (max-width:1599px){.race-catalog-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-height:820px) and (min-width:1021px){.catalog .catalog-head{padding-bottom:8px}.catalog .filters{gap:4px;margin-bottom:6px}.atlas-toc-link{padding:7px 8px;min-height:31px}}
+/* Narrow fallback only; desktop is the target. */
+@media(max-width:1020px){:root{--atlas-sidebar-width:190px}.workspace{gap:14px}.race-features-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){
+ body .workspace{display:block}
+ body .workspace>.catalog,body[data-house=bastion] .workspace>.catalog{position:static;margin-bottom:14px}
+ body .atlas-tools,body[data-house=bastion] .atlas-tools{position:static}
+ html{scroll-padding-top:8px}
+ body .race-chapter,body .race-features-block,body .race-catalog-section,body .race-catalog-group,body .overview-section,body .dossier{scroll-margin-top:8px}
+ .catalog .filters{display:grid;grid-template-columns:1fr 1fr}.catalog .filters label{grid-row:1}
+ .catalog #catalog{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .race-catalog-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+}
+@media(prefers-reduced-motion:reduce){
+ .atlas-view-link,.atlas-toc-link,.race-catalog-card,.race-catalog-card *{transition:none!important;animation:none!important}
+ .race-catalog-card:is(:hover,:focus-visible){transform:none!important}
+ body .race-features-block,body .race-catalog-section,body .overview-section{animation:none!important}
+}

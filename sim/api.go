@@ -125,6 +125,7 @@ type IrisConstructionState struct {
 
 type State struct {
 	ForbiddenBuild  string       `json:"forbiddenBuild,omitempty"`
+	BuildBlocked    string       `json:"buildBlocked,omitempty"` // known static build cells + private paid plan cells
 	Field           string       `json:"field,omitempty"`
 	Tick            int          `json:"tick"`
 	EndTick         int          `json:"endTick"`
@@ -155,10 +156,19 @@ type State struct {
 
 // Own last-observed blocker memory; no hidden live object identity or state.
 type KnownBlock struct {
-	X      float64 `json:"x"`
-	Y      float64 `json:"y"`
-	Radius float64 `json:"radius"`
+	X           float64 `json:"x"`
+	Y           float64 `json:"y"`
+	Radius      float64 `json:"radius"`
+	BuildRadius float64 `json:"buildRadius,omitempty"` // known footprint, not a live hidden actor
 }
+
+func (m KnownBlock) FootprintRadius() float64 {
+	if m.BuildRadius > 0 {
+		return m.BuildRadius
+	}
+	return m.Radius
+}
+
 type Spec struct {
 	SupportRadius float64  `json:"supportRadius,omitempty"`
 	Shield        int      `json:"shield,omitempty"`
@@ -194,15 +204,36 @@ type Station struct {
 }
 
 type Technology struct {
-	ID       string `json:"id"`
-	Faction  string `json:"faction"`
-	Name     string `json:"name"`
-	Desc     string `json:"desc"`
-	Building string `json:"building"`
-	Upgrade  string `json:"upgrade"`
-	Unlock   string `json:"unlock,omitempty"`
-	Cost     int    `json:"cost"`
-	Seconds  int    `json:"seconds"`
+	ID       string           `json:"id"`
+	Faction  string           `json:"faction"`
+	Name     string           `json:"name"`
+	Desc     string           `json:"desc"`
+	Building string           `json:"building"`
+	Upgrade  string           `json:"upgrade"`
+	Unlock   string           `json:"unlock,omitempty"`
+	Cost     int              `json:"cost"`
+	Seconds  int              `json:"seconds"`
+	Affected []AffectedObject `json:"affected,omitempty"` // read-only Standard tooltip metadata
+}
+
+// AffectedObject identifies actual current catalog objects, optionally a
+// building's completed local specialization. It is presentation metadata,
+// not another technology, production gate or authorization.
+type AffectedObject struct {
+	Kind string `json:"kind"`
+	Mod  string `json:"mod,omitempty"`
+}
+
+type SpecializationInfo struct {
+	ID           string           `json:"id"`
+	Faction      string           `json:"faction"`
+	Building     string           `json:"building"`
+	Name         string           `json:"name"`
+	Desc         string           `json:"desc"`
+	Cost         int              `json:"cost"`
+	Seconds      float64          `json:"seconds"`
+	Availability string           `json:"availability"`
+	Affected     []AffectedObject `json:"affected"`
 }
 
 type TechState struct {
@@ -229,6 +260,8 @@ type PlayerColor struct {
 }
 
 type Rules struct {
+	Specializations         []SpecializationInfo                   `json:"specializations,omitempty"`
+	ConstructionSight       int                                    `json:"constructionSight,omitempty"`
 	PlayerColors            []PlayerColor                          `json:"playerColors,omitempty"`
 	MartenModuleCost        int                                    `json:"martenModuleCost,omitempty"`
 	BastionEvolutionCost    int                                    `json:"bastionEvolutionCost,omitempty"`

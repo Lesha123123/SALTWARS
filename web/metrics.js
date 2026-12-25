@@ -8,6 +8,7 @@ function reset(){sample=null;completed=[];stamp=null;}
 export function observeLocalSnapshot(snap,json){try{localMetrics.snapshot(snap,json)}catch{}}
 export function observeLocalPulse(snap,json){try{return localMetrics.pulse(snap,json)}catch{return null}}
 export function observeLocalRTT(ticket,ms){try{localMetrics.rtt(ticket,ms)}catch{}}
+export function clearLocalMetricsResume(){try{localMetrics.clearResume()}catch{}}
 // The notice must actually have had a paint opportunity in a visible lobby.
 // Joining a running match, hidden tabs or a clipped notice cannot arm the
 // first-run default. This observer is torn down on each lobby rebuild.

@@ -27,7 +27,7 @@ func (g *Game) Command(id int, c Command) error {
 	if p.out {
 		return fmt.Errorf("Вы выбыли из матча")
 	}
-	if len(c.IDs) > maxCap+12 {
+	if len(c.IDs) > g.supplyLimit()+12 {
 		return fmt.Errorf("Слишком много объектов в приказе")
 	}
 	if c.Count != 0 && c.Op != "train" {
@@ -608,7 +608,7 @@ func (g *Game) knownFormationFit(p *playerState, q vec, r float64, ignore int) b
 		return false
 	}
 	if g.world.contact != nil {
-		if !g.world.contactFits(q, r, func(i int) bool { return g.terrainKnown(p, i) == '#' }) {
+		if !g.world.contactFits(q, r, func(i int) bool { return g.terrainKnown(p, i) == '#' }) || !g.world.gateFits(q, r, g.knownGateClosed(p)) {
 			return false
 		}
 	} else {

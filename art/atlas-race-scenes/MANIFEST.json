@@ -1,0 +1,253 @@
+{
+  "source": "approved Marten V2, Welts V2; Iris V3 candidate accepted direction",
+  "files": {
+    "assets/atlas/race-scenes/bastion/membrane-glow.webp": {
+      "bytes": 18888,
+      "sha256": "e7f3db35ff502a017509b152966fe8791c6912ca211aceb26007972ba53dacc5",
+      "pixels": [
+        1920,
+        1080
+      ]
+    },
+    "assets/atlas/race-scenes/drift/back.webp": {
+      "bytes": 269490,
+      "sha256": "9b3d1538a32d2f8b35fc5c51f5da6dc1fb61cbda68e09330b95c3b3dc49858c9",
+      "pixels": [
+        1920,
+        902
+      ]
+    },
+    "assets/atlas/race-scenes/drift/catalog-contact.webp": {
+      "bytes": 15332,
+      "sha256": "e360ed5fedd6e99bd310e8a5bbca5f8ad23ba4e4980e1666101d3b14ca40598a",
+      "pixels": [
+        91,
+        137
+      ]
+    },
+    "assets/atlas/race-scenes/drift/catalog-foot.webp": {
+      "bytes": 8398,
+      "sha256": "f43ee7b31baaada8d7cf1f9369d9745949cdc53590f7b77052c8405389e83f42",
+      "pixels": [
+        101,
+        63
+      ]
+    },
+    "assets/atlas/race-scenes/drift/catalog-material.webp": {
+      "bytes": 10950,
+      "sha256": "5ce7f7f96449758b961824c4b587ecf6e9d60e0c69b97f9ec540c3e26fe95494",
+      "pixels": [
+        512,
+        256
+      ]
+    },
+    "assets/atlas/race-scenes/drift/catalog-slot.webp": {
+      "bytes": 15814,
+      "sha256": "0a85509c328711575968fa8c57c326e242ff306e9b13bbd374c606e5af433a91",
+      "pixels": [
+        636,
+        480
+      ]
+    },
+    "assets/atlas/race-scenes/drift/contact-hq.webp": {
+      "bytes": 21368,
+      "sha256": "ea89e2170b920d9fad516bcb2f524607cdbf7ecffa1b46f1c563c39f9f0386c0",
+      "pixels": [
+        858,
+        404
+      ]
+    },
+    "assets/atlas/race-scenes/drift/contact-node.webp": {
+      "bytes": 9502,
+      "sha256": "6a3b809fade29372ac926fca6095346ddfa7402b1225c69dc334e2a4f709071c",
+      "pixels": [
+        75,
+        103
+      ]
+    },
+    "assets/atlas/race-scenes/drift/contact-yard.webp": {
+      "bytes": 15332,
+      "sha256": "e360ed5fedd6e99bd310e8a5bbca5f8ad23ba4e4980e1666101d3b14ca40598a",
+      "pixels": [
+        91,
+        137
+      ]
+    },
+    "assets/atlas/race-scenes/drift/glow.webp": {
+      "bytes": 23998,
+      "sha256": "24f3b3d14ea726f793c66b0df90d2f15774cce2fc7e650a24b0e0c715d852b7b",
+      "pixels": [
+        1892,
+        846
+      ]
+    },
+    "assets/atlas/race-scenes/forge/back.webp": {
+      "bytes": 190598,
+      "sha256": "54a2d58dd433456a3108c0e2c2497b5b88d52241953a3e3e4124f7e2e8349e65",
+      "pixels": [
+        1920,
+        845
+      ]
+    },
+    "assets/atlas/race-scenes/forge/catalog-contact.webp": {
+      "bytes": 27816,
+      "sha256": "0253a0c8f9dcd28f399b38e00667c3fb023d560b5caa1197bd89a0eec8931a4c",
+      "pixels": [
+        253,
+        144
+      ]
+    },
+    "assets/atlas/race-scenes/forge/catalog-foot.webp": {
+      "bytes": 16942,
+      "sha256": "ccc65325e26a3d3a58796199a3a2834c910db268c5a8988eb15012e31e671c24",
+      "pixels": [
+        138,
+        131
+      ]
+    },
+    "assets/atlas/race-scenes/forge/catalog-material.webp": {
+      "bytes": 13052,
+      "sha256": "82d357852e2801739fa1653bf32bd17d33ec0c91f1d2dbcc087c5b4dde010bb4",
+      "pixels": [
+        512,
+        256
+      ]
+    },
+    "assets/atlas/race-scenes/forge/catalog-slot.webp": {
+      "bytes": 24268,
+      "sha256": "91b92d98bd981e8c00dea99a5a94ccf23ce825d72ae42946a652bae4285f2244",
+      "pixels": [
+        552,
+        480
+      ]
+    },
+    "assets/atlas/race-scenes/forge/contact-hq.webp": {
+      "bytes": 59146,
+      "sha256": "a3b7fb5091c0c56c5a20c27fc9e15842a5291d868f0c2a2a9d1c3706c4757ed1",
+      "pixels": [
+        781,
+        670
+      ]
+    },
+    "assets/atlas/race-scenes/forge/contact-lab.webp": {
+      "bytes": 16624,
+      "sha256": "45f7073791bd5d760af790926cc17902786694f92d212e96498ffffffb5f8324",
+      "pixels": [
+        138,
+        459
+      ]
+    },
+    "assets/atlas/race-scenes/forge/contact-yard.webp": {
+      "bytes": 23238,
+      "sha256": "27e0d59333723063b697377dfdf979fb174be624ae997e99070f4b387c097870",
+      "pixels": [
+        121,
+        509
+      ]
+    },
+    "assets/atlas/race-scenes/forge/glow.webp": {
+      "bytes": 6750,
+      "sha256": "63e2f0ed5a9037b3e54905bfce357d1c34bde6f138b8d36295742526c8cfe509",
+      "pixels": [
+        707,
+        559
+      ]
+    },
+    "assets/atlas/race-scenes/prism/back.webp": {
+      "bytes": 158842,
+      "sha256": "d060f0645eef1a7931728dbf8d9992720ec46b51126c9f701f1455a856ea117b",
+      "pixels": [
+        1920,
+        980
+      ]
+    },
+    "assets/atlas/race-scenes/prism/catalog-contact.webp": {
+      "bytes": 10348,
+      "sha256": "e254229f0e6bf290598cd7fdeef25837fc944dfbfc1650e056a5960901cea2ba",
+      "pixels": [
+        97,
+        128
+      ]
+    },
+    "assets/atlas/race-scenes/prism/catalog-foot.webp": {
+      "bytes": 10478,
+      "sha256": "cc3113b2d5bf242327d53b2d7181a14287e024afcc86f31694c442efdbc2f248",
+      "pixels": [
+        66,
+        150
+      ]
+    },
+    "assets/atlas/race-scenes/prism/catalog-material.webp": {
+      "bytes": 7930,
+      "sha256": "cbdf910dc2f8cfd148caa22a7a7de91a4eeb77ed8fe17f89d55596181b7e5a60",
+      "pixels": [
+        512,
+        256
+      ]
+    },
+    "assets/atlas/race-scenes/prism/catalog-slot.webp": {
+      "bytes": 7474,
+      "sha256": "ec3627f2aae06ab24edeec68a182ac69ddac8650eb91b886e5e2cc4e9830747b",
+      "pixels": [
+        556,
+        480
+      ]
+    },
+    "assets/atlas/race-scenes/prism/contact-hq.webp": {
+      "bytes": 70196,
+      "sha256": "0efda8f8f2b27324e3361524a5a9ca160d35f3578d43ed2a79a5256fa6f1b273",
+      "pixels": [
+        857,
+        491
+      ]
+    },
+    "assets/atlas/race-scenes/prism/contact-node.webp": {
+      "bytes": 24732,
+      "sha256": "34ee64867f0d68ebdcf70a95367208be96b1fd8566d98f4cc5ffd3152344fdda",
+      "pixels": [
+        97,
+        400
+      ]
+    },
+    "assets/atlas/race-scenes/prism/contact-yard.webp": {
+      "bytes": 27404,
+      "sha256": "da32f2478696a00d4dd9a1c20ea433962eefe753f5e106d555c8fe65789955f9",
+      "pixels": [
+        110,
+        449
+      ]
+    },
+    "assets/atlas/race-scenes/prism/glow-hq.webp": {
+      "bytes": 15394,
+      "sha256": "0b3743e465b26a4d5bad3d70ce48ceaf80789644593b4c0c050fd2feaf998be8",
+      "pixels": [
+        889,
+        523
+      ]
+    },
+    "assets/atlas/race-scenes/prism/glow-node.webp": {
+      "bytes": 5726,
+      "sha256": "f0c0d202d9a861f909f09456f5c474473388eb2c4c66dc4063291028527e4fa9",
+      "pixels": [
+        129,
+        432
+      ]
+    },
+    "assets/atlas/race-scenes/prism/glow-yard.webp": {
+      "bytes": 8484,
+      "sha256": "d93fc1fd39344320762099c04b3342f3c4db495854dbe03eb7dee357625fab95",
+      "pixels": [
+        142,
+        481
+      ]
+    },
+    "assets/atlas/race-scenes/prism/glow.webp": {
+      "bytes": 81002,
+      "sha256": "6a332853890f8fe6dd1a0626b2ba724d3a15da3ce9d9b7e30e08f393fd1bc9e2",
+      "pixels": [
+        1920,
+        980
+      ]
+    }
+  }
+}

@@ -83,3 +83,39 @@ func TestRecoveryPlayerTextSpecificFacts(t *testing.T) {
 		t.Error("Marten build time described as speed")
 	}
 }
+
+func TestExistingResearchTextMatchesStandardRules(t *testing.T) {
+	doc := Encyclopedia("test")
+	rules := StandardRules()
+	entries := make(map[string]*EncyclopediaEntry)
+	for _, e := range doc.Entries {
+		entries[e.ID] = e
+	}
+	for _, technology := range rules.Technologies {
+		switch technology.ID {
+		case "field_repair", "interception":
+		default:
+			continue
+		}
+		entry := entries[guideScope(technology.Faction, technology.ID)]
+		if entry == nil || entry.Desc != technology.Desc {
+			t.Fatalf("%s guide and HUD descriptions disagree: %+v vs %q", technology.ID, entry, technology.Desc)
+		}
+		p := &playerState{Player: Player{ID: 1, Faction: technology.Faction}}
+		g := &Game{standard: true}
+		live, ok := g.techFor(p.Faction)
+		if !ok || live.Desc != entry.Desc || entry.Stats["cost"] != live.Cost || entry.Stats["time"] != live.Seconds {
+			t.Fatalf("%s live and guide technology disagree", technology.ID)
+		}
+		if technology.ID == "interception" {
+			base := g.spec(p, "interceptor").Speed
+			p.research.complete = true
+			after := g.spec(p, "interceptor").Speed
+			if base != 4.03 || after != 4.25 || !strings.Contains(entry.Desc, "4,03") || !strings.Contains(entry.Desc, "4,25") {
+				t.Fatalf("Sokol speed text no longer matches actual speed: %v -> %v", base, after)
+			}
+		} else if !strings.Contains(entry.Desc, "7 здоровья") || !strings.Contains(entry.Desc, "вместо 4") || !strings.Contains(entry.Desc, "Залп в Роддоме") {
+			t.Fatal("repair upgrade lacks approved effects", entry.Desc)
+		}
+	}
+}

@@ -140,6 +140,7 @@ type Game struct {
 	localBuildAt     [9]int
 	localBuildThreat [9]bool
 	pathPlans        int
+	pathRetryDelay   int
 	depotPlans       int
 	nextEvent        [9]int
 	teamSight        [9][]byte
@@ -226,6 +227,12 @@ func New(cfg Config) *Game {
 		layout = ringStandardLayout()
 	} else {
 		w = newWorld(cfg.Map, size, axis)
+	}
+	if staticPilot && !quarryPilot {
+		w.installContact(cfg.Map)
+	}
+	if ringPilot {
+		w.ringContactElevation()
 	}
 	g := &Game{world: w, standard: staticPilot, byID: make(map[int]*actor), seed: uint64(cfg.Seed),
 		end: cfg.Minutes * 60 * Hz, mode: cfg.Mode, objective: cfg.Objective, equalRelayPoints: layout.equalRelayPoints}
@@ -474,6 +481,13 @@ func (g *Game) alive(id int) *actor {
 	}
 	return nil
 }
+func (g *Game) supplyLimit() int {
+	if g.standard {
+		return maxCap
+	}
+	return classicCap
+}
+
 func providedCap(kind string) int {
 	switch kind {
 	case "hq":
@@ -502,7 +516,7 @@ func (g *Game) used(owner int) (used, cap int) {
 			}
 		}
 	}
-	return used, min(maxCap, cap)
+	return used, min(g.supplyLimit(), cap)
 }
 
 func (g *Game) Step() {
@@ -1010,11 +1024,11 @@ func (g *Game) stepBuildWithPower(e *actor, power float64) {
 	}
 	weights := [4]float64{0, 1, 1.65, 2.1}
 	rate := weights[min(3, workers)]
-	if e.Kind == "tower" && g.localDefenceBuild(e) {
+	if !g.standard && e.Kind == "tower" && g.localDefenceBuild(e) {
 		rate *= homeTowerWorkRate
 	}
-	// The pre-existing home defence exception above stays separate.
-	// Shared Iris power can only reduce the original effective rate.
+	// Standard has no emergency home-defence multiplier. Classic retains
+	// the historical rule. Iris power only reduces the ordinary rate.
 	rate *= power
 	delta := math.Min(1-e.Build, rate/(e.spec.Seconds*Hz))
 	e.Build = min(1., e.Build+delta)

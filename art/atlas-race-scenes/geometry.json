@@ -1,0 +1,266 @@
+{
+  "forge": {
+    "crop": [
+      0,
+      165,
+      1920,
+      1010
+    ],
+    "label": [
+      112,
+      265
+    ],
+    "cards": [
+      {
+        "key": "hq",
+        "rect": [
+          112,
+          395,
+          503,
+          417
+        ],
+        "contact": [
+          0,
+          318,
+          781,
+          670
+        ]
+      },
+      {
+        "key": "yard",
+        "rect": [
+          690,
+          406,
+          503,
+          417
+        ],
+        "contact": [
+          1162,
+          358,
+          121,
+          509
+        ]
+      },
+      {
+        "key": "lab",
+        "rect": [
+          1268,
+          392,
+          503,
+          417
+        ],
+        "contact": [
+          1734,
+          396,
+          138,
+          459
+        ]
+      }
+    ],
+    "caption": 0.29,
+    "material": [
+      140,
+      122,
+      620,
+      242
+    ],
+    "glow": [
+      1213,
+      165,
+      707,
+      559
+    ],
+    "source": {
+      "back_sha256": "d479c79200a53e5381c1b2a3a974c6e3480a6ba9e6e8b09c1d1d1c30acdb2cd3",
+      "front_sha256": "f823809cbfe365708d03c4f0d5166f1dce42e2452bf242d795699f59e3398f94",
+      "frame": [
+        1920,
+        1080
+      ],
+      "card_art": "HTML, canonical atlas-media.js",
+      "type": "Cycles geometry, static independent alpha"
+    }
+  },
+  "drift": {
+    "crop": [
+      0,
+      98,
+      1920,
+      1000
+    ],
+    "label": [
+      160,
+      230
+    ],
+    "cards": [
+      {
+        "key": "hq",
+        "rect": [
+          160,
+          346,
+          670,
+          492
+        ],
+        "contact": [
+          48,
+          463,
+          858,
+          404
+        ]
+      },
+      {
+        "key": "yard",
+        "rect": [
+          890,
+          427,
+          427,
+          333
+        ],
+        "contact": [
+          1238,
+          308,
+          91,
+          137
+        ]
+      },
+      {
+        "key": "node",
+        "rect": [
+          1378,
+          528,
+          381,
+          308
+        ],
+        "contact": [
+          1729,
+          453,
+          75,
+          103
+        ]
+      }
+    ],
+    "caption": 0.235,
+    "material": [
+      80,
+      122,
+      580,
+      245
+    ],
+    "glow": [
+      28,
+      98,
+      1892,
+      846
+    ],
+    "source": {
+      "back_sha256": "87aa0e75800c84dc9a30c38c943405243b29912e4ce12d7b6f7266b8f41219b0",
+      "front_sha256": "87d9d09af797c25440f0e4f29996ee5203f7e7eebb9ec40ff88611838073de43",
+      "frame": [
+        1920,
+        1080
+      ],
+      "card_art": "HTML, canonical atlas-media.js",
+      "type": "Cycles geometry, static independent alpha"
+    }
+  },
+  "prism": {
+    "crop": [
+      0,
+      80,
+      1920,
+      1060
+    ],
+    "label": [
+      126,
+      235
+    ],
+    "cards": [
+      {
+        "key": "hq",
+        "rect": [
+          126,
+          335,
+          670,
+          566
+        ],
+        "contact": [
+          44,
+          487,
+          857,
+          491
+        ],
+        "glow": [
+          28,
+          471,
+          889,
+          523
+        ]
+      },
+      {
+        "key": "yard",
+        "rect": [
+          883,
+          419,
+          420,
+          391
+        ],
+        "contact": [
+          1272,
+          422,
+          110,
+          449
+        ],
+        "glow": [
+          1256,
+          406,
+          142,
+          481
+        ]
+      },
+      {
+        "key": "node",
+        "rect": [
+          1390,
+          366,
+          420,
+          391
+        ],
+        "contact": [
+          1779,
+          418,
+          97,
+          400
+        ],
+        "glow": [
+          1763,
+          402,
+          129,
+          432
+        ]
+      }
+    ],
+    "caption": 0.245,
+    "material": [
+      355,
+      74,
+      710,
+      250
+    ],
+    "glow": [
+      0,
+      80,
+      1920,
+      980
+    ],
+    "source": {
+      "back_sha256": "99bed64e2f9237a4faad4b577fbbbacb33c8b41c5ac2c407097069718f73f4cd",
+      "front_sha256": "9ef46743caceaf07e07504be48a216815e7c2f9acf1536cf2acf36bf67711b97",
+      "frame": [
+        1920,
+        1080
+      ],
+      "card_art": "HTML, canonical atlas-media.js",
+      "type": "Cycles geometry, static independent alpha"
+    }
+  }
+}

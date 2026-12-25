@@ -28,7 +28,7 @@ func fieldSite(t *testing.T, g *Game, p *playerState, kind string, avoid ...vec)
 			// Fixed starts are already at cell centres. Match the same snapping
 			// performed by the public build command, not integer cell corners.
 			q := g.world.center(g.world.cell(p.home.add(vec{float64(dx), float64(dy)})))
-			if !g.siteInSight(p, q, r) || !g.clearAt(q, r, 0, true) || g.openKnownApproaches(p, q, r-.18) < 2 {
+			if !g.siteInSight(p, q, r) || !g.clearAt(q, r, 0, true) || g.openKnownApproaches(p, q, r-.18) < 2 || g.standard && (g.staticFootprintConflict(p, q, r, false, 0) || g.ownPlanConflict(p.ID, 0, q, r)) {
 				continue
 			}
 			good := true
@@ -397,7 +397,13 @@ func TestStage2RememberedOccupancy(t *testing.T) {
 func TestStage2SealedKnownApproachReleasesTail(t *testing.T) {
 	g, p, u := stage2Fixture(2, 1)
 	q := fieldSite(t, g, p, "depot")
-	next := fieldSite(t, g, p, "depot", q)
+	var avoid []vec
+	avoid = append(avoid, q)
+	for k := 0; k < 12; k++ {
+		a := float64(k) * math.Pi / 6
+		avoid = append(avoid, q.add(vec{math.Cos(a), math.Sin(a)}.scale(1.7)))
+	}
+	next := fieldSite(t, g, p, "depot", avoid...)
 	initial := p.ore
 	cost := g.spec(p, "depot").Cost
 	fieldCmd(t, g, p.ID, fieldBuild("depot", q, false, u.ID))

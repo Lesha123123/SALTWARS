@@ -1,9 +1,10 @@
 // Real current JS markup/handler witness, against exact CLI JSON. Not pixels.
 import assert from 'node:assert/strict';
-import {readFileSync,statSync} from 'node:fs';
+import {readFileSync,statSync,existsSync} from 'node:fs';
 import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import vm from 'node:vm';
+import {atlasCatalogMatches,atlasSections} from '../web/atlas-nav.js';
 const root=join(dirname(fileURLToPath(import.meta.url)),'..');
 const data=JSON.parse(readFileSync(process.argv[2],'utf8'));
 const entries=new Map(data.entries.map(x=>[x.id,x])),factions=new Map(data.factions.map(x=>[x.id,x])),modes=new Map(data.modes.map(x=>[x.id,x]));
@@ -29,6 +30,7 @@ class Node{
  emit(k,event={}){for(const f of this.listeners[k]||[])f({preventDefault(){},...event})}
  focus(){} select(){} scrollIntoView(){}
  contains(n){return n===this||this.all(x=>x===n).length>0}
+ get lastElementChild(){return this.children.filter(x=>x instanceof Node).at(-1)||null}
  get childElementCount(){return this.children.filter(x=>x instanceof Node).length}
  all(predicate){let hits=[];for(const x of this.children)if(x instanceof Node){if(predicate(x))hits.push(x);hits.push(...x.all(predicate));}return hits}
  querySelector(q){return this.all(x=>q.startsWith('.')?x.classList.contains(q.slice(1)):x.tagName===q.toUpperCase())[0]||null}
@@ -40,12 +42,15 @@ class Img extends Node{constructor(){super('img')}}
 class Opt extends Node{constructor(label,value){super('option');this.textContent=label;this.value=value}}
 const detail=new Node('article'),catalog=new Node('nav'),query=new Node('input'),category=new Node('select'),count=new Node('span'),body=new Node('body');
 category.value='all';
-const document={body,createElement:t=>new Node(t),createElementNS:(_,t)=>new Node(t),createTextNode:t=>String(t),createDocumentFragment:()=>new Node('#fragment'),getElementById:id=>id==='count'?count:null};
-const ctx=vm.createContext({document,Image:Img,Option:Opt,URLSearchParams,entries,factions,modes,data,Intl,detail,catalog,query,category,front:true,captions:{},location:{hash:''},route:{},searchIndex:[],byId:id=>document.getElementById(id),history:{state:null,replaceState(next,_,hash){this.state=next;if(hash)ctx.location.hash=hash}}});
-vm.runInContext(visual.replace(/\bexport /g,'')+media.replace('export const atlasMedia','const atlasMedia')+
+const document={body,createElement:t=>new Node(t),createElementNS:(_,t)=>new Node(t),createTextNode:t=>String(t),createDocumentFragment:()=>new Node('#fragment'),getElementById:id=>id==='count'?count:id==='race-catalog'?catalog:null};
+const ctx=vm.createContext({atlasCatalogMatches,atlasSections,decorateCatalogCard:a=>a,document,Image:Img,Option:Opt,URLSearchParams,entries,factions,modes,data,Intl,detail,catalog,query,category,front:true,captions:{},location:{hash:''},route:{},searchIndex:[],byId:id=>document.getElementById(id),history:{state:null,replaceState(next,_,hash){this.state=next;if(hash)ctx.location.hash=hash}}});
+const treePath=join(root,'web/atlas-tree.js');
+if(js.includes('atlas-tree.js'))assert(existsSync(treePath),'tree module missing');
+const treeModule=existsSync(treePath)?readFileSync(treePath,'utf8').replace(/\bexport /g,''):'';
+vm.runInContext(treeModule+visual.replace(/\bexport /g,'')+media.replace('export const atlasMedia','const atlasMedia')+
  between('const labels=', 'let data, entries')+between('function raceCopy(', 'function href(')+between('function href(', '// Display only.')+
- between('const visibleUnitStats','function showStats')+between('function photo(', 'function openIndex(')+between('function intro(', 'function highlights(')+
- between('function compareEntry(', 'function renderDetail(')+between('function techLinks(', 'function compareEntry(')+between('function renderCatalog(', 'const navSnapshot='),ctx);
+ between('const visibleUnitStats','function showStats')+between('function photo(', "if('scrollRestoration'")+between('function intro(', 'function highlights(')+
+ between('function compareEntry(', '// Navigation is real document flow.')+between('function techLinks(', 'function compareEntry(')+between('function catalogCard(', 'function renderCatalog('),ctx);
 vm.runInContext(between('searchIndex=data.entries.map(entry=>', "byId('version')"),ctx);
 const run=(text)=>vm.runInContext(text,ctx);
 const glyphIds=n=>[...(n.dataset.atlasResearch?[n]:[]),...n.all(x=>!!x.dataset.atlasResearch)].map(x=>x.dataset.atlasResearch);
@@ -99,9 +104,10 @@ for(const f of factions.values()){
  ctx.f=f;ctx.route={faction:f,tree:true};detail.replaceChildren();run('techTree(f)');
  for(const e of research.filter(x=>x.faction===f.id)){
   const tree=detail.all(x=>x.classList.contains('atlas-tree-node')&&x.dataset.id===e.id);
+  assert(tree.length);tree[0].emit('click');
   const ov=detail.all(x=>x.classList.contains('atlas-overview-node')&&x.dataset.id===e.id);
-  assert(tree.length&&ov.length);for(const n of [...tree,...ov])assert.deepEqual(glyphIds(n),[e.id]);
-  tree[0].emit('click');const selected=one(detail,'atlas-tree-focus-picture');
+  assert(ov.length);for(const n of [...tree,...ov])assert.deepEqual(glyphIds(n),[e.id]);
+  const selected=one(detail,'atlas-tree-focus-picture');
   if(index[e.id]?.poster)assert.equal(one(selected,'atlas-tree-cinematic').src,index[e.id].poster);else assert.deepEqual(glyphIds(selected),[e.id]);
   const link=one(detail,'tree-open');assert.equal(new URLSearchParams(link.href.slice(1)).get('entry'),e.id);
   assert.equal(new URLSearchParams(ctx.location.hash.slice(1)).get('node'),e.id);
@@ -109,12 +115,12 @@ for(const f of factions.values()){
 }
 // Real catalog renderer: research list all stable IDs; All search preserves
 // both carrier IDs and preserves all/faction scope independently of owner.
-ctx.route={};query.value='';category.value='research';run('renderCatalog(true)');
+ctx.route={};query.value='';category.value='research';run("renderCatalogueSections(atlasCatalogMatches(searchIndex,{scope:route.faction?.id||'',query:query.value,category:category.value}))");
 assert.deepEqual(glyphIds(catalog).sort(),research.map(e=>e.id).sort());
-category.value='all';query.value='Носитель';ctx.route={};run('renderCatalog(true)');
-assert(catalog.children.some(x=>x.href&&new URLSearchParams(x.href.slice(1)).get('entry')==='bastion:bastion_carrier'));
+category.value='all';query.value='Носитель';ctx.route={};run("renderCatalogueSections(atlasCatalogMatches(searchIndex,{scope:route.faction?.id||'',query:query.value,category:category.value}))");
+assert(catalog.all(x=>x.href&&new URLSearchParams(x.href.slice(1)).get('entry')==='bastion:bastion_carrier').length===1);
 assert(glyphIds(catalog).includes('bastion:carrier'));assert.equal(ctx.route.faction,undefined);
-ctx.route={faction:factions.get('prism')};category.value='research';query.value='Дальний дозор';run('renderCatalog(true)');
+ctx.route={faction:factions.get('prism')};category.value='research';query.value='Дальний дозор';run("renderCatalogueSections(atlasCatalogMatches(searchIndex,{scope:route.faction?.id||'',query:query.value,category:category.value}))");
 assert.deepEqual(glyphIds(catalog),['prism:deep_sight']);assert.equal(ctx.route.faction.id,'prism');
 assert(css.includes('body[data-house=bastion] .ostov-intro .chapter-crest{display:none}'));
 console.log('PASS 4 stable faction logos; 17 stable research glyphs, actual detail/compare/filter/tree and overview clicks; 65 cinematic hero IDs/64 distinct posters, '+supersededCount+' previous fallback sprites remain available but no longer displace approved evolution art; all 21 CSS assets exist. DOM witness only, no browser pixels.');

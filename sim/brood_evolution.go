@@ -10,6 +10,7 @@ import (
 const carrierKind = "bastion_carrier"
 const (
 	carrierCap     = 8
+	carrierSight   = 10
 	uterusCap      = 12
 	uterusHP       = 410
 	fleshRange     = 2.15
@@ -22,7 +23,7 @@ const (
 	stingerPierce  = 50
 )
 
-var carrierSpec = Spec{Name: "Носитель", Desc: "Медленно летит над скалами и даёт 8 мест. Не атакует, не добывает соль, не ведёт разведку и не занимает точки.", HP: 310, Radius: .69, Speed: .6}
+var carrierSpec = Spec{Name: "Носитель", Desc: "Медленно летит над скалами, открывает туман независимо от высоты и даёт 8 мест. Не атакует, не добывает соль и не занимает точки.", HP: 310, Radius: .69, Speed: .6, Sight: carrierSight}
 
 // Standard evolution choices are authoritative; Classic retains its old table.
 var standardChoices = map[string][2]string{"hq": {"mother", "queen"}, "yard": {"hatch", "flesh"}, "depot": {"carrier", "uterus"}, "tower": {"ridge", "stinger"}, "node": {"tumors", "overgrowth"}}
@@ -153,36 +154,136 @@ func (g *Game) flyCarrier(e *actor, goal vec) bool {
 	e.X, e.Y = v.x, v.y
 	return false
 }
-func (g *Game) ridgeHits(e, t *actor) {
+
+// Query mobiles from local buckets. Ground buildings may receive incidental
+// damage under the existing rules, but never attract the automatic attack.
+type ridgeContact struct {
+	a  *actor
+	z  vec
+	d2 float64
+}
+
+func (g *Game) ridgeContacts(e *actor) []ridgeContact {
 	origin := pos(e)
-	d := pos(t).sub(origin)
-	if d.len2() < 1e-8 {
-		return
-	}
-	u := d.unit()
-	type lineContact struct {
-		a  *actor
-		at float64
-	}
-	var out []lineContact
-	for _, v := range g.actors {
-		if v == t || v.HP <= 0 || v.Owner == 0 || v.Kind == "relay" || airborne(v) || !g.enemy(e, v) || !g.canSee(g.byPlayer[e.Owner], v) || !g.canFireAt(e, v) {
-			continue
+	out := make([]ridgeContact, 0, 8)
+	consider := func(a *actor) {
+		if a.HP <= 0 || a.Kind == "relay" || airborne(a) || !g.enemy(e, a) || !g.canFireAt(e, a) || !g.canSee(g.byPlayer[e.Owner], a) {
+			return
 		}
-		z := pos(v).sub(origin)
-		at := z.x*u.x + z.y*u.y
-		if at <= 0 || at > e.spec.Range || math.Abs(z.x*u.y-z.y*u.x) > ridgeHalfWidth {
-			continue
-		}
-		out = append(out, lineContact{v, at})
+		z := pos(a).sub(origin)
+		out = append(out, ridgeContact{a, z, z.len2()})
 	}
-	slices.SortFunc(out, func(a, b lineContact) int {
-		if c := cmp.Compare(a.at, b.at); c != 0 {
+	g.neighbors(origin, e.spec.Range+1, consider)
+	for _, b := range g.solids {
+		if structureTarget(b) {
+			consider(b)
+		}
+	}
+	// Equal contact counts prefer a nearer primary, then a stable ID.
+	slices.SortFunc(out, func(a, b ridgeContact) int {
+		if c := cmp.Compare(a.d2, b.d2); c != 0 {
 			return c
 		}
 		return cmp.Compare(a.a.ID, b.a.ID)
 	})
-	for _, v := range out[:min(ridgeCount, len(out))] {
-		g.hits = append(g.hits, hit{source: e, target: v.a, damage: max(1, ridgeDamage-v.a.spec.Armor)})
+	return out
+}
+
+type ridgeLine struct {
+	hits [ridgeCount]*actor
+	at   [ridgeCount]float64
+	n    int
+}
+
+func (g *Game) ridgeLine(e, primary *actor, visible []ridgeContact) ridgeLine {
+	var line ridgeLine
+	d := pos(primary).sub(pos(e))
+	if d.len2() < 1e-8 {
+		return line
+	}
+	u := d.unit()
+	for _, v := range visible {
+		if v.a == primary {
+			continue
+		}
+		at := v.z.x*u.x + v.z.y*u.y
+		// Clip against the centre part of the footprint rather than one point.
+		if at <= 0 || at > e.spec.Range || math.Abs(v.z.x*u.y-v.z.y*u.x) > ridgeHalfWidth+.4*v.a.spec.Radius {
+			continue
+		}
+		if line.n == ridgeCount && (at > line.at[ridgeCount-1] || at == line.at[ridgeCount-1] && v.a.ID >= line.hits[ridgeCount-1].ID) {
+			continue
+		}
+		projected := g.world.cell(pos(e).add(u.scale(at)))
+		if projected != g.world.cell(pos(v.a)) && !g.world.fireRay(g.world.cell(pos(e)), projected) {
+			continue
+		}
+		i := min(line.n, ridgeCount-1)
+		for i > 0 && (at < line.at[i-1] || at == line.at[i-1] && v.a.ID < line.hits[i-1].ID) {
+			line.hits[i], line.at[i] = line.hits[i-1], line.at[i-1]
+			i--
+		}
+		line.hits[i], line.at[i] = v.a, at
+		line.n = min(ridgeCount, line.n+1)
+	}
+	return line
+}
+func (g *Game) ridgeAutoFire(e *actor) bool {
+	targets := g.ridgeContacts(e)
+	var primary *actor
+	var best ridgeLine
+	bestScore := -1
+	for _, candidate := range targets {
+		if structureTarget(candidate.a) {
+			continue
+		}
+		line := g.ridgeLine(e, candidate.a, targets)
+		score := 0
+		for _, hit := range line.hits[:line.n] {
+			if !structureTarget(hit) {
+				score++
+			}
+		}
+		if score > bestScore {
+			primary, best, bestScore = candidate.a, line, score
+			if score == ridgeCount {
+				break
+			}
+		}
+	}
+	if primary == nil {
+		return false
+	}
+	g.fireWithLine(e, primary, best)
+	e.autoFocus, e.focusUntil = primary.ID, g.tick+e.cooldown+Hz
+	return true
+}
+
+// One shot per recipient ending at their last visible contact. Never send
+// another seat the position of a hidden hit or a hidden shooter's bearing.
+func (g *Game) emitRidgeShot(e, t *actor, line ridgeLine) {
+	origin := pos(e)
+	axis := pos(t).sub(origin).unit()
+	for _, p := range g.players {
+		var end *actor
+		var furthest float64
+		if g.canSee(p, t) {
+			end, furthest = t, distance(pos(t), origin)
+		}
+		for i := 0; i < line.n; i++ {
+			a := line.hits[i]
+			if (end == nil || line.at[i] > furthest) && g.canSee(p, a) {
+				end, furthest = a, line.at[i]
+			}
+		}
+		if end == nil {
+			continue
+		}
+		q := pos(end)
+		projected := origin.add(axis.scale(furthest))
+		if g.canSee(p, e) && g.audienceAt(projected)&(1<<p.ID) != 0 {
+			q = projected
+		}
+		g.emit("shot", "", q, e.ID, end.ID, 1<<p.ID)
 	}
 }

@@ -44,7 +44,11 @@ func TestStage3SightOracle(t *testing.T) {
 				t.Fatalf("HUD API %s:%s got %d want%d", f, kind, s.StandardSight, want)
 			}
 			a.Build = .3
-			if got := g.sightRadius(p, a, 0); got != 2 {
+			unfinished := constructionSight
+			if a.spec.Speed > 0 {
+				unfinished = 0
+			}
+			if got := g.sightRadius(p, a, 0); got != unfinished {
 				t.Fatalf("unfinished %s sight %d", kind, got)
 			}
 		}

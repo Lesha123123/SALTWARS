@@ -34,7 +34,7 @@ func TestRecoveryMorphB1CostCancelCarrierVictory(t *testing.T) {
 	}
 	fieldCmd(t, g, p.ID, special)
 	finishMorph(g, depot)
-	if depot.ID != id || depot.Kind != carrierKind || depot.HP != 230 || depot.MaxHP != 310 || depot.spec.Speed != .6 || depot.spec.Sight != 0 || depot.spec.Damage != 0 || g.actorProvidedCap(depot) != 8 || g.Command(p.ID, cancel) == nil {
+	if depot.ID != id || depot.Kind != carrierKind || depot.HP != 230 || depot.MaxHP != 310 || depot.spec.Speed != .6 || depot.spec.Sight != carrierSight || depot.spec.Damage != 0 || g.actorProvidedCap(depot) != 8 || g.Command(p.ID, cancel) == nil {
 		t.Fatal("actual carrier transform", depot)
 	}
 	if _, cap := g.used(p.ID); cap != cap0 {
@@ -68,7 +68,7 @@ func TestRecoveryMorphB1CostCancelCarrierVictory(t *testing.T) {
 	if distance(pos(depot), to) > 1e-6 || depot.ord.kind != "" {
 		t.Fatal("not arrived", pos(depot), to)
 	}
-	if g.sightRadius(p, depot, g.tick) != 0 || g.canTrain(p, carrierKind, "worker") {
+	if g.sightRadius(p, depot, g.tick) != carrierSight || g.canTrain(p, carrierKind, "worker") {
 		t.Fatal("carrier capability")
 	}
 	enemy := g.createAt(1, "guard", to.add(vec{0, 2}), true)
@@ -96,7 +96,7 @@ func TestRecoveryMorphB1CostCancelCarrierVictory(t *testing.T) {
 	if !p.out || g.alive(id) != nil || g.alive(lab.ID) != nil {
 		t.Fatal("carrier saved defeat")
 	}
-	t.Log("100→70 cancel, stable carrier ID and damage, cap8 no sight/collision, rock crossed at exactly .6m/s, legal ordinary ranged hit, melee rejected and last-building defeat")
+	t.Log("100→70 cancel, stable carrier ID and damage, cap8, sight10, no collision, rock crossed at exactly .6m/s, legal ordinary ranged hit, melee rejected and last-building defeat")
 }
 
 func TestRecoveryMorphB1UterusFleshRegenAndResidue(t *testing.T) {
@@ -280,9 +280,9 @@ func TestRecoveryMorphB1RidgeStingerGuide(t *testing.T) {
 		by[e.ID] = e
 	}
 	for id, wants := range map[string]map[string]any{
-		"bastion_carrier": {"hp": 310, "speed": .6, "providesCap": 8, "armed": false, "capture": false},
+		"bastion_carrier": {"hp": 310, "speed": .6, "providesCap": 8, "sight": carrierSight, "armed": false, "capture": false},
 		"uterus":          {"hp": 410, "providesCap": 12, "cost": 100, "time": 18.},
-		"carrier":         {"providesCap": 8, "speed": .6, "cost": 100, "time": 18.},
+		"carrier":         {"providesCap": 8, "speed": .6, "sight": carrierSight, "cost": 100, "time": 18.},
 		"flesh":           {"evolvedRange": 2.15, "cost": 100},
 		"ridge":           {"damage": 34, "range": 6.4, "lineDamage": 18, "lineHalfWidth": .45, "lineTargets": 3, "interval": 1.2},
 		"stinger":         {"damage": 52, "range": 8., "armorPierce": 50, "interval": 2.4},
@@ -298,8 +298,8 @@ func TestRecoveryMorphB1RidgeStingerGuide(t *testing.T) {
 			}
 		}
 	}
-	if by["bastion:glut"] != nil || by["bastion:stomach"] != nil || by["bastion:acid"] != nil || by["bastion:spike"] != nil || by["bastion:bastion_carrier"].Stats["larvaCost"] != nil || by["bastion:bastion_carrier"].Stats["sight"] != nil {
-		t.Fatal("retired branch or bogus production/sight")
+	if by["bastion:glut"] != nil || by["bastion:stomach"] != nil || by["bastion:acid"] != nil || by["bastion:spike"] != nil || by["bastion:bastion_carrier"].Stats["larvaCost"] != nil {
+		t.Fatal("retired branch or bogus production")
 	}
 	t.Log("Ridge exact primary + three ordered legal ground contacts, armor/wall/off-line; Stinger 8/52/2.4s, 50% armor, one hit, shield intact logic. Independent seven B1 guide records agree")
 }

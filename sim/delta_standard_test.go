@@ -46,11 +46,12 @@ func TestDelta178StaticLayoutsAndRoster(t *testing.T) {
 	if base == nil || base.world.width() != 178 || len(base.baseSites) != 16 || len(base.deposits) != 56 || len(base.world.publicStarts()) != 8 {
 		t.Fatal("fixed size/site mismatch")
 	}
+	coarse := deltaStandardWorld().terrain // untouched historical cells; live contour tested independently
 	old := newWorld("delta", 89, 0)
 	for i, tile := range old.terrain {
 		j := (i/89)*2*178 + 2*(i%89)
 		for _, at := range []int{j, j + 1, j + 178, j + 179} {
-			if base.world.terrain[at] != tile {
+			if coarse[at] != tile {
 				t.Fatal("old rock mask changed", i, at)
 			}
 		}

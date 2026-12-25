@@ -368,6 +368,9 @@ func (g *Game) mineStep(e *actor) {
 	}
 }
 func (g *Game) idleFire(e *actor) bool {
+	if e.Mod == "ridge" && e.Morph == 0 && e.cooldown == 0 {
+		return g.ridgeAutoFire(e)
+	}
 	if e.cooldown > 0 {
 		return g.bestEnemy(e, e.spec.Range) != nil
 	}
@@ -489,6 +492,14 @@ func attackInterval(kind, mod string) int {
 }
 
 func (g *Game) fire(e, t *actor) {
+	var line ridgeLine
+	if e.Mod == "ridge" && e.Morph == 0 && canTargetActor(e, t) {
+		// Explicit attack keeps the player’s primary target.
+		line = g.ridgeLine(e, t, g.ridgeContacts(e))
+	}
+	g.fireWithLine(e, t, line)
+}
+func (g *Game) fireWithLine(e, t *actor, line ridgeLine) {
 	if !canTargetActor(e, t) {
 		return
 	}
@@ -502,7 +513,9 @@ func (g *Game) fire(e, t *actor) {
 		d *= 1.25
 	}
 	if e.Mod == "ridge" && e.Morph == 0 {
-		g.ridgeHits(e, t)
+		for _, v := range line.hits[:line.n] {
+			g.hits = append(g.hits, hit{source: e, target: v, damage: max(1, ridgeDamage-v.spec.Armor)})
+		}
 	}
 	if e.Mod == "acid" || e.Kind == "rocket" {
 		for _, v := range g.actors {
@@ -608,8 +621,11 @@ func (g *Game) fire(e, t *actor) {
 	// Every participant fires from this tick's pre-damage state. A scout
 	// inserted earlier in the actor list doesn't win a simultaneous exchange
 	// by pre-emptively suppressing the opponent's last shot.
-	mask := g.audienceAt(pos(t)) | 1<<t.Owner
-	g.emit("shot", "", pos(t), e.ID, t.ID, mask)
+	if e.Mod == "ridge" && e.Morph == 0 {
+		g.emitRidgeShot(e, t, line)
+	} else {
+		g.emit("shot", "", pos(t), e.ID, t.ID, g.audienceAt(pos(t))|1<<t.Owner)
+	}
 	armor := float64(t.spec.Armor)
 	if e.Mod == "stinger" && e.Morph == 0 {
 		armor *= float64(100-stingerPierce) / 100

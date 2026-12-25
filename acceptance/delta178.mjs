@@ -11,9 +11,7 @@ for(const mode of ['teams','ffa'])for(let n=2;n<=8;n++){
  assert.equal(!routeStartProblem('delta',mode,'elimination',seats,map),ok);
 }
 assert(routeStartProblem('delta','teams','control',[{team:1},{team:1}],map));
-const net=await readFile(new URL('../web/net.js',import.meta.url),'utf8');
-const decoder=net.replace(/^import[^\n]*\n/,'const takeMetric=()=>{},takeMetrics=()=>{},delay=()=>{};\n')+'\nexport {applyDelta,validBaseSites};';
-const {validBaseSites,applyDelta}=await import('data:text/javascript;base64,'+Buffer.from(decoder).toString('base64'));
+const {validBaseSites,applyDelta}=await import('../web/net.js');
 const oldGame={w:178,h:178,tick:24,fog:'0000',terrain:'????',entities:[],events:[],scores:[]};
 const pairs=[[88.5,19.5,88.5,37.5],[138.5,39.5,125.5,52.5],[158.5,88.5,140.5,88.5],[138.5,138.5,125.5,125.5],[89.5,158.5,89.5,140.5],[39.5,138.5,52.5,125.5],[19.5,89.5,37.5,89.5],[39.5,39.5,52.5,52.5]];
 const sites=[...pairs.map(([x,y])=>({x,y})),...pairs.map(([a,b,x,y])=>({x,y}))];

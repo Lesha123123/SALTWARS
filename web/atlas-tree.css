@@ -1,0 +1,68 @@
+/* Desktop tree: complete branches, independent of the long inspector.
+   Never scale text or crop a board to force it into a viewport. */
+body.is-tree #detail>.dossier, body.is-tree #detail>.tree-entry {display:none}
+body.is-tree .workspace{min-width:0;height:auto}
+body.is-tree .workspace>.detail{min-width:0;width:100%;overflow:visible}
+body.is-tree .atlas-tech-tree{margin:0;padding:0;min-width:0}
+body.is-tree .atlas-tools{margin-block:7px}
+body.is-tree .codex-bar{min-height:48px;padding-block:7px}
+body.is-tree .back-catalog{margin-block:0 4px;padding-block:5px}
+body.is-tree .atlas-tree-branch{display:block;position:relative;isolation:isolate;margin:0 0 10px;color:var(--ink);min-width:0}
+.atlas-branch-heading{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0 0 7px}
+.atlas-tree-branch .atlas-branch-heading h3{font-size:clamp(23px,2.05vw,32px);line-height:1.1;margin:0}
+.atlas-branch-hint{color:var(--muted);font-size:13px}
+.atlas-branch-tabs{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0 0 6px}
+.atlas-branch-tab,.atlas-branch-jump{font:650 14px/1.2 system-ui;color:var(--ink);background:color-mix(in srgb,var(--panel,#252f36) 85%,transparent);border:1px solid var(--line);border-radius:4px;padding:8px 12px;cursor:pointer}
+.atlas-branch-tab:hover,.atlas-branch-tab:focus-visible,.atlas-branch-tab[aria-pressed=true],.atlas-branch-jump:is(:hover,:focus-visible){background:var(--mat);border-color:var(--thread);color:var(--ink)}
+.atlas-branch-tab[aria-pressed=true]{box-shadow:inset 0 -2px var(--thread)}
+.atlas-tree-branch .atlas-branch-board{position:relative;box-sizing:content-box;width:100%;min-width:0;overflow:visible;border:1px solid color-mix(in srgb,var(--thread) 24%,var(--line));border-radius:7px;background:radial-gradient(ellipse at 50% 100%,color-mix(in srgb,var(--mat) 45%,transparent),transparent 65%),color-mix(in srgb,var(--deep,#131c24) 95%,black);background-image:radial-gradient(color-mix(in srgb,var(--thread) 14%,transparent) .65px,transparent .9px),radial-gradient(ellipse at 52% 105%,color-mix(in srgb,var(--mat) 57%,transparent),transparent 66%);background-size:18px 18px,100% 100%;margin:0}
+.atlas-branch-column{position:absolute;top:6px;text-align:center;font:670 12px/1.2 system-ui;color:var(--muted);letter-spacing:.03em;text-transform:uppercase}
+.atlas-branch-lines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.atlas-branch-lines>path{fill:none;stroke-width:1.7;opacity:.72}
+.atlas-branch-lines>path.is-current{stroke-width:2.8;opacity:1;filter:drop-shadow(0 0 2px var(--thread))}
+.atlas-branch-lines>path[data-kind=build]{stroke:#e6b875}
+.atlas-branch-lines>path[data-kind=produce]{stroke:#8fd9e8}
+.atlas-branch-lines>path[data-kind=research]{stroke:#bdb2ed}
+.atlas-branch-lines>path[data-kind=evolve]{stroke:#c4e798}
+.atlas-branch-lines>path[data-kind=unlock]{stroke:#d6e1ec;stroke-dasharray:7 4}
+.atlas-branch-lines>path[data-kind=requires]{stroke:#d6e1ec;stroke-dasharray:2 4}
+.atlas-tree-branch .atlas-overview-node{min-height:0;max-height:52px;display:grid;grid-template-columns:40px minmax(0,1fr);align-items:center;gap:9px;padding:5px 9px;font:650 14px/1.15 system-ui;overflow-wrap:normal;word-wrap:normal;background:linear-gradient(115deg,var(--mat,#293847),var(--panel,#202731) 58%);border:1px solid color-mix(in srgb,var(--thread) 42%,var(--line));box-shadow:0 2px 8px #0004;color:var(--ink);white-space:normal}
+.atlas-tree-branch .atlas-overview-node .insignia{width:40px;height:40px;min-width:0;min-height:0;border-radius:3px}
+.atlas-tree-branch .atlas-overview-node strong{font:inherit;overflow-wrap:normal;line-height:1.15}
+.atlas-tree-branch .atlas-overview-node.is-context{border-style:dashed;background:var(--panel);color:var(--muted)}
+.atlas-tree-branch .atlas-overview-node.is-related{border-color:var(--thread);color:var(--ink)}
+.atlas-tree-branch .atlas-overview-node:is(:hover,:focus-visible,[aria-pressed=true]){border:2px solid var(--thread);background:var(--mat);padding:4px 8px;box-shadow:0 0 10px color-mix(in srgb,var(--thread) 35%,transparent);color:var(--ink);z-index:2}
+.atlas-tree-branch .atlas-overview-node:focus-visible{outline:2px solid var(--thread);outline-offset:3px}
+.atlas-branch-related{display:flex;align-items:center;flex-wrap:wrap;gap:7px;min-height:32px;padding-top:6px;font-size:13px}
+.atlas-branch-related-label,.atlas-branch-related-empty{color:var(--muted)}
+.atlas-branch-jump{padding:5px 9px;font-size:13px}
+body.is-tree .atlas-tech-tree>.atlas-tree-legend{margin:6px 0 9px;gap:4px 14px}
+body.is-tree .atlas-tree-detail-title{margin:14px 0 8px;font-size:19px}
+body.is-tree .atlas-tree-picker{margin-bottom:6px}
+body.is-tree .atlas-tech-tree .atlas-tree-picker select{min-height:34px;font-size:14px;padding-block:3px}
+body.is-tree .atlas-tech-tree .atlas-tree-index,.atlas-tech-tree .atlas-tree-index-title{display:block}
+body.is-tree .atlas-tech-tree .atlas-tree-picker{display:grid}
+body.is-tree .atlas-tree-index{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+body[data-house=bastion].is-tree .atlas-branch-board{border-radius:12px;background-color:#18241c}
+body[data-house=prism].is-tree .atlas-branch-board{background-color:#181b32}
+body[data-house=drift].is-tree .atlas-branch-board{background-color:#172631}
+body[data-house=forge].is-tree .atlas-branch-board{background-color:#29221f}
+@media(max-width:1023px){
+ .atlas-branch-hint{display:none}
+ .atlas-tree-branch .atlas-overview-node{grid-template-columns:32px minmax(0,1fr);gap:5px;font-size:13px;padding:5px}
+ .atlas-tree-branch .atlas-overview-node .insignia{width:32px;height:32px}
+ .atlas-tree-branch .atlas-overview-node:is(:hover,:focus-visible,[aria-pressed=true]){padding:4px}
+}
+@media(max-width:650px){
+ /* Small screens retain the normal, accessible inspector and node index.
+    No separate mobile asset pack or tiny scaled desktop graph. */
+ body.is-tree .atlas-tree-branch .atlas-branch-board{display:none}
+ body.is-tree .atlas-tree-index{display:block}
+}
+@media(prefers-reduced-motion:reduce){.atlas-tree-branch *{transition:none!important;animation:none!important}}
+.atlas-branch-legend{display:flex;flex-wrap:wrap;align-items:center;gap:7px 14px;margin:4px 0 5px;font:13px/1.2 system-ui}
+.atlas-branch-legend-item{display:flex;align-items:center;gap:5px}
+.atlas-branch-legend-item::before{content:'';display:inline-block;width:20px;border-top:2px solid currentColor}
+.atlas-branch-legend-item[data-kind=unlock]::before{border-top-style:dashed}
+.atlas-branch-legend-item[data-kind=requires]::before{border-top-style:dotted}
+.atlas-branch-legend-context{color:var(--muted);margin-left:auto;font-size:12px}

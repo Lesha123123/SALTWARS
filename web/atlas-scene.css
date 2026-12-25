@@ -1,0 +1,183 @@
+/* SALTWARS atlas. Physical geometry layers are static images from Cycles; no
+   embedded UI, no spin/scroll animation, no WebGL. URLs kept literal for offline export. */
+.race-chapter{position:relative;min-width:0;container-type:inline-size}
+.race-chapter>.dossier.house-cover{
+ grid-template-columns:minmax(0,1fr) minmax(0,34%);min-height:0;max-width:100%;
+ margin-bottom:14px;align-items:center
+}
+.race-chapter>.dossier.house-cover .chapter-art{max-height:clamp(135px,18cqw,240px);width:100%;object-fit:contain}
+.race-chapter>.dossier.house-cover .dossier-copy{padding:clamp(12px,1.6cqw,24px)}
+.race-chapter>.dossier.house-cover h2{font-size:clamp(32px,5cqw,67px)}
+.race-chapter>.dossier.house-cover .chapter-crest{margin-bottom:6px}
+.race-chapter>.dossier.house-cover .faction-caption{font-size:clamp(13px,1.35cqw,17px);line-height:1.42;max-width:64ch;margin-top:6px}
+.race-chapter>.dossier.house-cover .chapter-action{margin-top:8px}
+.race-scene-stage{
+ --scene-ink:#eee;--scene-soft:#b8c7c9;--scene-accent:#d4ac75;--scene-surface:#141d20;
+ position:relative;isolation:isolate;aspect-ratio:var(--scene-aspect);width:100%;max-width:100%;
+ overflow:hidden;min-width:0;margin:0 0 24px;border-radius:8px;
+ background-position:center;background-size:100% 100%;background-repeat:no-repeat;
+ box-shadow:0 12px 35px #0004
+}
+.race-scene-stage[data-scene-house=forge]{
+ --scene-ink:#f1e7d6;--scene-soft:#d0bb9f;--scene-accent:#e2a35d;--scene-surface:#181d1d;
+ background-color:#242b2b;background-image:url('./assets/atlas/race-scenes/forge/back.webp')
+}
+.race-scene-stage[data-scene-house=drift]{
+ --scene-ink:#e8f3f5;--scene-soft:#b7c8d1;--scene-accent:#82d8e4;--scene-surface:#14222b;
+ background-color:#213340;background-image:url('./assets/atlas/race-scenes/drift/back.webp')
+}
+.race-scene-stage[data-scene-house=prism]{
+ --scene-ink:#f0eaff;--scene-soft:#c9bbdf;--scene-accent:#b5a1ff;--scene-surface:#17102d;
+ background-color:#241c3b;background-image:url('./assets/atlas/race-scenes/prism/back.webp')
+}
+.race-scene-label{position:absolute;top:var(--label-y);left:var(--label-x);z-index:3;display:flex;align-items:center;gap:clamp(6px,1cqw,16px);
+ font:750 clamp(12px,1.55cqw,23px)/1.2 system-ui,sans-serif;letter-spacing:.07em;text-transform:uppercase;
+ margin:0;color:var(--scene-ink);text-shadow:0 2px 5px #000,0 0 12px #0008;pointer-events:none}
+.race-scene-label::before{content:'';height:2px;width:clamp(22px,3cqw,50px);background:var(--scene-accent);box-shadow:0 0 6px #0006}
+.race-scene-features{position:absolute;inset:0;pointer-events:none}
+.race-scene-feature.race-feature-card{
+ position:absolute;display:block;inset:auto;left:var(--scene-x);top:var(--scene-y);width:var(--scene-w);height:var(--scene-h);
+ isolation:isolate;z-index:2;pointer-events:auto;text-decoration:none;color:var(--scene-ink);min-width:0;
+ border-radius:3px;outline-offset:2px;transform-origin:center center;overflow:visible
+}
+.race-scene-surface{position:absolute;inset:0;z-index:0;display:flex;flex-direction:column;background:var(--scene-surface);border-radius:3px;
+ overflow:hidden;box-shadow:0 1px 6px #0007;min-width:0;color:var(--scene-ink)}
+.race-scene-picture{display:block;position:relative;min-height:0;flex:1 1 0;overflow:hidden;background:#080d13;padding-inline:1.5%;box-sizing:border-box}
+.race-scene-ambient-art{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.42;filter:blur(6px) brightness(.68);pointer-events:none}
+.race-scene-picture img.race-scene-poster{position:relative;z-index:1;display:block;width:100%;height:100%;max-width:100%;max-height:100%;margin:0;object-fit:contain;transform:none;border:0;box-sizing:border-box}
+.race-scene-caption{position:relative;display:flex;flex-direction:column;justify-content:center;flex:0 0 var(--scene-caption);
+ min-width:0;box-sizing:border-box;padding:clamp(3px,.75cqw,11px) clamp(8px,1.25cqw,23px) clamp(3px,.75cqw,11px);
+ background:linear-gradient(165deg,color-mix(in srgb,var(--scene-surface),var(--scene-accent) 6%),var(--scene-surface) 73%);
+ border-top:1px solid color-mix(in srgb,var(--scene-accent),#1b2024 56%);gap:clamp(1px,.28cqw,4px)}
+.race-scene-role{position:relative;z-index:4;font:630 clamp(10px,1.02cqw,15px)/1.17 system-ui,sans-serif;letter-spacing:.025em;color:var(--scene-soft);white-space:normal;max-width:91%}
+.race-scene-title{position:relative;z-index:4;display:block;font:850 clamp(14px,2.1cqw,34px)/1.02 system-ui,sans-serif;letter-spacing:-.035em;color:var(--scene-ink);
+ overflow-wrap:normal;text-transform:none;max-width:94%}
+.race-scene-feature:not([data-specimen=hq]) .race-scene-title{font-size:clamp(13px,1.72cqw,27px)}
+.race-scene-arrow{position:absolute;z-index:4;right:5.5%;bottom:15%;font-size:clamp(13px,1.7cqw,25px);line-height:1;color:var(--scene-accent);pointer-events:none}
+.race-scene-front,.race-scene-front-light{
+ display:block;position:absolute;left:var(--contact-x);top:var(--contact-y);width:var(--contact-w);height:var(--contact-h);
+ background-position:center;background-size:100% 100%;background-repeat:no-repeat;z-index:2;pointer-events:none
+}
+.race-scene-front{filter:drop-shadow(0 2px 2px #0007)}
+.race-scene-feature[data-scene-house=forge][data-specimen=hq] .race-scene-front{background-image:url('./assets/atlas/race-scenes/forge/contact-hq.webp')}
+.race-scene-feature[data-scene-house=forge][data-specimen=yard] .race-scene-front{background-image:url('./assets/atlas/race-scenes/forge/contact-yard.webp')}
+.race-scene-feature[data-scene-house=forge][data-specimen=lab] .race-scene-front{background-image:url('./assets/atlas/race-scenes/forge/contact-lab.webp')}
+.race-scene-feature[data-scene-house=drift][data-specimen=hq] .race-scene-front{background-image:url('./assets/atlas/race-scenes/drift/contact-hq.webp')}
+.race-scene-feature[data-scene-house=drift][data-specimen=yard] .race-scene-front{background-image:url('./assets/atlas/race-scenes/drift/contact-yard.webp')}
+.race-scene-feature[data-scene-house=drift][data-specimen=node] .race-scene-front{background-image:url('./assets/atlas/race-scenes/drift/contact-node.webp')}
+.race-scene-feature[data-scene-house=prism][data-specimen=hq] .race-scene-front{background-image:url('./assets/atlas/race-scenes/prism/contact-hq.webp')}
+.race-scene-feature[data-scene-house=prism][data-specimen=yard] .race-scene-front{background-image:url('./assets/atlas/race-scenes/prism/contact-yard.webp')}
+.race-scene-feature[data-scene-house=prism][data-specimen=node] .race-scene-front{background-image:url('./assets/atlas/race-scenes/prism/contact-node.webp')}
+/* Existing Ostov v4 geometry is untouched. Relative to its new reading column
+   rather than viewport: the old viewport-scaled skin spilled over navigation. */
+@media(min-width:1021px){
+ body[data-house=bastion] .race-chapter .ostov-stage{
+  --ostov-scene-width:100cqw;padding-inline:clamp(12px,4.2cqw,68px);
+  grid-template-rows:max(125px,14.7cqw) auto;overflow-x:clip
+ }
+ body[data-house=bastion] .race-chapter .ostov-intro h2{font-size:clamp(40px,5.65cqw,90px);line-height:.99}
+ body[data-house=bastion] .race-chapter .ostov-intro .faction-caption{font-size:clamp(12px,1.25cqw,17px);line-height:1.2;margin-top:5px}
+ body[data-house=bastion] .race-chapter .ostov-intro .chapter-action{font-size:clamp(11px,1.05cqw,15px);padding:5px 10px;margin-top:5px}
+ body[data-house=bastion] .race-chapter .ostov-intro .chapter-crest{display:none}
+ body[data-house=bastion] .race-chapter .ostov-caption{padding:clamp(7px,.9cqw,15px);min-height:calc(var(--ostov-scene-width)*.063)}
+ body[data-house=bastion] .race-chapter .ostov-name{font-size:clamp(18px,2.25cqw,36px)}
+ body[data-house=bastion] .race-chapter .ostov-feature-card:not([data-specimen=hq]) .ostov-name{font-size:clamp(14px,1.65cqw,29px)}
+ body[data-house=bastion] .race-chapter .ostov-description{font-size:clamp(11px,1.04cqw,17px);line-height:1.27}
+}
+/* Repeatable compact catalogue materials (independent, true alpha details). */
+.race-card-decorated{position:relative;isolation:isolate;overflow:visible;z-index:0;
+ --race-card-accent:#d5a96a;--race-card-surface:#172021;border-color:color-mix(in srgb,var(--race-card-accent),#171d23 68%)}
+.race-card-decorated[data-scene-house=forge]{--race-card-accent:#db9f58;--race-card-surface:#202624;background:#202624 url('./assets/atlas/race-scenes/forge/catalog-material.webp') center/cover}
+.race-card-decorated[data-scene-house=drift]{--race-card-accent:#6cc3d3;--race-card-surface:#192c37;background:#192c37 url('./assets/atlas/race-scenes/drift/catalog-material.webp') center/cover}
+.race-card-decorated[data-scene-house=prism]{--race-card-accent:#ac98f3;--race-card-surface:#221a3b;background:#221a3b url('./assets/atlas/race-scenes/prism/catalog-material.webp') center/cover}
+.race-card-decorated[data-scene-house=bastion]{--race-card-accent:#b1c98b;--race-card-surface:#1b291b;background:#1b291b url('./assets/atlas/ostov-v4/ostov-membrane.webp') center/cover}
+.race-card-decorated[data-scene-house=forge]{background-image:url('./assets/atlas/race-scenes/forge/catalog-slot.webp')}
+.race-card-decorated[data-scene-house=drift]{background-image:url('./assets/atlas/race-scenes/drift/catalog-slot.webp')}
+.race-card-decorated[data-scene-house=prism]{background-image:url('./assets/atlas/race-scenes/prism/catalog-slot.webp')}
+.race-card-decorated.race-catalog-card{padding:clamp(6px,.8vw,11px);background-size:100% 100%}
+.race-card-decorated .race-catalog-art{background:linear-gradient(170deg,#10171bb3,#070e17e5);overflow:hidden}
+.race-card-decorated .race-catalog-art img{object-fit:contain;transform:none}
+.race-card-decorated .race-catalog-copy{
+ position:relative;z-index:1;color:var(--ink);min-width:0;
+ background:linear-gradient(145deg,color-mix(in srgb,var(--race-card-surface),#151a20 13%),var(--race-card-surface));
+ border-top:1px solid color-mix(in srgb,var(--race-card-accent),#1c2226 59%);border-radius:0 0 7px 7px;padding-right:16%
+}
+.race-card-contact{
+ display:block;position:absolute;z-index:3;pointer-events:none;right:-1%;top:-3%;
+ width:min(28%,84px);aspect-ratio:1.55;background-position:center;background-repeat:no-repeat;background-size:contain;
+ filter:drop-shadow(0 2px 3px #0008)
+}
+.race-card-decorated[data-scene-house=forge] .race-card-contact{background-image:url('./assets/atlas/race-scenes/forge/catalog-contact.webp')}
+.race-card-decorated[data-scene-house=drift] .race-card-contact{background-image:url('./assets/atlas/race-scenes/drift/catalog-contact.webp')}
+.race-card-decorated[data-scene-house=prism] .race-card-contact{background-image:url('./assets/atlas/race-scenes/prism/catalog-contact.webp');width:min(24%,76px);top:-4%;aspect-ratio:1.35}
+.race-card-decorated[data-scene-house=bastion] .race-card-contact{background-image:url('./assets/atlas/ostov-v4/ostov-queen-sleeve.webp');width:min(26%,84px);right:-1.5%;top:-3.5%;aspect-ratio:291/275}
+.race-card-foot{position:absolute;z-index:3;pointer-events:none;right:-1%;bottom:-2%;width:min(19%,68px);
+ aspect-ratio:1.25;background-position:center;background-repeat:no-repeat;background-size:contain;filter:drop-shadow(0 2px 2px #0008)}
+.race-card-decorated[data-scene-house=forge] .race-card-foot{background-image:url('./assets/atlas/race-scenes/forge/catalog-foot.webp')}
+.race-card-decorated[data-scene-house=drift] .race-card-foot{background-image:url('./assets/atlas/race-scenes/drift/catalog-foot.webp');aspect-ratio:1.75}
+.race-card-decorated[data-scene-house=prism] .race-card-foot{background-image:url('./assets/atlas/race-scenes/prism/catalog-foot.webp');right:auto;left:-1.5%;bottom:15%;width:min(12%,42px);aspect-ratio:1/1.6}
+.race-card-decorated[data-scene-house=bastion] .race-card-foot{background-image:url('./assets/atlas/ostov-v4/ostov-puzo-side.webp');right:-2%;bottom:3%;width:min(10%,31px);height:37%;aspect-ratio:35/114}
+
+.race-scene-feature:focus-visible,.race-card-decorated:focus-visible{outline:2px solid var(--scene-accent,var(--race-card-accent));outline-offset:3px;z-index:5}
+.race-scene-feature:focus-visible .race-scene-surface,.race-card-decorated:focus-visible{box-shadow:0 0 0 2px #ffffff22,0 6px 18px #0008}
+@media(prefers-reduced-motion:no-preference){
+ .race-scene-feature,.race-card-decorated{transition:transform .24s ease,box-shadow .24s ease;transform-origin:center}
+ .race-scene-feature:focus-visible,.race-card-decorated:focus-visible{transform:translateY(-3px) scale(1.024)}
+ @media(hover:hover){.race-scene-feature:hover,.race-card-decorated:hover{transform:translateY(-3px) scale(1.024);z-index:5}}
+}
+@media(prefers-reduced-motion:reduce){.race-scene-feature,.race-card-decorated{transform:none!important;transition:none!important}}
+/* Basic containment only on a narrow reading column; mobile is not a new
+   design branch and must not cause horizontal scroll. */
+@container (max-width:720px){
+ .race-scene-stage{aspect-ratio:auto;padding:18px 14px;background-size:cover}
+ .race-scene-label{position:relative;top:auto;left:auto;margin-bottom:16px}
+ .race-scene-features{position:relative;inset:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}
+ .race-scene-feature.race-feature-card{position:relative;inset:auto;width:100%;height:auto;aspect-ratio:1.15;left:auto;top:auto}
+ .race-scene-feature[data-specimen=hq]{grid-column:1/-1;aspect-ratio:1.5}
+ .race-scene-front{display:none} /* Static matte and art fallback, never squeeze text under a large clamp. */
+ .race-scene-title{font-size:clamp(14px,3cqw,23px)}
+ .race-scene-feature:not([data-specimen=hq]) .race-scene-title{font-size:clamp(13px,2.8cqw,22px)}
+}
+@container (max-width:390px){.race-scene-features{grid-template-columns:minmax(0,1fr)}}
+/* A2.3: local baked glow after static placement acceptance. Opacity only;
+   no animated geometry, shader, blur/filter transition or scroll timeline. */
+.race-scene-light{
+ display:block;position:absolute;left:var(--scene-x);top:var(--scene-y);width:var(--scene-w);height:var(--scene-h);
+ background-position:center;background-size:100% 100%;background-repeat:no-repeat;opacity:.56;pointer-events:none;z-index:0
+}
+.race-scene-stage[data-scene-house=forge] .race-scene-light{background-image:url('./assets/atlas/race-scenes/forge/glow.webp')}
+.race-scene-stage[data-scene-house=drift] .race-scene-light{background-image:url('./assets/atlas/race-scenes/drift/glow.webp')}
+.race-scene-stage[data-scene-house=prism] .race-scene-light{background-image:url('./assets/atlas/race-scenes/prism/glow.webp')}
+.race-scene-front-light{z-index:3;opacity:.57}
+.race-scene-feature[data-scene-house=prism][data-specimen=hq] .race-scene-front-light{background-image:url('./assets/atlas/race-scenes/prism/glow-hq.webp')}
+.race-scene-feature[data-scene-house=prism][data-specimen=yard] .race-scene-front-light{background-image:url('./assets/atlas/race-scenes/prism/glow-yard.webp')}
+.race-scene-feature[data-scene-house=prism][data-specimen=node] .race-scene-front-light{background-image:url('./assets/atlas/race-scenes/prism/glow-node.webp')}
+@media(min-width:1021px){
+ body[data-house=bastion] .race-chapter .ostov-stage::after{
+  content:'';position:absolute;z-index:-1;pointer-events:none;left:50%;top:calc(var(--ostov-scene-width)*-.0369791667);
+  width:var(--ostov-scene-width);height:calc(var(--ostov-scene-width)*.5625);transform:translateX(-50%);
+  background:url('./assets/atlas/race-scenes/bastion/membrane-glow.webp') no-repeat center/100% 100%;
+  mask-image:linear-gradient(#000 0 93%,transparent 100%);opacity:.58
+ }
+}
+@keyframes atlas-local-emission{0%,100%{opacity:.44}50%{opacity:.76}}
+@media(prefers-reduced-motion:no-preference){
+ .race-scene-stage[data-scene-visible=true] :is(.race-scene-light,.race-scene-front-light){animation:atlas-local-emission 7.8s ease-in-out infinite}
+ .race-scene-stage[data-scene-visible=true] .race-scene-front-light{animation-delay:-2.1s}
+ body[data-house=bastion] .race-chapter .ostov-stage[data-scene-visible=true]::after{animation:atlas-local-emission 8.4s ease-in-out infinite}
+ body[data-house=bastion] .race-chapter .ostov-feature-card:focus-visible{
+  transform:translateY(-3px) scale(1.023);z-index:4;outline:2px solid #bfdba0;outline-offset:3px
+ }
+}
+@media(prefers-reduced-motion:reduce){
+ .race-scene-light,.race-scene-front-light,body[data-house=bastion] .race-chapter .ostov-stage::after{animation:none!important;opacity:.56}
+}
+html.lite :is(.race-scene-light,.race-scene-front-light),html.lite body[data-house=bastion] .race-chapter .ostov-stage::after{animation:none!important;opacity:.50}
+@container(max-width:720px){.race-scene-light,.race-scene-front-light{display:none}}
+/* A raised card still has its own tiny bevel when the cast receiver remains
+   fixed below it. The active surface does not lose any pixels of the art. */
+.race-scene-feature:is(:hover,:focus-visible) .race-scene-surface{
+ box-shadow:0 5px 18px #0008,inset 0 0 0 1px color-mix(in srgb,var(--scene-accent),#22252c 65%)
+}
+html.lite .race-scene-ambient-art{display:none}
+html.lite :is(.race-scene-front,.race-card-contact,.race-card-foot){filter:none}

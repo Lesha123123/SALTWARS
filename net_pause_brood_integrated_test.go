@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -60,6 +61,24 @@ func TestLANPausePhysicalBroodOrphanAndCocoon(t *testing.T) {
 			t.Fatal("no worker to build")
 		}
 		var x, y float64
+		// The public Standard build mask reserves every touched square,
+		// including the corner cells of a neighbouring building or ore.
+		// Do not choose an old circle-only placement which the new rule
+		// correctly rejects. Keep this a black-box, seat-private witness.
+		blocked := make([]bool, s.Game.W*s.Game.W)
+		for _, run := range strings.Split(s.Game.BuildBlocked, ";") {
+			if run == "" {
+				continue
+			}
+			var offset, length int
+			if _, err := fmt.Sscanf(run, "%d,%d", &offset, &length); err != nil ||
+				offset < 0 || length <= 0 || offset > len(blocked)-length {
+				t.Fatal("invalid public reserved-cell run", run)
+			}
+			for i := offset; i < offset+length; i++ {
+				blocked[i] = true
+			}
+		}
 		// Prefer sites 4-6 cells away in a visible and clear corridor. This is
 		// deliberately a small placement search, not a balance/map benchmark.
 		fits := func(x, y float64) bool {
@@ -70,6 +89,16 @@ func TestLANPausePhysicalBroodOrphanAndCocoon(t *testing.T) {
 			for j := int(y) - 2; j <= int(y)+2; j++ {
 				for i := int(x) - 2; i <= int(x)+2; i++ {
 					if i < 1 || j < 1 || i >= s.Game.W-1 || j >= s.Game.H-1 || s.Game.Fog[i+j*s.Game.W] != '2' || s.Game.Terrain[i+j*s.Game.W] != '.' {
+						return false
+					}
+				}
+			}
+			r := spec.Radius + .18
+			for j := int(math.Floor(y - r)); j <= int(math.Floor(y+r)); j++ {
+				for i := int(math.Floor(x - r)); i <= int(math.Floor(x+r)); i++ {
+					dx := math.Max(0, math.Max(float64(i)-x, x-float64(i+1)))
+					dy := math.Max(0, math.Max(float64(j)-y, y-float64(j+1)))
+					if dx*dx+dy*dy < r*r && blocked[i+j*s.Game.W] {
 						return false
 					}
 				}
@@ -101,6 +130,7 @@ func TestLANPausePhysicalBroodOrphanAndCocoon(t *testing.T) {
 		if x == 0 {
 			t.Fatal("no legal local site", kind)
 		}
+		t.Logf("public-mask legal %s destination %.1f,%.1f", kind, x, y)
 		n.cmd(a.Token, fmt.Sprintf(`{"op":"build","kind":%q,"ids":[%d],"x":%g,"y":%g}`, kind, worker.ID, x, y), 200)
 		if n.get(a.Token).Game.Ore != s.Game.Ore-spec.Cost {
 			t.Fatal("site not paid", kind)

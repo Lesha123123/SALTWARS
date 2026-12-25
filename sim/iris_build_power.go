@@ -1,7 +1,5 @@
 package sim
 
-import "fmt"
-
 // Every completed, living own Tkach contributes one share of ordinary
 // construction power. Count actual unfinished foundations, never reserved
 // plans or separate Siphon orders. These predicates are also used by View.
@@ -61,5 +59,5 @@ const irisConstructionExplanation = "Каждый живой Ткач даёт �
 const irisConstructionBuildingExplanation = "Указанное время относится к полной мощности. Если Ткачей меньше, чем незавершённых зданий, стройки делят мощность поровну. При гибели всех Ткачей стройка ждёт нового Ткача, не теряя прогресс."
 
 func irisHomeTowerExplanation() string {
-	return fmt.Sprintf("Прежнее ускорение Проектора действует рядом с основным готовым Истоком (до %d м), когда в пределах %d м от него виден вооружённый подвижный боец врага, кроме рабочих. Кристаллический поток только уменьшает этот действующий темп.", homeTowerRadius, homeThreatRadius)
+	return "Проектор строится в обычном темпе по общей доле мощности Ткачей, нападение на базу не ускоряет стройку."
 }

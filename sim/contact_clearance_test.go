@@ -148,13 +148,13 @@ func TestContactClearanceRouteHistorical(t *testing.T) {
 
 // A previously seen shutter must not alter a route when it opens out of
 // sight; when the same opening is actually observed the direct route is
-// available. Ring intentionally still uses its accepted legacy planner.
+// available. Ring uses immutable contact geometry plus personally observed mutable doors.
 func TestContactClearanceHiddenGateAndSolid(t *testing.T) {
 	g := New(liveBoard("ring", 2))
 	p := g.byPlayer[1]
 	w := &g.world
-	if w.contact != nil || len(w.passCells) == 0 {
-		t.Fatal("not unprofiled shutter map")
+	if w.contact == nil || len(w.passCells) == 0 || len(w.contact.gateMask) == 0 {
+		t.Fatal("missing separate static contact and door geometry")
 	}
 	copy(p.memory, w.terrain)
 	clear(g.teamSight[p.Team])

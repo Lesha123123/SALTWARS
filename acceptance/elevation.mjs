@@ -48,9 +48,7 @@ const full={w:N,h:N,terrain:'?'.repeat(N*N),fog:'0'.repeat(N*N),elevation:fixedT
 assert(validElevation(full));
 for(const p of fixedSites)assert(flatBuildElevation(full,p.x,p.y,1.43));
 assert(!flatBuildElevation(full,49.5,79.5,.87));
-const net=readFileSync(new URL('../web/net.js',import.meta.url),'utf8');
-const decoder=net.replace(/^import[^\n]*\n/,'const takeMetric=()=>{},takeMetrics=()=>{},delay=()=>{};\n')+'\nexport {applyDelta,validBaseSites};';
-const {validBaseSites,applyDelta}=await import('data:text/javascript;base64,'+Buffer.from(decoder).toString('base64'));
+const {validBaseSites,applyDelta}=await import('../web/net.js');
 assert(validBaseSites(full));
 const patched=applyDelta({phase:'game',viewRev:0,players:[],host:1,game:full},1,{base:1,seq:2,t:25},false,false,false);
 assert.equal(patched.game.elevation,fixedTags);assert.deepEqual(patched.game.baseSites,fixedSites);

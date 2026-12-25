@@ -18,9 +18,7 @@ assert.equal(displayCatalog(mockCatalog).maps[0].desc,map.desc);
 assert.notEqual(displayCatalog({...mockCatalog,maps:[{...map,formats:undefined}]}).maps[0].desc,map.desc);
 // Exercise actual optional marker validation and static same-tick delta
 // preservation; missing field in every old Replay snapshot remains valid.
-const net=await readFile(new URL('../web/net.js',import.meta.url),'utf8');
-const decoder=net.replace(/^import[^\n]*\n/,'const takeMetric=()=>{},takeMetrics=()=>{},delay=()=>{};\n')+'\nexport {applyDelta,validBaseSites};';
-const {validBaseSites,applyDelta}=await import('data:text/javascript;base64,'+Buffer.from(decoder).toString('base64'));
+const {validBaseSites,applyDelta}=await import('../web/net.js');
 const oldGame={w:154,h:154,tick:24,fog:'0000',terrain:'????',entities:[],events:[],scores:[]};
 const sites=[{x:76.5,y:17.5},{x:71.5,y:38.5}];
 assert(validBaseSites(oldGame));assert(validBaseSites({...oldGame,baseSites:sites}));

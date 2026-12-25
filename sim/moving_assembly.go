@@ -10,7 +10,7 @@ func (g *Game) hasReleaseCapacity(owner int, kind string) bool {
 			cap += g.actorProvidedCap(u)
 		}
 	}
-	return live+g.spec(g.byPlayer[owner], kind).Pop <= min(cap, maxCap)
+	return live+g.spec(g.byPlayer[owner], kind).Pop <= min(cap, g.supplyLimit())
 }
 
 // The producer owns the only clock, reservation and order ID. The hull is a

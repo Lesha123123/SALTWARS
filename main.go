@@ -26,15 +26,26 @@ import (
 var embedded embed.FS
 
 const homeAddr = "0.0.0.0:3000"
-const appVersion = "4.1.0"
-const appDisplayName = "Кальд"
+const appVersion = "4.3.0"
+const appDisplayName = "SALTWARS"
 
 func main() {
+	if hardwareAuxiliaryMode() {
+		return
+	}
 	address := flag.String("addr", homeAddr, "IP:порт (по умолчанию весь локальный IPv4, 3000/8080)")
 	autoOpen := flag.Bool("open", runtime.GOOS == "windows", "открыть стартовую страницу на компьютере ведущего")
 	showVersion := flag.Bool("version", false, "показать версию и выйти без запуска сервера")
+	showHardware := flag.Bool("hardware-report", false, "добровольно сохранить характеристики ПК в локальный JSON и выйти")
 	showEncyclopedia := flag.Bool("encyclopedia-json", false, "вывести данные энциклопедии в JSON и выйти без запуска сервера")
 	flag.Parse()
+	if *showHardware {
+		if err := hardwareReportMain(); err != nil {
+			fmt.Fprintln(os.Stderr, "Не удалось сохранить отчёт. Распакуйте игру в свою папку с правом записи и повторите запуск.")
+			os.Exit(1)
+		}
+		return
+	}
 	if *showEncyclopedia {
 		if err := json.NewEncoder(os.Stdout).Encode(encyclopediaData()); err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -92,8 +103,11 @@ func main() {
 	}
 	game.replay = newReplayStore(standardReplayLimits)
 	go game.run(ctx.Done())
+	web := newWeb(game, content, allowed, embedded)
+	web.discovery = newLANDiscovery(game, allowed, bind.Port)
+	defer web.discovery.close()
 	server := &http.Server{
-		Handler:           newWeb(game, content, allowed, embedded),
+		Handler:           web,
 		ReadTimeout:       8 * time.Second,
 		ReadHeaderTimeout: 4 * time.Second,
 		IdleTimeout:       30 * time.Second,
@@ -133,7 +147,7 @@ func main() {
 	if found {
 		fmt.Println("Друзьям отправьте адрес «Для других игроков» из вашей общей сети, не 127.0.0.1.")
 	}
-	fmt.Println("Комнату создаёт один игрок в браузере. Остальные вводят её код.")
+	fmt.Println("Комнату создаёт один игрок. Остальные выбирают её через «Играть» в локальной сети или открывают ссылку приглашения.")
 	fmt.Println("Не закрывайте это окно во время матча. Чтобы выключить сервер, нажмите Ctrl+C.")
 	if *autoOpen {
 		go func() {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"compress/gzip"
 	"contour/sim"
 	"crypto/rand"
@@ -32,8 +33,26 @@ type pcReport struct {
 	Slot, Team int
 	Faction    string
 	Windows    []frameMetric
-	lastRun    int
+	// Local-only derived coverage. Old wire messages and uploaded report
+	// schema have no such field. These are observed endpoint ticks, not an
+	// estimate of when a client started capturing frames.
+	LocalObservation *metricObservation `json:",omitempty"`
+	lastRun          int
 }
+
+type observedMetricWindow struct {
+	ObservedFromTick, ObservedThroughTick int
+	ContinuityBreak                       bool `json:",omitempty"`
+}
+
+type metricObservation struct {
+	EarliestObservedTick, LatestObservedTick int
+	DroppedWindows                           int
+	Windows                                  []observedMetricWindow // one per retained report window
+}
+
+const maxMetricWindows = 480
+
 type matchReport struct {
 	ID, Version, Map, Mode, Objective                 string
 	Ticks, Bots, Humans, Winner, MaxStepUS, SlowSteps int
@@ -182,6 +201,26 @@ func (r *room) addMetric(m *matchReport, p *seat, x frameMetric, separate bool) 
 		pc = &pcReport{Slot: id, Team: p.player.Team, Faction: faction}
 		m.PCs[id] = pc
 	}
+	// Start/end can only be derived from received endpoint ticks. Do not
+	// infer a start from wall milliseconds: pause, reconnect and packet
+	// coalescing make that inaccurate.
+	if pc.LocalObservation == nil {
+		pc.LocalObservation = &metricObservation{
+			EarliestObservedTick: x.Tick, LatestObservedTick: x.Tick,
+		}
+		// Defensive compatibility if a caller has an earlier in-memory
+		// report without coverage. Do not invent starts for those windows.
+		for _, old := range pc.Windows {
+			pc.LocalObservation.EarliestObservedTick = min(pc.LocalObservation.EarliestObservedTick, old.Tick)
+			pc.LocalObservation.LatestObservedTick = max(pc.LocalObservation.LatestObservedTick, old.Tick)
+			pc.LocalObservation.Windows = append(pc.LocalObservation.Windows, observedMetricWindow{
+				ObservedFromTick: old.Tick, ObservedThroughTick: old.Tick,
+			})
+		}
+	}
+	observation := pc.LocalObservation
+	observation.EarliestObservedTick = min(observation.EarliestObservedTick, x.Tick)
+	observation.LatestObservedTick = max(observation.LatestObservedTick, x.Tick)
 	// Combine only adjacent slices of the same continuous backing geometry.
 	// Store no ephemeral client run ID or feed identity in the report.
 	n, run := len(pc.Windows), x.Run
@@ -200,14 +239,24 @@ func (r *room) addMetric(m *matchReport, p *seat, x frameMetric, separate bool) 
 			a.Objects = max(a.Objects, x.Objects)
 			a.RTT = max(a.RTT, x.RTT)
 			a.Tick = x.Tick
+			seen := &observation.Windows[n-1]
+			seen.ObservedFromTick = min(seen.ObservedFromTick, x.Tick)
+			seen.ObservedThroughTick = max(seen.ObservedThroughTick, x.Tick)
 			return
 		}
 	}
-	if n >= 480 {
+	if n >= maxMetricWindows {
 		pc.Windows = pc.Windows[1:]
+		observation.Windows = observation.Windows[1:]
+		observation.DroppedWindows++
 	}
+	breaksContinuity := n > 0 && (separate || pc.lastRun != run)
 	pc.lastRun = run
 	pc.Windows = append(pc.Windows, x)
+	observation.Windows = append(observation.Windows, observedMetricWindow{
+		ObservedFromTick: x.Tick, ObservedThroughTick: x.Tick,
+		ContinuityBreak: breaksContinuity,
+	})
 }
 func (r *room) finishReport(finished bool) {
 	m := r.report
@@ -294,13 +343,117 @@ func (s *reportStore) save(m *matchReport) error {
 	}
 	return os.Rename(path+".tmp", path)
 }
+
+// Inspect only the existing bounded local report spool before upload.
+// If no new local observation metadata is present, transmit the original
+// gzip byte stream unchanged. Otherwise remove only that local field from
+// the raw JSON so every old value/key stays the same; reject unexpected
+// new report/seat/window keys rather than accidentally uploading them.
+// No additional requests, destination, credential or identity is created.
+const maxLegacyReportJSON = 4 << 20
+
+func legacyUploadBody(f *os.File) (io.Reader, error) {
+	z, err := gzip.NewReader(f)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := io.ReadAll(io.LimitReader(z, maxLegacyReportJSON+1))
+	if closeErr := z.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > maxLegacyReportJSON {
+		return nil, fmt.Errorf("report exceeds legacy inspection bound")
+	}
+	var root map[string]json.RawMessage
+	if err = json.Unmarshal(raw, &root); err != nil {
+		return nil, err
+	}
+	var pcs map[string]json.RawMessage
+	if err = json.Unmarshal(root["PCs"], &pcs); err != nil {
+		return nil, err
+	}
+	fields := make(map[string]map[string]json.RawMessage, len(pcs))
+	strip := false
+	for slot, payload := range pcs {
+		var seat map[string]json.RawMessage
+		if err = json.Unmarshal(payload, &seat); err != nil || seat == nil {
+			return nil, fmt.Errorf("invalid report seat")
+		}
+		if _, has := seat["LocalObservation"]; has {
+			strip = true
+			delete(seat, "LocalObservation")
+		}
+		fields[slot] = seat
+	}
+	if !strip {
+		if _, err = f.Seek(0, io.SeekStart); err != nil {
+			return nil, err
+		}
+		return f, nil
+	}
+	for key := range root {
+		switch key {
+		case "ID", "Version", "Map", "Mode", "Objective", "Ticks", "Bots", "Humans", "Winner", "MaxStepUS", "SlowSteps", "Finished", "PCs", "Scores", "Timing":
+		default:
+			return nil, fmt.Errorf("non-legacy report field")
+		}
+	}
+	for slot, seat := range fields {
+		for key := range seat {
+			switch key {
+			case "Slot", "Team", "Faction", "Windows":
+			default:
+				return nil, fmt.Errorf("non-legacy seat field")
+			}
+		}
+		var windows []map[string]json.RawMessage
+		if err = json.Unmarshal(seat["Windows"], &windows); err != nil {
+			return nil, err
+		}
+		for _, window := range windows {
+			for key := range window {
+				switch key {
+				case "Round", "Quality", "Lite", "Tick", "Width", "Height", "Objects", "Frames", "MS", "Slow", "Stalls", "Worst", "Draw", "MaxDraw", "RTT", "DPRMilli":
+				default:
+					return nil, fmt.Errorf("non-legacy window field")
+				}
+			}
+		}
+		pcs[slot], err = json.Marshal(seat)
+		if err != nil {
+			return nil, err
+		}
+	}
+	root["PCs"], err = json.Marshal(pcs)
+	if err != nil {
+		return nil, err
+	}
+	var compressed bytes.Buffer
+	writer := gzip.NewWriter(&compressed)
+	err = json.NewEncoder(writer).Encode(root)
+	if closeErr := writer.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &compressed, nil
+}
+
 func (s *reportStore) send(path string) error {
 	f, e := os.Open(path)
 	if e != nil {
 		return e
 	}
 	defer f.Close()
-	req, e := http.NewRequest("POST", s.endpoint, f)
+	body, e := legacyUploadBody(f)
+	if e != nil {
+		return e // fail closed; retain the report in the existing spool
+	}
+	req, e := http.NewRequest("POST", s.endpoint, body)
 	if e != nil {
 		return e
 	}

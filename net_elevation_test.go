@@ -146,7 +146,7 @@ func TestHeightReplayStaticAndLegacy(t *testing.T) {
 			at := time.Now()
 			initial := n.get(h.Token)
 			round := initial.Round
-			if (initial.Game.Elevation != "") != (board == "quarry") || len(initial.Game.BaseSites) != 16 {
+			if (initial.Game.Elevation != "") != (board == "quarry" || board == "ring") || len(initial.Game.BaseSites) != 16 {
 				t.Fatal("height scope")
 			}
 			var expected []*sim.State

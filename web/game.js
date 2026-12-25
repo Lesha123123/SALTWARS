@@ -1,4 +1,4 @@
-import {lite,graphicsFor,preferredQuality,setQualityPreference,setEdition as chooseEdition} from './edition.js';
+import {lite,graphicsFor,fieldPixelRatio,createDetailGovernor,preferredQuality,setQualityPreference,setEdition as chooseEdition} from './edition.js';
 import {shotTime,isSupportEffect,supportLifetime} from './combat.js';
 import {TITLE,objectiveNames} from './lore.js';
 import { crest,hullPortrait } from './faction-visual.js';
@@ -7,7 +7,7 @@ import { Battlefield, actorBlend, buildKinds, buildings, mobiles, compactName, r
 
 const fallback=legacyPlayerColor;
 const isBroodBody=e=>e?.kind==='bastion_larva'||e?.kind==='bastion_cocoon';
-const things={bastion_larva:'Свободная личинка',bastion_cocoon:'Выращивание',bastion_tumor:'Распространение слизи',bastion_carrier:'Летающая вместимость',node:'Поддержка',lab:'Спецздание',rocket:'Ракетчик',star:'Поддержка',borer:'Осада',nurse:'Лечение',bastion_pair:'Богомол + Скарабей',shield:'Прикрытие звена',hq:'Командный узел',yard:'Производство',depot:'Экономика',tower:'Оборона',worker:'Экономика',scout:'Разведка',guard:'Лёгкий бой',heavy:'Тяжёлый бой',suppressor:'Дальняя поддержка',repairer:'Поддержка',interceptor:'Перехват',observer:'Дальний обзор',bulwark:'Удержание',guide:'Поддержка движения',pulse:'Огневая поддержка',relay:'Цель',ore:'Ресурс'};
+const things={bastion_larva:'Свободная личинка',bastion_cocoon:'Выращивание',bastion_tumor:'Распространение слизи',bastion_carrier:'Вместимость и обзор',node:'Поддержка',lab:'Спецздание',rocket:'Ракетчик',star:'Поддержка',borer:'Осада',nurse:'Лечение',bastion_pair:'Богомол + Скарабей',shield:'Прикрытие звена',hq:'Командный узел',yard:'Производство',depot:'Экономика',tower:'Оборона',worker:'Экономика',scout:'Разведка',guard:'Лёгкий бой',heavy:'Тяжёлый бой',suppressor:'Дальняя поддержка',repairer:'Поддержка',interceptor:'Перехват',observer:'Дальний обзор',bulwark:'Удержание',guide:'Поддержка движения',pulse:'Огневая поддержка',relay:'Цель',ore:'Ресурс'};
 const opText={siphon:'Поставить Сифон',relocate:'Переезд',patrol:'Патруль',move:'Движение',attack:'Атака',assault:'Штурм',mine:'Нюхать соль',stop:'Стоп',hold:'Держать позицию',ping:'Метка',rally:'Точка сбора'};
 const bastionCoverLabels={near:['Под щитом','Прикрытие действует'],apart:['Вне щита','Звено разошлось'],lost:['Без пары','Напарник потерян']};
 const contextReceiptNames={move:'Движение',mine:'Нюхать соль',attack:'Атака',assault:'Штурм',rally:'Точка сбора',support:'Сопровождение'};
@@ -53,6 +53,19 @@ const noIdleText='Нет свободных рабочих';
 const guardedWorkerOrders=new Set(['move','assault','mine','build','stop','hold']);
 const trainKinds=['worker','siphon','scout','bulwark','guide','pulse','guard','heavy','repairer','interceptor','observer','suppressor','bastion_pair','rocket','star','borer','nurse','spider_pair'];
 const productionKeys=['Q','W','R','T','Y','I'];
+// New brood choices must not change existing hotkeys. E is reserved for
+// the pair when only producers/larvae are selected; workers keep Mine.
+export function productionRoster(available){
+ const can=new Set(available),options=trainKinds.filter(k=>k!=='spider_pair'&&can.has(k))
+  .map((kind,i)=>({kind,key:productionKeys[i]||''}));
+ if(can.has('spider_pair')){
+  const index=options.findIndex(o=>o.kind==='scout');
+  options.splice(index<0?options.length:index+1,0,{kind:'spider_pair',key:'E'});
+ }
+ return options;
+}
+function hasLiveResearch(tech,research){return !!tech&&['available','researching'].includes(research?.state);}
+function hasOrderDetails(prod){return prod.some(b=>orderCount(b)>0||b.rally);}
 const productionRoles={rocket:'Залп по площади',star:'Заряд щита',borer:'Осада',nurse:'Лечение',bastion_pair:'Богомол + Скарабей',worker:'Добыча',scout:'Разведка',bulwark:'Оборона',guide:'Ускорение',pulse:'Замедление',
  guard:'Против лёгких',heavy:'Осада',repairer:'Ремонт',interceptor:'Перехват',observer:'Обзор',suppressor:'Дальний огонь'};
 function rangeLabel(spec){
@@ -81,6 +94,12 @@ export function irisConstructionWarning(info){
  if(!flow||flow.state==='idle'||flow.state==='full')return '';
  if(flow.state==='paused')return `Стройки: ${flow.sites}. Нет Ткачей, стройка приостановлена. Восстановите хотя бы одного Ткача.`;
  return `Ткачи: ${flow.workers} · стройки: ${flow.sites} · мощность каждой ${flow.tempo}%.`;
+}
+// The public rule supplies the Standard construction radius; Classic has no
+// override. An unfinished mobile hull still cannot scout for its owner.
+export function selectionSight(spec,build,constructionSight=0){
+ if(!constructionSight||build>=1||!spec.sight)return spec.sight||0;
+ return spec.speed>0?0:Math.min(spec.sight,constructionSight);
 }
 // Show counts even at normal capacity. With no consumers the flow has
 // no rate; zero is reserved for a real blocked construction.
@@ -163,6 +182,42 @@ const guides=[
  {title:'Займите точку контроля',text:'Щёлкните правой кнопкой по ромбу на миникарте. Оставьте разведчика в круге точки контроля.',touch:'Нажмите «Приказ» и коснитесь ромба на миникарте. Оставьте разведчика в круге точки контроля.',kind:'relay'},
 ];
 const safe=x=>String(x??'').replace(/[&<>"']/g,y=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[y]));
+// Shared live technology/specialization metadata comes from StandardRules.
+// Old saved rules have Upgrade/Unlock only; those remain a compatible fallback.
+export function researchTooltipData(entry,key,status,display,extra=''){
+ const refs=Array.isArray(entry.affected)?entry.affected:[entry.upgrade,entry.unlock].filter(Boolean).map(kind=>({kind}));
+ const affected=[],seen=new Set();
+ for(const r of refs.slice(0,18)){
+  if(!r||typeof r.kind!=='string'||! /^[a-z_]+$/.test(r.kind)||r.mod!==undefined&&(typeof r.mod!=='string'||! /^[a-z_]+$/.test(r.mod)))continue;
+  const id=r.kind+':'+(r.mod||'');if(seen.has(id))continue;seen.add(id);
+  const label=String(display(r.kind,r.mod)||r.kind),base=String(display(r.kind)||r.kind);
+  affected.push({kind:r.kind,...(r.mod?{mod:r.mod}:{}),name:label,...(label!==base?{aliases:[base]}:{})});
+ }
+ const num=v=>Number.isFinite(v)?v.toLocaleString('ru-RU'):'—';
+ const meta=[entry.cost===0?'Бесплатно':`${num(entry.cost)} соли`,entry.seconds===0?'Сразу':`${num(entry.seconds)} с`].join(' · ');
+ return {title:String(entry.name||''),key:key||'',meta,body:String(entry.desc||''),extra,status:status||'',affected};
+}
+export function researchDescriptionMarkup(body,affected){
+ // Never inject strings from the rules into HTML. Highlight the matching
+ // word (including common Russian inflections), not the entire sentence.
+ const names=affected.flatMap(a=>[a.name,...(a.aliases||[])]).filter(x=>typeof x==='string').map(x=>x.toLocaleLowerCase('ru-RU'));
+ const terms=names.map(n=>({word:n,stem:n.replace(/[аяоеьй]$/u,'')}));
+ const ending=/^(?:|а|я|у|ю|е|о|и|ы|ов|ев|ей|ем|ом|ам|ям|ах|ях|ами|ями|ью|ей|ой|ую|ой|их|ых|им|ым)$/u;
+ let last=0,out='';
+ for(const m of String(body||'').matchAll(/[\p{L}]+(?:[-‑][\p{L}]+)*/gu)){
+  out+=safe(body.slice(last,m.index));const word=m[0].toLocaleLowerCase('ru-RU');
+  const highlight=terms.some(t=>word===t.word||t.stem.length>=2&&word.startsWith(t.stem)&&ending.test(word.slice(t.stem.length)));
+  out+=highlight?`<strong>${safe(m[0])}</strong>`:safe(m[0]);last=m.index+m[0].length;
+ }
+ return out+safe(String(body||'').slice(last));
+}
+export function researchAffectedIcon(kind,faction,mod,width){
+ // The deployed tumor has its own existing art sheet; a larva uses the
+ // same small organic ellipse/three ridges as the live in-game body.
+ if(faction==='bastion'&&width>89&&kind==='bastion_tumor')return '<span class="fc-portrait fc-actual-tumor" aria-hidden="true"></span>';
+ if(faction==='bastion'&&kind==='bastion_larva')return '<svg class="fc-actual-larva" width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><ellipse cx="16" cy="17" rx="13" ry="9" fill="#344c2d" stroke="#243822" stroke-width="2"/><ellipse cx="16" cy="15" rx="11" ry="7" fill="#83a15a"/><ellipse cx="10.5" cy="15" rx="2.5" ry="5" fill="#adc878"/><ellipse cx="16" cy="15" rx="2.5" ry="5.5" fill="#b7ce80"/><ellipse cx="21.5" cy="15" rx="2.5" ry="4.4" fill="#9cb76a"/><circle cx="7.5" cy="14" r="1" fill="#c5dc92"/></svg>';
+ return hullPortrait(kind,faction,mod,width)||icon(kind);
+}
 const clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
 const later=(fn,ms)=>setTimeout(fn,ms);
 const storage={get(k){try{return localStorage.getItem('contour-v2-game-'+k);}catch{return null;}},set(k,v){try{localStorage.setItem('contour-v2-game-'+k,v);}catch{}}};
@@ -384,8 +439,31 @@ export function forbiddenSlimeAt(s,x,y,r){
    if(cells[j*s.w+i]&&s.fog?.[j*s.w+i]==='2'&&circleCoversCell(x,y,r,i,j))return true;
  return false;
 }
-function buildPlacement(s,x,y,kind,rules,objectives,you=0,selected=new Set()){
- const planned=s.w>89;
+let occupancyKey=null,occupancySize=0,occupancyMask=null;
+function blockedBuildCells(s){
+ const raw=s.buildBlocked,n=s.w*s.h;
+ if(s.w<=89||typeof raw!=='string')return null;
+ if(raw===occupancyKey&&n===occupancySize)return occupancyMask;
+ occupancyKey=raw;occupancySize=n;const result=occupancyMask=new Uint8Array(n);
+ for(const run of raw.split(';')){
+  if(!run)continue;const [a,len]=run.split(',').map(Number);
+  if(Number.isSafeInteger(a)&&Number.isSafeInteger(len)&&a>=0&&len>0&&a+len<=n)result.fill(1,a,a+len);
+ }
+ return result;
+}
+// Exact own paid target. A helper is not a fresh placement and is allowed
+// before cost/footprint checks, matching the server's ordinary build command.
+export function hasPaidBuild(s,kind,you,x,y){
+ if(s?.w<=89||!you||!buildKinds.includes(kind))return false;
+ const any=x===undefined&&y===undefined;
+ const same=o=>any||Math.floor(o.x)===Math.floor(x)&&Math.floor(o.y)===Math.floor(y);
+ const planned=o=>o?.op==='build'&&o.kind===kind&&same(o);
+ return s.entities.some(e=>e.owner===you&&e.hp>0&&
+  (e.kind===kind&&e.build<1&&same(e)||planned(e.plan)||e.nextOrders?.some(planned)));
+}
+export function buildPlacement(s,x,y,kind,rules,objectives,you=0,selected=new Set()){
+ const planned=s.w>89, occupied=blockedBuildCells(s);
+ if(hasPaidBuild(s,kind,you,x,y))return 'open';
  const frame=radius(kind,rules),foundation=frame+.18;
  const hqRadius=rules?.kinds?.hq?.radius||1.25,oreRadius=rules?.kinds?.ore?.radius||.71;
  if(!buildInBounds(s,x,y,foundation))return 'blocked';
@@ -397,10 +475,14 @@ function buildPlacement(s,x,y,kind,rules,objectives,you=0,selected=new Set()){
  }else if(!hasBuildSight(s,x,y,foundation,hqRadius,oreRadius))return 'unseenSite';
  if(forbiddenSlimeAt(s,x,y,foundation))return 'slime';
  if(!buildGroundFits(s,x,y,foundation))return 'blocked';
+ if(occupied){
+  for(let j=Math.floor(y-foundation);j<=Math.floor(y+foundation);j++)for(let i=Math.floor(x-foundation);i<=Math.floor(x+foundation);i++)
+   if(occupied[j*s.w+i]&&circleCoversCell(x,y,foundation,i,j))return 'blocked';
+ }
  const reach=frame+.65,clearance=buildApproachRadius;
  const solids=[];
  for(const e of s.entities){
-  if(e.hp<=0||e.kind==='relay'||e.kind==='bastion_carrier'||planned&&movableBuildOccupant(e,you,selected))continue;
+  if(e.hp<=0||e.kind==='relay'||e.kind==='bastion_carrier'||planned&&movableBuildOccupant(e,you,selected)||occupied&&!mobiles.has(e.kind)&&!isBroodBody(e))continue;
   const dx=x-e.x,dy=y-e.y,d2=dx*dx+dy*dy,er=radius(e.kind,rules);
   const footprint=foundation+er;
   if(d2<footprint*footprint)return 'blocked';
@@ -415,7 +497,7 @@ function buildPlacement(s,x,y,kind,rules,objectives,you=0,selected=new Set()){
   if(dx*dx+dy*dy<relayMargin*relayMargin)return 'relay';
  }
  if(planned){
-  if((s.placementBlocks||[]).some(e=>(e.x-x)**2+(e.y-y)**2<(foundation+e.radius)**2))return 'blocked';
+  if(!occupied&&(s.placementBlocks||[]).some(e=>(e.x-x)**2+(e.y-y)**2<(foundation+e.radius)**2))return 'blocked';
   return 'open'; // approach and final occupancy are checked on arrival
  }
  let open=0,unknown=0;
@@ -468,29 +550,30 @@ function collisionInBuildCell(x,y,r,block,i,j){
 }
 export function buildCells(s,x,y,kind,rules,objectives,you=0,selected=new Set()){
  const planned=s.w>89;
- const r=radius(kind,rules)+.18,obstacles=[],cells=[],deny=forbiddenCells(s);
+ const r=radius(kind,rules)+.18,obstacles=[],cells=[],deny=forbiddenCells(s),occupied=blockedBuildCells(s),shared=hasPaidBuild(s,kind,you,x,y);
  const seen=(i,j)=>s.fog?.[j*s.w+i]==='2';
  const add=(bx,by,br)=>{
   if((bx-x)**2+(by-y)**2<(r+br)**2)obstacles.push({x:bx,y:by,r:br});
  };
  for(const e of s.entities){
-  if(e.hp<=0||e.kind==='relay'||e.kind==='bastion_carrier'||planned&&movableBuildOccupant(e,you,selected)||!seen(Math.floor(e.x),Math.floor(e.y))&&e.owner!==you)continue;
+  if(e.hp<=0||e.kind==='relay'||e.kind==='bastion_carrier'||planned&&movableBuildOccupant(e,you,selected)||!seen(Math.floor(e.x),Math.floor(e.y))&&e.owner!==you||occupied&&!mobiles.has(e.kind)&&!isBroodBody(e))continue;
   // wirePos floors each axis to .01. A starting HQ is not necessarily
   // centred: only buildings placed by the build command are exact.
   const anchored=e.kind!=='hq'&&buildings.has(e.kind);
   add(e.x,e.y,radius(e.kind,rules)-(anchored?0:buildWireUncertainty));
  }
- if(planned)for(const e of s.placementBlocks||[])add(e.x,e.y,e.radius);
+ if(planned&&!occupied)for(const e of s.placementBlocks||[])add(e.x,e.y,e.radius);
  // The exclusion zone is public, but diagonal station coordinates are
  // also floored. Do not mark a cell that only grazes the wire position.
  for(const e of objectives)add(e.x,e.y,radius('relay',rules)+.85-buildWireUncertainty);
  for(let j=Math.floor(y-r);j<=Math.floor(y+r);j++){
   for(let i=Math.floor(x-r);i<=Math.floor(x+r);i++){
    if(!circleCoversCell(x,y,r,i,j))continue;
+   if(shared){cells.push({x:i,y:j,blocked:false,unknown:false});continue;}
    const outside=i<0||j<0||i>=s.w||j>=s.h;
    const unknown=!outside&&(planned?s.fog?.[j*s.w+i]==='0':!seen(i,j));
    const heightBlocked=!outside&&elevationBlocksCell(s,x,y,i,j);
-   const blocked=outside||heightBlocked||planned&&unknown||!unknown&&(s.terrain?.[j*s.w+i]==='#'||seen(i,j)&&!!deny?.[j*s.w+i]||obstacles.some(e=>collisionInBuildCell(x,y,r,e,i,j)));
+   const blocked=outside||heightBlocked||planned&&unknown||!outside&&!!occupied?.[j*s.w+i]||!unknown&&(s.terrain?.[j*s.w+i]==='#'||seen(i,j)&&!!deny?.[j*s.w+i]||obstacles.some(e=>collisionInBuildCell(x,y,r,e,i,j)));
    cells.push({x:i,y:j,blocked,unknown});
   }
  }
@@ -541,7 +624,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   <canvas class="game-scene" tabindex="0" aria-label="Игровое поле. Выделите юнит щелчком или группу рамкой. Правая кнопка отдаёт приказ."></canvas>
   <div class="game-mesh" aria-hidden="true"></div>
   <div class="game-entity-tip" data-entity-tip hidden></div>
-  <div class="game-purchase-tip" data-purchase-tip aria-hidden="true" hidden><strong></strong><b></b><span></span><small></small><em></em></div>
+  <div class="game-purchase-tip" data-purchase-tip aria-hidden="true" hidden><strong></strong><b></b><span></span><small></small><em></em><div class="game-purchase-affected" hidden></div></div>
   <header class="game-top">
    <div class="game-mission"><span class="game-mission-emblem" aria-hidden="true">${crest(flag,26)||icon('relay')}</span><div><span class="game-overline">${safe(arena?TITLE.toUpperCase():'ВЫ')} <i></i> ${safe(arena?'СТЫЧКА':flagName?.toUpperCase()||'ОПЕРАЦИЯ')}</span><h2 data-field="map">Плато</h2></div></div>
    <div class="game-economy" aria-label="${arena?'Время боя':'Ресурсы и время'}">
@@ -629,24 +712,8 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
  const latestMark=Array(9).fill(-1);
  let active=snap,you=+snap?.you||0,state=null,quality=preferredQuality(),pendingSnap=null,worldSnap=null,worldArrival=0,helpDone=arena||storage.get('guide')==='done',stage=0,guideTarget=null;
  let placementToast='';
- // Scale only the battlefield when sustained frame times exceed the 40 FPS budget.
- let resolution=1,windowStart=0,perfFrames=0,slowFrames=0,fastWindows=0;
- function adaptResolution(now,gap){
-  if(!windowStart||gap>400||modal){windowStart=now;perfFrames=slowFrames=fastWindows=0;return;}
-  perfFrames++;if(gap>25)slowFrames++;
-  // React early only when many actors are visible AND several frames were slow.
-  const dense=painter.actors.length>155;
-  if(now-windowStart<(dense&&slowFrames>=5?330:800))return;
-  const fps=1000*perfFrames/(now-windowStart);
-  let next=resolution;
-  if(fps<47||slowFrames>perfFrames*.19){
-   fastWindows=0;next=Math.max(.56,resolution-(dense&&fps<44?.30:fps<36?.22:.12));
-  }else if(fps>56&&slowFrames<=1){
-   if(++fastWindows>=12){next=Math.min(1,resolution+.06);fastWindows=0;}
-  }else fastWindows=0;
-  windowStart=now;perfFrames=slowFrames=0;
-  if(Math.abs(resolution-next)>.001){resolution=next;resize();}
- }
+ // Under sustained load simplify decoration and effects, not the whole field.
+ const detail=createDetailGovernor();
  let toastTimer=0,frameId=0,lastFrame=0,lastMini=0,lastStats=0,lastCoord='',perf={fps:0,p95FrameMS:0,p95DrawMS:0},modal=null,oldFocus=null,lastThreat=null,touchOrders=false,scoresOpen=true,buildMenu=false,destroyed=false;
  let properties={selection:'',actions:'',queue:'',groups:'',rows:'',guide:'',feed:''};
  let woundTiles=[];
@@ -690,7 +757,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
  function canChoose(){return !!state&&!state.over&&!active?.disposition&&!state.scores?.some(s=>s.id===you&&s.out);}
  function canOrder(){return canChoose()&&!active?.pause?.paused;}
  const branches={hq:['mother','queen'],yard:['hatch','flesh'],depot:['glut','stomach'],tower:['acid','spike'],node:['fungus','nerve']};
- const changes={tumors:['Опухоли','Каждые 18 с до двух отростков, которые также дают слизь'],overgrowth:['Зарастание','Видимая особая слизь мешает врагам закладывать фундаменты'],carrier:['Носитель','Летает над скалами, 8 мест; без разведки и атаки'],uterus:['Утроба','12 мест и 410 HP, прежний урон сохраняется'],ridge:['Хребет','Дополнительный урон до трёх наземных целей по линии'],stinger:['Жало','Редкий дальний выстрел с частичным пробоем брони'],mother:['Прародительница','Два Муравья растут параллельно при заказе подряд. Быстрее возвращает слизь'],queen:['Королева','+240 здоровья и огонь по врагам'],hatch:['Рассадник','Два лёгких жука растут параллельно'],flesh:['Кузница плоти','Геркулесы получают +25% здоровья, растут дольше'],glut:['Обжора','+10% при сдаче соли'],stomach:['Желудок','+5 соли за гибель юнита поблизости'],acid:['Харкатель','Кислота по площади'],spike:['Игломёт','Дальность 7, урон 42, пробивает броню'],fungus:['Грибница','Удваивает скорость роста слизи'],nerve:['Нервный узел','Сигнал о движении под туманом на слизи'],line:['Конвейер','+25% к темпу производства'],armor:['Бронецех','+12,5% здоровья новым юнитам'],gate:['Щель','Выход подкреплений']};
+ const changes={tumors:['Опухоли','Каждые 18 с до двух отростков, которые также дают слизь'],overgrowth:['Зарастание','Видимая особая слизь мешает врагам закладывать фундаменты'],carrier:['Носитель','Летает над скалами, даёт 8 мест и обзор; не атакует'],uterus:['Утроба','12 мест и 410 HP, прежний урон сохраняется'],ridge:['Хребет','Бьёт по ряду наземных врагов. Удар задевает основную цель и до трёх других по прямой.'],stinger:['Жало','Редкий дальний выстрел с частичным пробоем брони'],mother:['Прародительница','Два Муравья растут параллельно при заказе подряд. Быстрее возвращает слизь'],queen:['Королева','+240 здоровья и огонь по врагам'],hatch:['Рассадник','Два лёгких жука растут параллельно'],flesh:['Кузница плоти','Геркулесы получают +25% здоровья, растут дольше'],glut:['Обжора','+10% при сдаче соли'],stomach:['Желудок','+5 соли за гибель юнита поблизости'],acid:['Харкатель','Кислота по площади'],spike:['Игломёт','Дальность 7, урон 42, пробивает броню'],fungus:['Грибница','Удваивает скорость роста слизи'],nerve:['Нервный узел','Сигнал о движении под туманом на слизи'],line:['Конвейер','+25% к темпу производства'],armor:['Бронецех','+12,5% здоровья новым юнитам'],gate:['Щель','Выход подкреплений']};
  function playsIris(){return !arena&&!!rules?.sites?.prism?.siphon&&players.get(you)?.faction==='prism';}
  function playsBastion(){return !!rules?.kinds?.bastion_pair&&players.get(you)?.faction==='bastion';}
  function getSpec(k,owner=you){
@@ -748,8 +815,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   if(document.hidden)return;
   const r=surface.getBoundingClientRect(),mr=mini.getBoundingClientRect();W=Math.max(1,r.width);H=Math.max(1,r.height);mw=Math.max(1,mr.width);mh=Math.max(1,mr.height);
   const device=window.devicePixelRatio||1,g=graphics[quality];
-  dpr=Math.min(g.ceiling,Math.max(g.scale,device*g.scale),Math.sqrt(g.pixels/(W*H)));
-  dpr=Math.min(dpr,Math.max(dpr*resolution,Math.min(1,540/H)));
+  dpr=fieldPixelRatio(W,H,device,g);
   miniDpr=Math.max(1,Math.min(1.5,device));
   const sw=Math.max(1,Math.round(W*dpr)),sh=Math.max(1,Math.round(H*dpr)),minW=Math.round(mw*miniDpr),minH=Math.round(mh*miniDpr);
   if(surface.width!==sw)surface.width=sw;if(surface.height!==sh)surface.height=sh;
@@ -1142,8 +1208,10 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
    // paints the new pennant only after the authoritative private snapshot.
    sendOrder({op:'rally',ids,...point,...(ore&&!playsIris()?{x:ore.x,y:ore.y,target:ore.id}:{})}).then(ok=>{if(ok&&forced&&mode===forced)setMode(null);});return;
   }
-  if(forced?.kind){const kind=forced.kind;if(!workers().length){toast('Для стройки нужен рабочий','warning');setMode(null);return;}const reason=locked('build',kind);if(reason){toast(reason,'warning');setMode(null);return;}
-   const site=snapped(p),{verdict,mixed}=placement(site,kind);
+  if(forced?.kind){const kind=forced.kind;if(!workers().length){toast('Для стройки нужен рабочий','warning');setMode(null);return;}
+   const site=snapped(p),shared=hasPaidBuild(state,kind,you,site.x,site.y),reason=locked('build',kind);
+   if(reason&&!(shared&&reason.startsWith('Не хватает'))){toast(reason,'warning');setMode(null);return;}
+   const {verdict,mixed}=placement(site,kind);
    if(verdict!=='open'){const text=buildWarning(verdict,mixed);toast(text,'warning');placementToast=text;return;}
    call({op:'build',ids:workers().map(e=>e.id),kind,...site,...(state.w>89?queued:{})},site).then(ok=>{if(ok&&mode===forced){buildMenu=false;setMode(null);}});return;
   }
@@ -1211,8 +1279,11 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
    purchaseTip.hidden=true;
    return;
   }
-  const lines=['Title','Meta','Body','Extra','Status'].map(key=>target.dataset['purchase'+key]);
-  const content=JSON.stringify(lines);
+  const lines=['Title','Meta','Body','Extra','Status'].map(key=>target.dataset['purchase'+key]||'');
+  const isResearch=target.dataset.purchaseResearch==='true',key=target.dataset.purchaseKey||'';
+  let affected=[];
+  if(isResearch){try{const raw=JSON.parse(target.dataset.purchaseAffected||'[]');if(Array.isArray(raw))affected=raw.slice(0,18);}catch{}}
+  const content=JSON.stringify([lines,key,affected,isResearch,target.getAttribute('aria-disabled')]);
   if(content!==purchaseContent){
    purchaseContent=content;
    lines.forEach((value,i)=>{
@@ -1220,6 +1291,17 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
     line.textContent=value;
     line.hidden=!value;
    });
+   purchaseTip.dataset.research=String(isResearch);
+   const row=purchaseTip.children[5];row.hidden=!affected.length;row.replaceChildren();
+   if(isResearch){
+    if(key){const shortcutLabel=document.createElement('kbd');shortcutLabel.textContent=key;purchaseTip.children[0].append(shortcutLabel);}
+    purchaseTip.children[2].innerHTML=researchDescriptionMarkup(lines[2],affected);
+    for(const e of affected){
+     const item=document.createElement('span');item.className='game-purchase-affected-item';item.title=e.name;
+     item.innerHTML=(researchAffectedIcon(e.kind,target.dataset.purchaseFaction,e.mod,state.w))+`<b>${safe(e.name)}</b>`;
+     row.append(item);
+    }
+   }
    purchaseTip.classList.toggle('is-unavailable',target.getAttribute('aria-disabled')==='true');
   }
   if(purchaseTip.hidden)purchaseTip.hidden=false;
@@ -1229,7 +1311,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   const width=purchaseTip.offsetWidth,height=purchaseTip.offsetHeight;
   const x=clamp(card.right-root.left-width,8,Math.max(8,root.width-width-8));
   const above=card.top-root.top-height-8,below=card.bottom-root.top+8;
-  const y=clamp(above>=8?above:below,8,Math.max(8,root.height-height-8));
+  const y=clamp(above>=8||isResearch?above:below,8,Math.max(8,root.height-height-8));
   purchaseTip.style.left=x+'px';
   purchaseTip.style.top=y+'px';
  }
@@ -1309,19 +1391,32 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   const draft=document.createElement('template');draft.innerHTML=html;
   patchProductionChildren(fields.actions,draft.content);
  }
- function purchaseAttrs(title,meta,body,extra,status){
-  return `aria-label="${safe(title)}" aria-description="${safe([meta,body,extra,status].filter(Boolean).join(' · '))}" data-purchase-title="${safe(title)}" data-purchase-meta="${safe(meta)}" data-purchase-body="${safe(body)}" data-purchase-extra="${safe(extra)}" data-purchase-status="${safe(status)}"`;
+ function purchaseAttrs(title,meta,body,extra,status,ariaExtra=''){
+  return `aria-label="${safe(title)}" aria-description="${safe([meta,body,ariaExtra,extra,status].filter(Boolean).join(' · '))}" data-purchase-title="${safe(title)}" data-purchase-meta="${safe(meta)}" data-purchase-body="${safe(body)}" data-purchase-extra="${safe(extra)}" data-purchase-status="${safe(status)}"`;
+ }
+ function specialization(f,id){
+  return state?.w>89?rules.specializations?.find(v=>v.faction===f&&v.id===id):null;
+ }
+ function specializationText(e){
+  const f=players.get(e.owner)?.faction,d=specialization(f,e.mod);
+  return d?.desc||changes[e.mod]?.[1];
+ }
+ function researchAttrs(entry,key,reason,extra=''){
+  const tip=researchTooltipData(entry,key,reason,(kind,mod)=>mod&&specialization(entry.faction,mod)?.name||name(kind),extra);
+  const accessible=tip.affected.length?'Затрагивает: '+tip.affected.map(e=>e.name).join(', '):'';
+  return purchaseAttrs(tip.title,tip.meta,tip.body,tip.extra,tip.status,accessible)+
+   ` data-purchase-research="true" data-purchase-key="${safe(tip.key)}" data-purchase-faction="${safe(entry.faction)}" data-purchase-affected="${safe(JSON.stringify(tip.affected))}"`;
  }
  function purchaseTime(s){return `${money(s.seconds)} с`;}
  function buildCard(kind,key){
-  const s=getSpec(kind),display=name(kind),reason=locked('build',kind),house=players.get(you)?.faction;
+  const s=getSpec(kind),display=name(kind),lock=locked('build',kind),helper=lock.startsWith('Не хватает')&&hasPaidBuild(state,kind,you),reason=helper?'':lock,house=players.get(you)?.faction;
   const gain=kind==='hq'?12:kind==='depot'?8:0;
   const drift=house==='drift'&&kind!=='hq'?'Готовое здание может переехать по прямой, если очередь пуста.':'';
   const kit=!arena&&state.w>89&&house==='drift'&&(kind==='hq'||kind==='yard');
   const noBrain=kit&&kind==='yard'&&!state.entities.some(e=>self(e)&&e.kind==='hq'&&e.hp>0&&e.build>=1);
   const extra=[drift,kit?'Время сборки указано без пути Курьера за комплектом и до площадки.':''].filter(Boolean).join(' ');
   const meta=[`Соль: ${money(s.cost)}`,`Время строительства: ${purchaseTime(s)}`,gain?`Места: +${gain}`:''].filter(Boolean).join(' · ');
-  const purchase=purchaseAttrs(display,meta,s.desc,extra,reason?`Недоступно: ${reason}`:noBrain?'Для запуска нужен готовый Мозг. Через Shift можно запланировать стройку.':'Нужны рабочий и свободная видимая площадка');
+  const purchase=purchaseAttrs(display,meta,s.desc,extra,reason?`Недоступно: ${reason}`:helper?'Можно помочь уже оплаченному строительству без повторной покупки.':noBrain?'Для запуска нужен готовый Мозг. Через Shift можно запланировать стройку.':'Нужны рабочий и свободная видимая площадка');
   return button('build:'+kind,kind,display,key,{price:s.cost,reason,active:mode?.kind===kind,purchase});
  }
  function productionCard(kind,reason=null,requires='',house=null,key="",prod=[]){
@@ -1332,15 +1427,15 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   const facilities=[...new Set(prod.map(e=>name(e.kind)))];
   const timing=prod.some(e=>e.mod==='line'||e.mod==='flesh'&&kind==='heavy'||e.mod==='mother'&&kind==='worker'||e.mod==='hatch'&&kind!=='heavy');
   const extra=[passive(s),facilities.length?`Выпуск: ${facilities.join(', ')}.`:'',timing?'С установленным модулем время выпуска может отличаться.':''].filter(Boolean).join(' ');
-  const action=kind==='siphon'?'Выберите видимую жилу у одного готового Истока':kind==='bastion_pair'?'ЛКМ: 1 звено (2 бойца). ПКМ: 3 звена (6 бойцов).':'ЛКМ: 1 заказ. ПКМ: 3 заказа.';
+  const action=kind==='spider_pair'?'ЛКМ или E: 2 Паука из одной личинки. Shift + E: 3 пары из трёх личинок.':kind==='siphon'?'Выберите видимую жилу у одного готового Истока':kind==='bastion_pair'?'ЛКМ: 1 звено (2 бойца). ПКМ: 3 звена (6 бойцов).':'ЛКМ: 1 заказ. ПКМ: 3 заказа.';
   const purchase=purchaseAttrs(display,`Соль: ${ore} · Места: ${slots} · ${house==='bastion'?'Время выращивания':'Время производства'}: ${purchaseTime(s)}`,
    [role,s.desc].filter(Boolean).join(' · '),extra,needs||action);
   const full=requires||reason?.label||'',short=requires?'Недоступно':reason?.compact||'';
   const detail=`<small${full?' class="game-production-reason"':' hidden'}><span${short?' class="game-production-reason-full"':''}>${safe(full)}</span><span class="game-production-reason-short"${short?'':' hidden'}>${safe(short)}</span></small>`;
   const seal=requires?'<svg class="game-production-lock" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="7" width="10" height="7" rx="1"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg>':'';
-  const content=`<span class="game-production-card-top">${house&&hullPortrait(kind,house)||icon(kind)}${key?shortcut(key):seal}</span><strong>${safe(display)}</strong>${!requires&&role?`<small class="game-production-role">${safe(role)}</small>`:''}<span class="game-production-cost"><span class="game-production-ore">${icon('oreUI')}<span>Соль</span><b>${ore}</b></span><span class="game-production-slots">${icon('pop')}<span>Места</span><b>${slots}</b></span></span>${detail}`;
+  const content=`<span class="game-production-card-top">${house&&hullPortrait(kind==='spider_pair'?'scout':kind,house)||icon(kind)}${key?shortcut(key):seal}</span><strong>${safe(display)}</strong>${!requires&&role?`<small class="game-production-role">${safe(role)}</small>`:''}<span class="game-production-cost"><span class="game-production-ore">${icon('oreUI')}<span>Соль</span><b>${ore}</b></span><span class="game-production-slots">${icon('pop')}<span>Места</span><b>${slots}</b></span></span>${detail}`;
   return requires?`<div class="game-production-card is-locked" role="button" tabindex="0" data-kind="${safe(kind)}" aria-disabled="true" ${purchase}>${content}</div>`:
-   `<button type="button" class="game-production-card${reason?' is-unavailable':''}" data-kind="${safe(kind)}" data-action="train:${safe(kind)}"${reason?' aria-disabled="true"':''} ${purchase}>${content}</button>`;
+   `<button type="button" class="game-production-card${reason?' is-unavailable':''}" data-kind="${safe(kind)}" data-action="train:${safe(kind)}"${key?` aria-keyshortcuts="${safe(key)}"`: ''}${reason?' aria-disabled="true"':''} ${purchase}>${content}</button>`;
  }
  function technologyLocks(prod,choices){
   const faction=players.get(you)?.faction,lockedKinds=new Map();
@@ -1361,41 +1456,53 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   return lockedKinds;
  }
  function researchPanel(tech,research,prod){
-  if(!tech||!research)return playsBastion()?'<p class="game-research-empty">Постройте Мутатор. Выберите здание и одну из двух эволюций.</p>':'<p class="game-research-empty">У выбранного здания нет исследования.</p>';
-  const stateName=research.state;
-  const reason=stateName==='available'?(tech.id==='bastion_symbiosis'&&prod.filter(e=>e.kind===tech.building&&e.build>=.999).length!==1?'Выберите один Яйцеклад':!prod.some(e=>e.kind===tech.building&&e.build>=.999&&!e.dismantling)?'Дождитесь окончания стройки':state.ore<tech.cost?`Не хватает ${money(tech.cost-state.ore)} соли`:''):'';
-  const tip=safe([tech.name,tech.desc,`${money(tech.cost)} соли`,`${money(tech.seconds)} с`,reason].filter(Boolean).join(' · '));
-  const control=stateName==='available'?`<button type="button" class="game-research-button${reason?' is-unavailable':''}" data-action="tech:${safe(tech.id)}"${reason?' aria-disabled="true"':''} title="${tip}" aria-label="${tip}">Исследовать ${shortcut('U')}</button>`:
-   stateName==='researching'?`<button type="button" class="game-research-button" data-action="tech-info" title="${tip}">Исследование <span data-research-percent></span></button><progress data-research-progress max="100" value="0" aria-label="Ход исследования"></progress>`:
-   '<strong class="game-research-complete">Изучено</strong>';
-  return `<div class="game-research-item" data-tech-state="${safe(stateName)}"><div class="game-research-emblem">${researchMark(tech.faction,tech.id)||icon('tech')}</div><div class="game-research-copy"><b>${safe(tech.name)}</b><p>${safe(tech.desc)}</p><span class="game-research-meta">${icon('oreUI')} <strong>${money(tech.cost)} соли</strong> <i></i> ${icon('clock')} <strong>${money(tech.seconds)} с</strong> <i></i> Не занимает места</span></div><div class="game-research-command">${control}<small${reason?' class="game-research-reason"':' hidden'}>${safe(reason)}</small></div></div>`;
+  if(!hasLiveResearch(tech,research))return '';
+  const stateName=research.state,available=stateName==='available';
+  const reason=available?(active?.pause?.paused?'Матч на паузе':tech.id==='bastion_symbiosis'&&prod.filter(e=>e.kind===tech.building&&e.build>=.999).length!==1?'Выберите один Яйцеклад':!prod.some(e=>e.kind===tech.building&&e.build>=.999&&!e.dismantling)?'Дождитесь окончания стройки':state.ore<tech.cost?`Не хватает ${money(tech.cost-state.ore)} соли`:''):'';
+  const purchase=researchAttrs(tech,available?'U':'',reason,available?'':'Исследование уже идёт');
+  return `<button type="button" class="game-research-item game-research-button${reason?' is-unavailable':''}" data-tech-state="${safe(stateName)}" data-action="${available?'tech:'+safe(tech.id):'tech-info'}"${reason?' aria-disabled="true"':''}${available?' aria-keyshortcuts="U"':''} ${purchase}>
+   <span class="game-research-emblem">${researchMark(tech.faction,tech.id)||icon('tech')}</span><span class="game-research-copy"><b>${safe(tech.name)}</b><span class="game-research-meta">${icon('oreUI')} <strong>${money(tech.cost)} соли</strong> <i></i> ${icon('clock')} <strong>${money(tech.seconds)} с</strong></span>${reason?`<small class="game-research-reason">${safe(reason)}</small>`:''}
+   ${available?'':`<span class="game-research-progress"><span data-research-percent></span><progress data-research-progress max="100" value="0" aria-label="Ход исследования"></progress></span>`}</span>${available?shortcut('U'):''}</button>`;
  }
  function productionPanel(prod,tech,research,commands){
   const choices=trainChoices(prod),locks=technologyLocks(prod,choices),house=players.get(you)?.faction;
-  const keyed=choices.slice(0,productionKeys.length),clickOnly=choices.slice(productionKeys.length);
-  const shortcuts=keyed.map((k,i)=>`<span title="${safe(productionKeys[i]+' · '+name(k))}">${shortcut(productionKeys[i])}</span>`).join('');
-  const keysTitle=keyed.map((k,i)=>productionKeys[i]+' — '+name(k)).concat(clickOnly.map(k=>name(k)+': мышь')).join(', ');
-  const cards=choices.map((k,i)=>{
+  const options=productionRoster(choices),keyed=options.filter(o=>o.key),clickOnly=options.filter(o=>!o.key).map(o=>o.kind);
+  const shortcuts=keyed.map(({kind,key})=>`<span title="${safe(key+' · '+name(kind))}">${shortcut(key)}</span>`).join('');
+  const keysTitle=options.map(({kind,key})=>name(kind)+': '+(key||'мышь')).join(', ');
+  const cards=options.map(({kind:k,key})=>{
    const eligible=prod.filter(e=>canProduce(e,k));
    const usable=eligible.filter(e=>!e.moving&&!e.morph&&!e.dismantling);
    const stalled=!usable.length&&eligible.length?(eligible.every(e=>e.dismantling)?{text:'Постройка разбирается',label:'Разборка'}:{text:'Дождитесь окончания переезда или эволюции',label:'Здание занято'}):null;
-   return productionCard(k,stalled||actionLock('train',k,usable),'',house,productionKeys[i],eligible);
+   return productionCard(k,stalled||actionLock('train',k,usable),'',house,key,eligible);
   }).join('')+
    [...locks].map(([k,requirement])=>productionCard(k,null,requirement,house)).join('');
   return `<div class="game-production-shortcuts" aria-label="Быстрые клавиши производства">
-   <div class="game-production-bindings" title="${safe(keysTitle)}" aria-label="${safe(keysTitle)}"><span class="game-production-binding-label">ЛКМ ×1 · ПКМ ×3</span>${shortcuts}<span class="game-production-series" data-train-series title="${house==='bastion'&&rules.production?.bastion?'Серия из трёх требует трёх свободных личинок, соль и места.':choices.includes('bastion_pair')?'Shift + клик или Shift + клавиша карточки: 3 одинаковых заказа. Каждое звено состоит из двух юнитов. Нужны соль, места и слоты на все заказы.':'Shift + клик по карточке или Shift + её клавиша: заказать 3 юнита одним приказом. Нужны соль, места и слоты на всех троих.'}">Shift ×3</span>${clickOnly.length?`<span class="game-production-mouse">${clickOnly.length===1?safe(name(clickOnly[0])):'Остальные'}: мышь</span>`:''}</div>
+   <div class="game-production-bindings"${choices.length?'':' hidden'} title="${safe(keysTitle)}" aria-label="${safe(keysTitle)}"><span class="game-production-binding-label">ЛКМ ×1 · ПКМ ×3</span>${shortcuts}<span class="game-production-series" data-train-series title="${house==='bastion'&&rules.production?.bastion?'Серия из трёх требует трёх свободных личинок, соль и места.':choices.includes('bastion_pair')?'Shift + клик или Shift + клавиша карточки: 3 одинаковых заказа. Каждое звено состоит из двух юнитов. Нужны соль, места и слоты на все заказы.':'Shift + клик по карточке или Shift + её клавиша: заказать 3 юнита одним приказом. Нужны соль, места и слоты на всех троих.'}">Shift ×3</span>${clickOnly.length?`<span class="game-production-mouse">${clickOnly.length===1?safe(name(clickOnly[0])):'Остальные'}: мышь</span>`:''}</div>
    <div class="game-production-commands">${commands}</div></div>
-   <section id="production-units-panel" class="game-production-units" role="tabpanel" aria-labelledby="production-units-tab" data-count="${choices.length+locks.size}">${cards}</section>
-   <section id="production-research-panel" class="game-production-research" data-field="research" role="tabpanel" aria-labelledby="production-research-tab" hidden>${researchPanel(tech,research,prod)}</section>`;
+   ${cards?`<section id="production-units-panel" class="game-production-units" role="tabpanel" aria-labelledby="production-units-tab" data-count="${choices.length+locks.size}">${cards}</section>`: ''}
+   ${hasLiveResearch(tech,research)?`<section id="production-research-panel" class="game-production-research" data-field="research" role="tabpanel" aria-labelledby="production-research-tab" hidden>${researchPanel(tech,research,prod)}</section>`: ''}`;
  }
  function syncProductionTabs(){
   const tabs=fields['production-tabs'];
-  if(!tabs||tabs.hidden)return;
+  if(!tabs)return;
+  const units=fields.actions.querySelector('#production-units-panel'),research=fields.actions.querySelector('#production-research-panel');
+  if(!units)productionTab='research';else if(!research)productionTab='units';
   properties.productionTab=productionTab;
-  for(const id of ['units','research']){
-   const on=productionTab===id,tab=tabs.querySelector('#production-'+id+'-tab'),panel=fields.actions.querySelector('#production-'+id+'-panel');
-   tab?.setAttribute('aria-selected',String(on));if(panel)panel.hidden=!on;
+  // A single pane is content, not a tab switcher. Never leave an empty
+  // selected research pane behind after the server marks the tech complete.
+  const both=!!(units&&research),returnFocus=!both&&tabs.contains(document.activeElement);
+  tabs.hidden=!both;
+  for(const [id,panel] of [['units',units],['research',research]]){
+   const on=!!panel&&productionTab===id,tab=tabs.querySelector('#production-'+id+'-tab');
+   if(tab){tab.hidden=!panel;tab.setAttribute('aria-selected',String(on));}
+   if(panel){
+    panel.hidden=!on;
+    panel.setAttribute('role',both?'tabpanel':'region');
+    if(both){panel.setAttribute('aria-labelledby','production-'+id+'-tab');panel.removeAttribute('aria-label');}
+    else{panel.removeAttribute('aria-labelledby');panel.setAttribute('aria-label',id==='units'?'Юниты':'Исследование');}
+   }
   }
+  if(returnFocus)(fields.actions.querySelector('button:not([aria-disabled=true])')||surface).focus({preventScroll:true});
  }
  function woundTier(e){
   if(!self(e)||!mobiles.has(e.kind)||!Number.isFinite(e.maxHp)||e.maxHp<=0||!Number.isFinite(e.hp)||e.hp<=0)return -1;
@@ -1429,9 +1536,11 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
  function hudSelection(es){const e=es[0];if(!e)return `<div class="game-idle-card"><span class="game-idle-glyph">${icon('frame')}</span><div><strong>Выберите юнит или здание</strong><small>Щёлкните по объекту или обведите отряд рамкой. Удерживайте Shift, чтобы дополнить выбор.</small></div></div>`;
   if(es.length===1){const ink=e.kind==='ore'?'#ffdc9a':sideColor(e.owner), mine=self(e), player=players.get(e.owner), stat=things[e.kind]||'Модуль';const ownText=e.owner?(mine?'Ваш сектор':allied(e.owner)?'Союзник':'Противник'):(e.kind==='ore'?'Добыча':e.kind==='relay'?'Нейтральный':'Сигнатура');const hp=e.kind!=='ore'&&e.kind!=='relay'&&e.maxHp>0;
    const rawSpec=getSpec(e.kind,e.owner),spec={...rawSpec,range:e.attackRangeOverride||rawSpec.range,damage:e.attackDamageOverride||rawSpec.damage},fac=(rules.factions||[]).find(v=>v.id===player?.faction)?.name;
-   const note=passive(spec)?passive(spec)+'. '+spec.desc:e.kind==='ore'?crewHelp:mine&&e.kind==='hq'?spec.desc+' '+reserveHelp(getSpec('worker').cost):changes[e.mod]?.[1]||spec.desc;
+   const specialized=!e.morph&&specializationText(e),baseNote=specialized||spec.desc;
+   const note=passive(spec)?passive(spec)+'. '+baseNote:e.kind==='ore'?crewHelp:mine&&e.kind==='hq'?baseNote+' '+reserveHelp(getSpec('worker').cost):baseNote;
    const range=rangeLabel(spec),gap=range&&`Дальность атаки: ${range} м`,damage=spec.damage&&`Урон ${spec.damage}`,isSuppressor=e.kind==='suppressor';
-   const sight=spec.sight&&`Обзор: ${spec.sight} м`,speed=spec.speed&&`Скорость: ${spec.speed.toLocaleString('ru-RU')} м/с`;
+   const liveSight=selectionSight(spec,e.build,state?.w>89?rules.constructionSight:0);
+   const sight=liveSight&&`Обзор: ${liveSight} м`,speed=spec.speed&&`Скорость: ${spec.speed.toLocaleString('ru-RU')} м/с`;
    const compact=mobiles.has(e.kind)&&(e.kind==='shield'?'Не атакует':damage&&range?`${damage} · Дальность ${range} м`:'');
    const stats=(isSuppressor?[gap,damage]:[damage,gap,sight,speed]).filter(Boolean).join(' · ');
    const full=compact?`Характеристики: ${[compact,sight,speed].filter(Boolean).join(' · ')}.${note?' '+note:''}`:'';
@@ -1453,7 +1562,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   if(hint.hidden!==hidden)hint.hidden=hidden;
  }
  function updateSelection(es){
-  const k=es.map(e=>e.id+':'+e.kind+':'+e.owner+':'+e.mod+':'+!!e.morph+':'+e.attackRangeOverride+':'+e.attackDamageOverride).join(',');if(k!==properties.selection || !fields.selection.firstChild){
+  const k=es.map(e=>e.id+':'+e.kind+':'+e.owner+':'+e.mod+':'+!!e.morph+':'+e.attackRangeOverride+':'+e.attackDamageOverride+':'+(e.build<1)).join(',');if(k!==properties.selection || !fields.selection.firstChild){
    properties.selection=k;fields.selection.innerHTML=hudSelection(es);woundTiles=Array.from(fields.selection.querySelectorAll('[data-stack-wounds]'));
   }
   paintStackWounds(es);
@@ -1501,12 +1610,26 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   if(b.morph)return playsBastion()&&rules.production?.bastion?button('cancel-morph','cancel','Отменить эволюцию','',{detail:'Возврат 70% уплаченной соли'}):'';
   const f=players.get(you)?.faction;
   if(f==='drift'&&b.kind!=='hq')return button('relocate','move','Переезд','',{detail:'Прямой маршрут, без очереди',active:mode?.op==='relocate'});
-  if(f==='prism'&&b.kind==='lab')return button('special:gate','rally',b.mod?'Отключить':'Принимать войска','',{mark:researchMark(f,'gate'),detail:b.linked?'Для новых бойцов':'Нужно подключённое здание не дальше 7 м'});
+  if(f==='prism'&&b.kind==='lab'){
+   const entry=specialization(f,'gate');
+   const detail=b.linked?'Для новых бойцов':'Нужно подключённое здание не дальше 7 м';
+   // Existing switch may be enabled before it has a linked producer. The
+   // condition explains when it works, not a fabricated disabled action.
+   return button('special:gate','rally',b.mod?'Отключить':'Принимать войска','',{mark:researchMark(f,'gate'),detail,purchase:entry?researchAttrs(entry,'','',detail):''});
+  }
   if(b.mod)return '';
   let opts=f==='bastion'?(rules.production?.bastion&&b.kind==='depot'?['carrier','uterus']:rules.production?.bastion&&b.kind==='tower'?['ridge','stinger']:rules.production?.bastion&&b.kind==='node'?['tumors','overgrowth']:branches[b.kind]):f==='forge'&&b.kind==='yard'?['line','armor']:null;
   if(!opts)return '';
-  const ready=state.entities.some(t=>self(t)&&t.kind==='lab'&&t.build>=.999),cost=f==='forge'?(rules.martenModuleCost??75):(rules.bastionEvolutionCost||100);
-  return opts.map(k=>button('special:'+k,'tech',changes[k][0]+' · '+cost,'',{mark:researchMark(f,k),reason:ready?(state.ore<cost?'Мало соли':''):'Нужен '+name('lab'),detail:(rules.production?.bastion&&f==='bastion'&&['mother','queen','hatch','flesh'].includes(k)?{mother:'6 личинок, новая каждые 9,5 с',queen:'Больше здоровья и собственная атака',hatch:'Пара Пауков за одну личинку',flesh:'Короеды достают дальше, пока жив Яйцеклад этой ветви'}[k]:changes[k][1])+(f==='bastion'?` · ${rules.bastionEvolutionSeconds||12} с${rules.production?.bastion?', отмена 70% до готовности':', необратимо'}`:' · один модуль')})).join('');
+  const ready=state.entities.some(t=>self(t)&&t.kind==='lab'&&t.build>=.999),fallbackCost=f==='forge'?(rules.martenModuleCost??75):(rules.bastionEvolutionCost||100);
+  return opts.map(k=>{
+   const entry=specialization(f,k),cost=entry?.cost??fallbackCost,reason=active?.pause?.paused?'Матч на паузе':ready?(state.ore<cost?'Не хватает '+money(cost-state.ore)+' соли':''):'Нужен '+name('lab');
+   const extra=f==='bastion'?rules.production?.bastion?'Отмена до готовности: возврат 70%.':'Необратимо.':'Необратимый выбор одного модуля.';
+   if(entry)return button('special:'+k,'tech',entry.name,'',{mark:researchMark(f,k),reason,price:cost,purchase:researchAttrs(entry,'',reason,extra)});
+   // Classic and previously captured rules still describe their original
+   // specialization; don't project the new Standard catalogue onto them.
+   const fallback=(rules.production?.bastion&&f==='bastion'&&['mother','queen','hatch','flesh'].includes(k)?{mother:'6 личинок, новая каждые 9,5 с',queen:'Больше здоровья и собственная атака',hatch:'Пара Пауков за одну личинку',flesh:'Короеды достают дальше, пока жив Яйцеклад этой ветви'}[k]:changes[k][1]);
+   return button('special:'+k,'tech',changes[k][0]+' · '+cost,'',{mark:researchMark(f,k),reason,detail:fallback+(f==='bastion'?` · ${rules.bastionEvolutionSeconds||12} с · ${extra}`:' · один модуль')});
+  }).join('');
  }
  function updateActions(es){let keysHtml='',title='ПРИКАЗЫ',production=false,measurement=null;const controllable=canChoose();const a=es.filter(self);const m=a.filter(e=>mobiles.has(e.kind)&&e.build>=.999);const w=a.some(e=>e.kind==='worker');const b=a.find(e=>buildings.has(e.kind));const prod=producers(a);
   if(!controllable){keysHtml=button('help','help','Обзор','F1',{detail:'Матч продолжается'});}
@@ -1548,7 +1671,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
    if(b.build<.999)keysHtml+=button('cancel','cancel','Отменить стройку','X',{detail:b.kind==='siphon'?'Возврат 70% уплаченной соли':'Вернуть '+Math.round(getSpec(b.kind).cost*.7)+' соли (70%)'});
    keysHtml+=button('ping','ping','Метка','P',{active:mode?.op==='ping'});if(b.kind==='hq'&&prod.length===1)keysHtml+=button('workers','workerAll','Рабочие','J',{detail:'Выбрать всех'});
    if(a.length===1)keysHtml+=upgradeButtons(b);
-   if(prod.length||tech){production=true;keysHtml=productionPanel(prod.length?prod:a.filter(e=>e.kind===tech?.building),tech,research,keysHtml);if(research?.state==='researching')measurement=Math.round(clamp(research.progress||0,0,1)*100);}
+   if(prod.length||hasLiveResearch(tech,research)){if(!prod.length)title='ИССЛЕДОВАНИЕ';production=true;keysHtml=productionPanel(prod.length?prod:a.filter(e=>e.kind===tech?.building),tech,research,keysHtml);if(research?.state==='researching')measurement=Math.round(clamp(research.progress||0,0,1)*100);}
   }
   else if(arena){keysHtml=button('arena-select','frame','Весь отряд','')+button('lock-camera','focus','К отряду','');}
   else {keysHtml=button('workers','workerAll','Рабочие','J',{detail:'Выбрать всех'})+button('scout','scout',name('scout'),'V',{detail:'Найти своего'})+button('lock-camera','focus','Штаб','Home',{detail:'К базе'})+button('ping','ping','Метка','P',{active:mode?.op==='ping'});}
@@ -1556,7 +1679,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   if(fields['orders-panel']&&productionChanged){
    properties.production=production;
    fields['orders-panel'].classList.toggle('game-orders--production',production);
-   fields['production-tabs'].hidden=!production;
+   if(!production)fields['production-tabs'].hidden=true;
    host.classList.toggle('game--production',production);
   }
   fields['orders-title'].textContent=title;
@@ -1582,7 +1705,8 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   }
   
   const steps=controllable?queuedMovers().reduce((n,e)=>n+e.nextOrders.length,0):0;
-  const queue=steps?`<span class="game-queue-label" data-route-step-count></span><button type="button" class="game-undo-step" data-action="undo-step" aria-keyshortcuts="Backspace" aria-label="Убрать последний шаг маршрута" title="Убрать последний ожидающий шаг у каждого выбранного юнита; текущий приказ останется (Backspace)">${icon('back')}<span>Убрать шаг</span></button>`:controllable&&!m.length&&prod.length?`<button type="button" class="game-queue-tab" data-action="orders" aria-expanded="${queueOpen}" title="Заказы выбранных зданий (X)">Список <kbd>X</kbd></button>`:b?.build<.999?'<span class="game-queue-label">СТРОЙКА</span>':'';
+  if(!hasOrderDetails(prod)&&queueOpen)queueOpen=false;
+  const queue=steps?`<span class="game-queue-label" data-route-step-count></span><button type="button" class="game-undo-step" data-action="undo-step" aria-keyshortcuts="Backspace" aria-label="Убрать последний шаг маршрута" title="Убрать последний ожидающий шаг у каждого выбранного юнита; текущий приказ останется (Backspace)">${icon('back')}<span>Убрать шаг</span></button>`:controllable&&!m.length&&hasOrderDetails(prod)?`<button type="button" class="game-queue-tab" data-action="orders" aria-expanded="${queueOpen}" title="Заказы выбранных зданий (X)">Список <kbd>X</kbd></button>`:b?.build<.999?'<span class="game-queue-label">СТРОЙКА</span>':'';
   if(queue!==properties.queue){
    const keepAction=fields.queue.contains(document.activeElement)?document.activeElement?.dataset?.action:null;
    properties.queue=queue;fields.queue.innerHTML=queue;
@@ -1601,7 +1725,8 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
  }
  function inlineOrders(prod){
   const el=fields['factory-line'];
-  el.hidden=!prod.length;
+  // An empty strip is useful only for the Matka's live larva counter.
+  el.hidden=!prod.some(b=>orderCount(b)||b.larvaCapacity&&b.kind!=='bastion_larva');
   if(el.hidden)return;
   const house=players.get(you)?.faction;
   const groups=prod.map(b=>({b,q:queuedOrders(b)}));
@@ -1618,7 +1743,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
      const title=safe(name(o.kind));
      return `<div class="slot filled" title="${title}">${hullPortrait(o.kind,house)||icon(o.kind)}<strong>${title}</strong>${o.id?`<button type="button" class="cut-order" data-action="cancel-order:${b.id},${o.id}" title="Отменить заказ · ${title}" aria-label="Отменить заказ ${j+1} · ${title}">×</button>`:''}<i></i></div>`;
     }).join('');
-    return `<div class="factory-row"><div class="factory-status"><b>${safe(label)} · ${b.larvaCapacity?q.length:q.length+'/5'}</b><span></span></div><div class="factory-slots">${slots}</div></div>`;
+    return `<div class="factory-row"><div class="factory-status"><b>${safe(label)} · ${b.larvaCapacity?q.length:q.length+'/5'}</b><span></span></div><div class="factory-slots"${q.length?'':' hidden'}>${slots}</div></div>`;
    }).join('');
    el.scrollTop=previous?scroll:0;
   }
@@ -1762,9 +1887,9 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
     else if(ownProducer&&own().some(e=>e.id===ownProducer.id)&&!movers().length){
      const why=locked('train','scout',[ownProducer]);
      text=productionTab==='research'?'Откройте «Юниты» и выберите «'+scoutName+'».':
-      why?'«'+scoutName+'» недоступен: '+why:'Выберите карточку «'+scoutName+'» в «Юнитах».';
-    }else if(!ownProducer||ownProducer.build<1)text='Завершите строительство «'+name(producerKind)+'», затем откройте «Юниты».';
-    else text='Выберите «'+name(producerKind)+'», откройте «Юниты» и закажите «'+scoutName+'».';
+      why?'«'+scoutName+'» недоступен: '+why:'Выберите карточку «'+scoutName+'» в панели производства.';
+    }else if(!ownProducer||ownProducer.build<1)text='Завершите строительство «'+name(producerKind)+'», затем выберите здание.';
+    else text='Выберите «'+name(producerKind)+'» и закажите «'+scoutName+'».';
    }else if(!scouts.some(e=>selected.has(e.id))){
     text=touch?'Выберите своего разведчика касанием.':'Выберите своего разведчика в поле или нажмите V.';
    }
@@ -1996,7 +2121,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
     <button type="button" data-action="edition:lite" data-edition-choice="lite" aria-pressed="${painter.lite}"><b>Lite</b><small>Уменьшенные текстуры и нагрузка</small></button>
    </div>
    <p class="game-edition-note">Переключается сразу. Остальные игроки и матч не затрагиваются.</p>
-   <span class="game-overline" title="При просадках меняется только разрешение поля. Цель — 40 FPS.">${painter.lite?'LITE':'FULL'} · АВТОМАСШТАБ</span>${Object.entries(graphics).map(([id,g])=>`<button type="button" class="game-setting game-quality" data-quality="${id}" data-action="${id==='light'?'light':'quality:'+id}" aria-pressed="${id===quality}"><span>${icon('light')}<span><b>${g.name}</b><small>${g.note}</small></span></span>${id===quality?'<strong>ВЫБРАН</strong>':''}</button>`).join('')}</div>`;
+   <span class="game-overline" title="Если игра тормозит, уменьшается количество эффектов. Чёткость поля не меняется.">${painter.lite?'LITE':'FULL'} · АВТОДЕТАЛИЗАЦИЯ</span>${Object.entries(graphics).map(([id,g])=>`<button type="button" class="game-setting game-quality" data-quality="${id}" data-action="${id==='light'?'light':'quality:'+id}" aria-pressed="${id===quality}"><span>${icon('light')}<span><b>${g.name}</b><small>${g.note}</small></span></span>${id===quality?'<strong>ВЫБРАН</strong>':''}</button>`).join('')}</div>`;
  }
  function modalHtml(kind){
   if(kind==='help'&&arena)return `<h2 id="game-dialog-title">Справка Стычки</h2><p>Выделяйте бойцов левой кнопкой или рамкой, командуйте правой. «Штурм» даёт приказ идти и вступать в бой. Можно выбрать весь отряд одной кнопкой.</p><p>${teamArena?'У команды соперника не должно остаться бойцов.':'Уничтожьте отряд соперника.'} Через 50 секунд бой заканчивается вничью, если остались силы с обеих сторон. Перед следующим боем отряды выставляются заново.</p><p>В паузе можно заменить один слот или оставить состав. ${teamArena?'Союзник и соперники не видят ваш выбор.':'Соперник не видит ваш выбор.'} Всего до трёх боёв.</p><button type="button" class="game-modal-primary" data-action="dismiss-modal" data-primary>К бою</button>`;
@@ -2032,7 +2157,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
  function openModal(kind){dismissPurchaseTip();clearContextReceipt();interruptHomeContact();if(mode?.op==='ping'&&teamSignals())setMode(null);hideEntityTip();if(!modal)oldFocus=document.activeElement;modal=kind;if(arena)updateArenaSelection();keys.clear();pointer=null;hover=null;fields.modal.innerHTML=`<div class="game-modal-backdrop" data-action="dismiss-modal"><section class="game-modal" role="dialog" aria-modal="true" aria-labelledby="game-dialog-title"><button type="button" class="game-modal-close" data-action="dismiss-modal" aria-label="Закрыть">${icon('cancel')}</button><span class="game-overline">${safe(TITLE.toUpperCase())} · УПРАВЛЕНИЕ</span>${modalHtml(kind)}</section></div>`;fields.modal.querySelector(kind==='help'?'.game-modal-close':'[data-primary]')?.focus();}
  function closeModal(){modal=null;if(arena)updateArenaSelection();fields.modal.replaceChildren();if(oldFocus&&host.contains(oldFocus))oldFocus.focus({preventScroll:true});else surface.focus({preventScroll:true});oldFocus=null;}
  function applyGraphicsChoice(focus){
-  resolution=1;windowStart=0;perfFrames=slowFrames=fastWindows=0;
+  detail.reset();
   // Drop the crossing frame interval before either diagnostics collector
   // observes a different edition/preset/DPR. Only rendering is resized.
   resetFrameStats();resize();markActions();
@@ -2095,7 +2220,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
    if(buildMenu&&!helpDone&&stage<=1&&(playsIris()||workers().some(e=>e.action==='mine')))stage=2;
    setMode(null);return;
   case 'build-back':buildMenu=false;setMode(null);return;
-  case 'build':{if(!buildKinds.includes(arg)||!workers().length)return;const no=locked('build',arg);if(no){toast(no,'warning');return;}setMode(mode?.kind===arg?null:{op,kind:arg});return;}
+  case 'build':{if(!buildKinds.includes(arg)||!workers().length)return;const no=locked('build',arg);if(no&&!(no.startsWith('Не хватает')&&hasPaidBuild(state,arg,you))){toast(no,'warning');return;}setMode(mode?.kind===arg?null:{op,kind:arg});return;}
   case 'production-tab':if((arg==='units'||arg==='research')&&fields['production-tabs']&&!fields['production-tabs'].hidden){productionTab=arg;syncProductionTabs();paintGuide();}return;
   case 'train':{
    const prod=producers().filter(e=>canProduce(e,arg)),ready=prod.filter(e=>e.build>=.999&&!e.dismantling&&!e.moving&&!e.morph);
@@ -2114,7 +2239,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
    if(t.id==='bastion_symbiosis'&&own().filter(e=>e.kind===t.building&&e.build>=.999).length!==1){toast('Выберите один Яйцеклад','warning');return;}
    if(state.ore<t.cost)toast(`Не хватает ${money(t.cost-state.ore)} соли`,'warning');else call({op,kind:arg,...(arg==='bastion_symbiosis'?{ids:own().filter(e=>e.kind===t.building&&e.build>=.999).map(e=>e.id)}:{})});return;}
   case 'tech-info':{const t=personalTech(own());if(t)toast(t.desc);return;}
-  case 'orders':if(canChoose()&&producers().length){queueOpen=!queueOpen;paintHUD();if(queueOpen)fields['queue-drawer'].querySelector('button')?.focus();else fields.queue.querySelector('button')?.focus();}return;
+  case 'orders':if(canChoose()&&(queueOpen||hasOrderDetails(producers()))){queueOpen=!queueOpen;paintHUD();if(queueOpen)fields['queue-drawer'].querySelector('button')?.focus();else fields.queue.querySelector('button')?.focus();}return;
   case 'producer':{const b=entityById.get(+arg);if(self(b)&&buildings.has(b.kind)){smoothFocus(b.x,b.y+1);}}return;
   case 'cancel-brood':{const a=own();if(a.length===1&&a[0].kind==='bastion_cocoon'&&a[0].broodOrderId)call({op:'cancel',ids:[a[0].id],target:a[0].broodOrderId});return;}
   case 'cancel-morph':{const a=own();if(a.length===1&&a[0].morph&&a[0].morphOrderId&&playsBastion()&&rules.production?.bastion)call({op:'cancel',kind:'morph',ids:[a[0].id],target:a[0].morphOrderId});return;}
@@ -2229,20 +2354,24 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
    case 'Minus':case 'NumpadSubtract':e.preventDefault();execute('zoom-out');return;
   }
   if(!canChoose())return;
+  if(e.code==='KeyE'&&!buildMenu&&!movers().length&&mode?.op!=='ping'&&trainChoices().includes('spider_pair')){
+   e.preventDefault();execute('train:spider_pair',e.shiftKey);return;
+  }
   const a={KeyC:'patrol',KeyM:'move',KeyA:'assault',KeyE:'mine',KeyG:'split-mines',KeyS:'stop',KeyJ:'workers',KeyV:'scout',KeyB:'build-menu',KeyX:'cancel',KeyP:'ping',KeyF:'rally'}[e.code];if(a&&(!arena||['move','assault','stop','patrol'].includes(a))){e.preventDefault();execute(a);return;}
   if(e.code==='KeyU'&&!buildMenu&&!movers().length){const t=personalTech(own());if(t){e.preventDefault();execute('tech:'+t.id);}return;}
   const i=productionKeys.indexOf(e.code.slice(3));if(i<0||!e.code.startsWith('Key'))return;
   if(mode?.op==='ping'&&teamSignals()){if(i<3){e.preventDefault();execute('ping-type:'+pingChoices[i+1].id);}return;}
-  const kinds=buildMenu?buildKinds:movers().length?[]:trainChoices();if(kinds[i]){e.preventDefault();execute((buildMenu?'build:':'train:')+kinds[i],!buildMenu&&e.shiftKey);}
+  const kind=buildMenu?buildKinds[i]:movers().length?null:productionRoster(trainChoices()).find(o=>o.key===productionKeys[i])?.kind;
+  if(kind){e.preventDefault();execute((buildMenu?'build:':'train:')+kind,!buildMenu&&e.shiftKey);}
  }
  function startFrame(){if(!frameId&&!destroyed&&!document.hidden)frameId=requestAnimationFrame(frame);}
  function resetFrameStats(){windowStart=0;drawSamples.clear();frameSamples.clear();lastFrame=0;lastStats=0;}
- function frame(now){const visual=gameNow(now);frameId=0;if(destroyed||document.hidden)return;startFrame();const gap=lastFrame?now-lastFrame:0;const step=Math.min(40,gap||16.667);lastFrame=now;if(gap>0){frameSamples.push(gap);if(state&&W&&H)adaptResolution(now,gap);}
+ function frame(now){const visual=gameNow(now);frameId=0;if(destroyed||document.hidden)return;startFrame();const gap=lastFrame?now-lastFrame:0;const step=Math.min(40,gap||16.667);lastFrame=now;if(gap>0){frameSamples.push(gap);if(state&&W&&H)detail.sample(now,gap,quality,!!modal);}
   if(state&&!modal){let vx=Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft')),vy=Number(keys.has('ArrowDown'))-Number(keys.has('ArrowUp'));if(edgeScroll&&pointer&&(!input||input.type==='select')&&window.innerWidth>700){const r=1.5,edge=15;const safeY=pointer.y>75&&pointer.y<H-120;if(safeY){if(pointer.x<edge)vx-=r*(1-clamp(pointer.x,0,edge)/edge);if(pointer.x>W-edge)vx+=r*(1-clamp(W-pointer.x,0,edge)/edge);}if(pointer.x>210&&pointer.x<W-210){if(pointer.y<8)vy-=r*(1-clamp(pointer.y,0,8)/8);if(pointer.y>H-8)vy+=r*(1-clamp(H-pointer.y,0,8)/8);}}
    if(vx||vy){const f=step*.42*cameraSpeed/camera.z;camera.x+=f*vx;camera.y+=f*vy;clampCamera();refreshHover();}
   }
   for(let i=effects.length-1;i>=0;i--)if(visual-effects[i].at>effects[i].ms)effects.splice(i,1);if(feed.some(e=>visual-e.at>10500)){for(let j=feed.length-1;j>=0;j--)if(visual-feed[j].at>10500)feed.splice(j,1);paintFeed();}
-  if(state&&W&&H){syncWorld();const d=performance.now();painter.draw({now:visual,camera,W,H,dpr,selected,hover,drag:input?.type==='select'&&input.did&&!mode?input:null,effects,mode,rules,you,relation,quality});if(now-lastMini>graphics[quality].radarMS){lastMini=now;miniBoundsLast=painter.drawMini({W:mw,H:mh,dpr:miniDpr,camera,rules,you,relation,selected,effects,now:visual,sceneW:W,sceneH:H,showOwnDestination:linked&&!radarRecovering&&canChoose()});paintRadarHeader(visual);}const drawn=performance.now()-d;drawSamples.push(drawn);if(!active?.pause?.paused)frameMetric(active,state,quality,painter.lite,surface,gap,drawn,now,dpr);}
+  if(state&&W&&H){syncWorld();const d=performance.now();painter.draw({now:visual,camera,W,H,dpr,selected,hover,drag:input?.type==='select'&&input.did&&!mode?input:null,effects,mode,rules,you,relation,quality:detail.current(quality)});if(now-lastMini>graphics[detail.current(quality)].radarMS){lastMini=now;miniBoundsLast=painter.drawMini({W:mw,H:mh,dpr:miniDpr,camera,rules,you,relation,selected,effects,now:visual,sceneW:W,sceneH:H,showOwnDestination:linked&&!radarRecovering&&canChoose()});paintRadarHeader(visual);}const drawn=performance.now()-d;drawSamples.push(drawn);if(!active?.pause?.paused)frameMetric(active,state,quality,painter.lite,surface,gap,drawn,now,dpr);}
   if(now-lastStats>990){
    if(miningRate.stale(visual))clearMiningRate();
    if(idleWorkers.length&&!workerViewFresh())refreshIdleWorkers();
@@ -2276,6 +2405,6 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   if(!m||!e)return null;
   return {authoritative:[e.x,e.y],rendered:m.rendered===painter.renderEpoch?[m.rx,m.ry]:null,windowMS:m.duration,reprojected:!!m.reappear&&gameNow()-m.reappear<155};
  }
- Object.defineProperty(host,'gameProbe',{value:()=>({camera:{...camera},width:W,height:H,selected:[...selected],perf:{...perf},worldToScreen:fromWorld,unit:unitProbe,edition:painter.lite?'lite':'full',quality,dpr,miniDpr,low:quality==='light'||quality==='minimal'}),configurable:false,writable:false});
+ Object.defineProperty(host,'gameProbe',{value:()=>({camera:{...camera},width:W,height:H,selected:[...selected],perf:{...perf},worldToScreen:fromWorld,unit:unitProbe,edition:painter.lite?'lite':'full',quality,effectiveQuality:detail.current(quality),dpr,miniDpr,low:quality==='light'||quality==='minimal'}),configurable:false,writable:false});
  return{update,setLink,destroy(){destroyed=true;cancelAnimationFrame(frameId);clearTimeout(toastTimer);clearTimeout(input?.hold);clearTimeout(splitPending?.timer);ro.disconnect();for(const off of listeners)off();painter.destroy();host.remove();}};
 }

@@ -14,8 +14,8 @@ for(const w of [154,154,154,154,178,130]){
   assert.equal(standardEvolutionSlot('forge',kind,mod,w),-1);
   assert.equal(standardEvolutionSlot('bastion','worker',mod,w),-1);
  }
- assert.match(hullPortrait('hq','bastion','mother',w),/fc-growth/); // actual larvae stay separate
- assert.match(hullPortrait('node','bastion','tumors',w),/fc-sites/); // actual Tumor actors stay separate
+ assert.match(hullPortrait('hq','bastion','mother',w),/fc-evolution-organ/); // new mature brood shape, actual larvae stay separate
+ assert.match(hullPortrait('node','bastion','tumors',w),/fc-evolution-organ/); // visible paired buds, actual Tumor actors stay separate
  assert.match(hullPortrait('bastion_carrier','bastion',undefined,w),/fc-ostov-carrier/);
 }
 for(const w of [65,77,89,undefined]){

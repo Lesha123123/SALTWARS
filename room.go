@@ -719,7 +719,7 @@ func (h *hub) enter(name, code string, now time.Time) (sessionReply, error) {
 		return sessionReply{}, issue(400, "Введите имя от 1 до 22 символов: буквы, цифры, дефис, подчёркивание или одиночный пробел.")
 	}
 	if code != "" && !validCode(code) {
-		return sessionReply{}, issue(400, "Код комнаты состоит из шести знаков (латиница без I и O, цифры 2–9).")
+		return sessionReply{}, issue(400, "Недействительное приглашение. Выберите комнату заново.")
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -729,7 +729,7 @@ func (h *hub) enter(name, code string, now time.Time) (sessionReply, error) {
 	r := h.rooms[code]
 	if code == "" {
 		if len(h.rooms) >= maxRooms {
-			return sessionReply{}, issue(429, "Слишком много комнат на этом компьютере. Закройте ненужные комнаты или войдите по коду.")
+			return sessionReply{}, issue(429, "Слишком много комнат на этом компьютере. Закройте ненужные комнаты или выберите одну в списке.")
 		}
 		for code == "" || h.rooms[code] != nil {
 			code = randomCode()
@@ -740,7 +740,7 @@ func (h *hub) enter(name, code string, now time.Time) (sessionReply, error) {
 		}
 		h.rooms[code] = r
 	} else if r == nil {
-		return sessionReply{}, issue(404, "Комната с таким кодом не найдена.")
+		return sessionReply{}, issue(404, "Эта комната больше не доступна. Обновите список.")
 	}
 	if r.phase != "lobby" {
 		return sessionReply{}, issue(409, "Матч уже идёт или завершился. Дождитесь следующего лобби.")

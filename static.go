@@ -39,7 +39,9 @@ func atlasPosterPath(name string) bool {
 	// Atlas-only skin layers share the existing immutable lazy media path.
 	// Other nested asset directories and non-WebP files are unchanged.
 	dir := path.Dir(name)
-	return (dir == "assets/atlas" || dir == "assets/atlas/ostov-v4") && path.Ext(name) == ".webp" && fs.ValidPath(name)
+	return (dir == "assets/atlas" || dir == "assets/atlas/ostov-v4" ||
+		dir == "assets/atlas/race-scenes/forge" || dir == "assets/atlas/race-scenes/drift" || dir == "assets/atlas/race-scenes/prism" || dir == "assets/atlas/race-scenes/bastion") &&
+		path.Ext(name) == ".webp" && fs.ValidPath(name)
 }
 
 // Catalog SVG marks are atlas-only and can use the same lazy immutable
@@ -112,7 +114,7 @@ func gameVisualMediaType(name string) string {
 		}
 	}
 	switch name {
-	case "assets/marten.webp", "assets/velt.webp", "assets/iris.webp", "assets/ostov.webp":
+	case "assets/marten.webp", "assets/velt.webp", "assets/iris.webp", "assets/ostov.webp", "assets/menu-vortex.webp":
 		return "image/webp"
 	}
 	return ""

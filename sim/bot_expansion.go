@@ -74,6 +74,9 @@ func (g *Game) botHQSite(p *playerState, q vec, workers []*actor) bool {
 	if !g.siteInSight(p, q, r) || !knownBuildGround(g, p, q, r) || !g.world.flatFoundation(q, r) || g.alliedReserveAt(p, q) || g.forbiddenSlime(p, q, r, true) {
 		return false
 	}
+	if g.standard && (g.ownPlanConflict(p.ID, 0, q, r) || g.staticFootprintConflict(p, q, r, true, 0)) {
+		return false
+	}
 	w := g.botExpansionWorker(p, workers, q)
 	for _, a := range g.actors {
 		if a == w || airborne(a) || a.Kind == "relay" || !g.canSee(p, a) || distance(pos(a), q) >= r+a.spec.Radius || freeForBuild(a, p.ID) {

@@ -73,3 +73,37 @@ func (w *world) quarryContactElevation() string {
 	}
 	return string(tags)
 }
+
+// Ring's authored central circular dais is the only new walkable high
+// ground. Dams has level concrete spans, Reservoir has a network of level
+// traversable channels/bridges, and Delta has isolated obstructing rocks;
+// none of those three gets a made-up high/low field. The open spoke paths
+// around the central plate are its ramps. Mutable gates keep a fixed ramp
+// TAG even closed; sight/physics still use the real or personally known gate
+// occupancy separately, so opening a gate doesn't leak via this public map.
+func (w *world) ringContactElevation() {
+	tags := make([]byte, len(w.terrain))
+	mid := w.middle()
+	for i := range tags {
+		q := w.center(i).sub(mid)
+		d2 := q.len2()
+		gate := w.contact != nil && len(w.contact.gateMask) > 0 && w.contact.gateMask[i]
+		tags[i] = elevLow
+		if gate {
+			tags[i] = elevRamp
+			continue
+		}
+		if w.ground(i) {
+			if d2 <= 18.5*18.5 {
+				tags[i] = elevHigh
+			} else if d2 < 25*25 {
+				tags[i] = elevRamp
+			}
+		} else if d2 > 17*17 && d2 < 27*27 {
+			// Only the four actual static inner ridge wings border the dais.
+			// Outlying peaks and perimeter remain ordinary opaque rock.
+			tags[i] = elevCliff
+		}
+	}
+	w.setElevation(string(tags))
+}

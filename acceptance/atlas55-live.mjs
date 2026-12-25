@@ -4,6 +4,7 @@ import {readFileSync,statSync} from 'node:fs';
 import {join,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import vm from 'node:vm';
+import {atlasCatalogMatches} from '../web/atlas-nav.js';
 const root=join(dirname(fileURLToPath(import.meta.url)),'..');
 const canonical=JSON.parse(readFileSync(process.argv[2],'utf8'));
 const js=readFileSync(join(root,'web/encyclopedia.js'),'utf8');
@@ -28,6 +29,16 @@ assert(edges.some(x=>x.from==='bastion:hq'&&x.to==='bastion:bastion_larva'));
 assert(edges.some(x=>x.from==='bastion:bastion_larva'&&x.to==='bastion:bastion_cocoon'));
 assert.equal(new Set(edges.map(x=>x.from+'|'+x.to)).size,edges.length);
 const index=vm.runInContext(media.replace('export const atlasMedia','const atlasMedia')+';atlasMedia;',context);
+// All desktop Atlas modes must resolve the approved art index, no Lite mobile
+// aliasing. Execute the actual selector from live source against all modes.
+for(const lite of [false,true])for(const staticMode of [false,true]){
+ const ctx=vm.createContext({originalAtlasMedia:index,lite,staticMode});
+ const chosen=vm.runInContext(between('const atlasMedia=', '// Presentation-only prototypes')+';atlasMedia;',ctx);
+ assert.equal(chosen,index,'Atlas must use full original art in every mode');
+}
+const sceneCSS=readFileSync(join(root,'web/atlas-scene.css'),'utf8');
+assert(/@media\(prefers-reduced-motion:reduce\)[\s\S]*?race-scene-front-light[^{}]*\{animation:none!important/.test(sceneCSS));
+assert(/html\.lite :is\(\.race-scene-light,\.race-scene-front-light\)[^{}]*\{animation:none!important/.test(sceneCSS));
 assert.equal(Object.keys(index).length,65);assert.equal(new Set(Object.values(index).map(x=>x.poster)).size,64);assert(!index['bastion:bastion_larva']&&!index['bastion:bastion_cocoon']);
 // Ten exact current evolution stable IDs. Nine new posters and the shared
 // already-approved carrier; no stale legacy glut/stomach aliases.
@@ -41,7 +52,11 @@ const duplicatePosters=new Map();for(const [id,m] of Object.entries(index)){cons
 assert.deepEqual([...duplicatePosters.values()].filter(ids=>ids.length>1).map(ids=>ids.sort()),[['bastion:bastion_carrier','bastion:carrier']]);
 for(const [id,value] of Object.entries(index)){assert(entries.has(id));assert(/^\.\/assets\/atlas\/[-a-z0-9_]+\.webp$/.test(value.poster));assert(statSync(join(root,'web',value.poster)).isFile());}
 assert(js.includes("fetch(catalogURL)")&&js.includes("staticMode&&embedded")&&js.includes("'/api/encyclopedia'"));
-assert(js.includes('(!faction||entry.faction===faction)')&&js.includes('wanted.every(term=>haystack.includes(term))')&&js.includes('function compareEntry('));
+const filters=canonical.entries.map(entry=>({entry,haystack:[entry.name,entry.role].join(' ').toLocaleLowerCase('ru').replaceAll('ё','е')}));
+assert(atlasCatalogMatches(filters,{scope:'bastion',query:'Трутень',category:'unit'}).some(e=>e.id==='bastion:nurse'));
+assert(atlasCatalogMatches(filters,{scope:'forge',query:'Трутень',category:'unit'}).every(e=>e.faction==='forge'));
+assert(atlasCatalogMatches(filters,{scope:'',query:'Трутень',category:'all'}).some(e=>e.id==='bastion:nurse'));
+assert(js.includes('function compareEntry(')&&js.includes('atlasCatalogMatches(searchIndex'));
 // Player display gate against current canonical text/values; same displayed rows
 // function is used by cards, highlights, modes and comparisons.
 const project=(fn,item)=>{context.testItem=item;return vm.runInContext(`${fn}(testItem,data.stats)`,context);};

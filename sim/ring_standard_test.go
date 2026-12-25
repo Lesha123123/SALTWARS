@@ -46,12 +46,13 @@ func TestRing154StaticLayoutsAndRoster(t *testing.T) {
 	if base == nil || base.world.width() != 154 || len(base.baseSites) != 16 || len(base.deposits) != 60 || len(base.world.publicStarts()) != 8 {
 		t.Fatal("static baseline")
 	}
+	coarse := ringStandardWorld().terrain // untouched historical cells; live contour tested independently
 	old := newWorld(ringMap, 77, 0)
 	var gates []int
 	children := func(i int) [4]int { j := 2*(i/77)*154 + 2*(i%77); return [4]int{j, j + 1, j + 154, j + 155} }
 	for i, v := range old.terrain {
 		for _, j := range children(i) {
-			if base.world.terrain[j] != v {
+			if coarse[j] != v {
 				t.Fatal("old rock changed", i, j)
 			}
 		}

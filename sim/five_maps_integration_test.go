@@ -53,8 +53,22 @@ func TestFiveMapsExactGeometryAndRelayPolicy(t *testing.T) {
 								// static fields including ore IDs, positions and stock still
 								// compare against the original independent source digest.
 								terrain = quarryStandardCoarseWorld().terrain
-							} else if g.world.contact != nil {
-								t.Fatal("unprofiled map acquired contour", w.id)
+							} else {
+								const damSHA = "e0e62f9a77140479bfda36ee7d7aa61df64eede40b7a78dd7adfebb793ac56eb"
+								actual := map[string]string{"dams": damSHA, "reservoir": "5f528c1f1d61fc52565584278bb1a3e5b40e249d9544b7dd9ebfb6adae21bd8b", "delta": "4fde3c3a585dd01048313a93526cbd1fda8e0ddd677b5cd9b886a232c7450ad0", "ring": "8468a84560fb1a5d39a23fc9a2cceba9caf46a76e62d84482d0fff53d714071f"}
+								if g.world.contact == nil || fmt.Sprintf("%x", sha256.Sum256(terrain)) != actual[w.id] {
+									t.Fatal("authored contour changed", w.id, mode, n, seed)
+								}
+								switch w.id {
+								case damsMap:
+									terrain = damsStandardWorld().terrain
+								case reservoirMap:
+									terrain = reservoirStandardWorld().terrain
+								case "delta":
+									terrain = deltaStandardWorld().terrain
+								case ringMap:
+									terrain = ringStandardWorld().terrain
+								}
 							}
 							if fmt.Sprintf("%x", sha256.Sum256(terrain)) != w.terrain {
 								t.Fatal("changed accepted coarse map mask", w.id, mode, n, seed)

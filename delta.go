@@ -14,6 +14,7 @@ import (
 
 type deltaFrame struct {
 	ForbiddenBuild  *string           `json:"fb,omitempty"`
+	BuildBlocked    *string           `json:"bb,omitempty"`
 	Pause           *pauseView        `json:"pv,omitempty"`
 	Field           *string           `json:"fld,omitempty"`
 	Base            uint64            `json:"base"`
@@ -48,7 +49,7 @@ type deltaFrame struct {
 // integer countdown. Keep its one-second boundary, but never postpone a
 // changed entity, event, map cell, resource, score, or public player field.
 func (d *deltaFrame) clockOnly() bool {
-	return d.IrisConstruction == nil && d.ForbiddenBuild == nil && d.Pause == nil && d.Field == nil && d.Host == nil && len(d.Players) == 0 && d.Resources == nil &&
+	return d.IrisConstruction == nil && d.ForbiddenBuild == nil && d.BuildBlocked == nil && d.Pause == nil && d.Field == nil && d.Host == nil && len(d.Players) == 0 && d.Resources == nil &&
 		len(d.Fog) == 0 && len(d.Terrain) == 0 && d.PackedFog == "" && d.PackedTerrain == "" && len(d.Entities) == 0 && len(d.Motion) == 0 && len(d.PackedMotion) == 0 && len(d.RemoveEntities) == 0 &&
 		len(d.EntityOrder) == 0 && len(d.Events) == 0 && len(d.RemoveEvents) == 0 &&
 		d.Scores == nil && d.Stations == nil && d.Technologies == nil && d.PlacementBlocks == nil
@@ -127,6 +128,9 @@ func (d *deltaScratch) build(old, cur snapshot, base uint64) (*deltaFrame, bool)
 	}
 	if a.ForbiddenBuild != b.ForbiddenBuild {
 		next.ForbiddenBuild = &b.ForbiddenBuild
+	}
+	if a.BuildBlocked != b.BuildBlocked {
+		next.BuildBlocked = &b.BuildBlocked
 	}
 	if a.Field != b.Field {
 		next.Field = &b.Field

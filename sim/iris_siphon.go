@@ -147,14 +147,19 @@ func (g *Game) wakeSiphonsNear(a, b vec) {
 // Only a transition across a possible foundation footprint or a friendly
 // LOS cell/radius change can unlock a pending placement on movement.
 func (g *Game) wakeSiphonsMoved(e *actor, before, after vec, sightChanged bool) {
-	if airborne(e) || len(g.iris.pending) == 0 || g.iris.dirty {
+	if len(g.iris.pending) == 0 || g.iris.dirty {
+		return
+	}
+	movedSight := sightChanged || g.world.cell(before) != g.world.cell(after)
+	air := airborne(e)
+	if air && !movedSight {
 		return
 	}
 	radius := siphonSpec.Radius + e.spec.Radius
 	for _, v := range g.iris.veins {
 		a, b := pos(v).sub(before).len2(), pos(v).sub(after).len2()
-		crossed := a < radius*radius && b >= radius*radius
-		movedSight := sightChanged || g.world.cell(before) != g.world.cell(after)
+		// A flyer can reveal a pending allied site, but never obstructs it.
+		crossed := !air && a < radius*radius && b >= radius*radius
 		if !crossed && (!movedSight || min(a, b) > 17*17) {
 			continue
 		}

@@ -40,7 +40,7 @@ const dataKeys=s=>[...s.data.keys()].filter(k=>k.startsWith(prefix));
  m.snapshot(live(),json);draw(m);const ticket=m.pulse(live(),pulse);m.rtt(ticket,15);m.flush();
  assert(m.enabled());assert.equal(storage.getItem(consent),null);assert.equal(storage.getItem(used),'1');assert.equal(probes,3);
  const old=storage.getItem(auto),data=JSON.parse(m.exportJSON());assert.equal(data.installation,old);
- assert.equal(data.matches[0].clientVersion,'4.1.0');assert.equal(data.matches[0].matchSource,'test');assert.equal(data.matches[0].network.rttSamples,1);
+ assert.equal(data.matches[0].clientVersion,'4.3.0');assert.equal(data.matches[0].matchSource,'test');assert.equal(data.matches[0].network.rttSamples,1);
  for(const secret of ['SECRET_ROOM','SECRET_NAME','SECRET_TOKEN','SECRET_LEASE','192.0.2.1'])assert(!m.exportJSON().includes(secret));
  const reloaded=fixture(storage,session).metrics;assert(reloaded.enabled());assert(!reloaded.canDefault());
  m.disable();assert.equal(storage.getItem(consent),'off');assert.equal(storage.getItem(blocked),'1');assert.deepEqual(dataKeys(storage),[]);

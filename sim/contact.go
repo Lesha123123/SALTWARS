@@ -20,6 +20,9 @@ type contactProfile struct {
 	occupied []uint16
 	cellBody []bool
 	empty3   []bool
+	// Mutable Ring doors are separate from the immutable contour graph.
+	gateMask                               []bool
+	gateMinX, gateMinY, gateMaxX, gateMaxY int
 }
 
 // Coordinates on the existing top-down artwork (12 image pixels per
@@ -66,11 +69,15 @@ func cellContactRect(x, y int) (vec, vec) {
 }
 
 func (w *world) installContact(mapID string) {
-	raw := quarryContacts[w.width()]
-	if mapID != quarryMap || len(raw) == 0 || len(w.passCells) != 0 {
+	if mapID == quarryMap {
+		raw := quarryContacts[w.width()]
+		if len(raw) > 0 && len(w.passCells) == 0 {
+			w.installContactRaw(raw)
+		}
 		return
 	}
-	w.installContactRaw(raw)
+	installStandardContact(w, mapID)
+
 }
 
 // Install authored image-pixel contours. Tests can pass scaled geometry
@@ -78,6 +85,19 @@ func (w *world) installContact(mapID string) {
 func (w *world) installContactRaw(raw [][]vec) {
 	n := w.width()
 	c := &contactProfile{cells: make([]contactCell, n*n)}
+	if len(w.passCells) > 0 {
+		c.gateMask = make([]bool, n*n)
+		c.gateMinX, c.gateMinY = n, n
+		for _, i := range w.passCells {
+			x, y := w.xy(i)
+			c.gateMask[i] = true
+			c.gateMinX = min(c.gateMinX, x)
+			c.gateMinY = min(c.gateMinY, y)
+			c.gateMaxX = max(c.gateMaxX, x)
+			c.gateMaxY = max(c.gateMaxY, y)
+		}
+	}
+
 	for _, poly := range raw {
 		scaled := make([]vec, len(poly))
 		for i, p := range poly {
@@ -89,6 +109,14 @@ func (w *world) installContactRaw(raw [][]vec) {
 		for x := 0; x < n; x++ {
 			i := w.idx(x, y)
 			cc := &c.cells[i]
+			if len(c.gateMask) > 0 && c.gateMask[i] {
+				if w.passOpen {
+					w.terrain[i] = '.'
+				} else {
+					w.terrain[i] = '#'
+				}
+				continue
+			}
 			// Original outer edge stays exactly two expanded cells.
 			if x < 2 || y < 2 || x >= n-2 || y >= n-2 {
 				cc.full = true
@@ -342,11 +370,11 @@ func (w *world) contactCenterFit(i int, r float64) bool {
 	if mask := w.contact.nav[r]; mask != nil {
 		return mask[i]&contactCenterOK != 0
 	}
-	return w.terrainFits(w.center(i), r)
+	return w.contactFits(w.center(i), r, nil)
 }
 func (w *world) contactEdgeFit(i, j, k int, r float64) bool {
 	if mask := w.contact.nav[r]; mask != nil {
 		return mask[i]&(1<<k) != 0
 	}
-	return w.clearStep(w.center(i), w.center(j), r)
+	return w.contactClearStep(w.center(i), w.center(j), r)
 }

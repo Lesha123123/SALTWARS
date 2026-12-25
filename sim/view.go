@@ -5,6 +5,8 @@ import (
 	"sort"
 )
 
+const constructionSight = 4
+
 // A transient firing-phase sight does not mark terrain explored in a
 // client's durable memory. Only the completed tick is reported to clients.
 func (g *Game) refreshSight() {
@@ -30,7 +32,12 @@ func (g *Game) refreshSight() {
 			continue
 		} // even the centre cell must remain dark
 		s := g.teamSight[g.team(e.Owner)]
-		for _, i := range g.world.visibleFrom(g.world.cell(pos(e)), r) {
+		from := g.world.cell(pos(e))
+		if g.standard && airborne(e) {
+			g.world.revealAir(from, r, s)
+			continue
+		}
+		for _, i := range g.world.visibleFrom(from, r) {
 			s[i] = 2
 		}
 	}
@@ -42,6 +49,8 @@ func standardSight(kind, faction string, raw float64, researched, stationary, pu
 		return 0
 	}
 	switch kind {
+	case carrierKind:
+		return carrierSight
 	case "scout":
 		if faction == "prism" {
 			return 14
@@ -85,6 +94,15 @@ func (g *Game) sightRadius(p *playerState, e *actor, tick int) int {
 		}
 	}
 	if e.Build < 1 {
+		if g.standard {
+			// Paid field plans are not actors. A real foundation still needs
+			// the builder to have arrived (or physical work to have begun).
+			// Assembly hulls and zero-sight creatures never provide vision.
+			if e.spec.Speed > 0 || !e.started && e.Build <= 0 {
+				return 0
+			}
+			return min(constructionSight, r)
+		}
 		r = min(2, r)
 	}
 	return r
@@ -277,6 +295,7 @@ func (g *Game) View(id int) State {
 	}
 	if g.standard {
 		s.PlacementBlocks = g.hiddenKnownBlocks(p)
+		s.BuildBlocked = g.blockedBuildView(p, s.PlacementBlocks)
 	}
 	s.Technologies = g.technologyView(p)
 	s.Pop, s.Cap = g.used(id)
@@ -484,7 +503,11 @@ func (g *Game) rememberPlacementBlocks() {
 			if p.placementMemory == nil {
 				p.placementMemory = make(map[int]KnownBlock)
 			}
-			p.placementMemory[e.ID] = KnownBlock{X: e.X, Y: e.Y, Radius: e.spec.Radius}
+			m := KnownBlock{X: e.X, Y: e.Y, Radius: e.spec.Radius}
+			if ordinary := siteFootprintRadius(e.Kind, e.spec.Radius); ordinary != e.spec.Radius {
+				m.BuildRadius = ordinary
+			}
+			p.placementMemory[e.ID] = m
 		}
 	}
 }

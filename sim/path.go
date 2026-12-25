@@ -6,8 +6,8 @@ const bucketsPerSide = (maxWorldSize + 4) / 5
 const maxPlanRetries = 18
 const pathPlansPerTick = 42
 
-// The full population is at most 288 mobiles. Seven ticks of budget
-// cover a complete pass, even if early seats are all trying again.
+// Baseline retry delay; large standard armies need enough ticks for every
+// mobile to share the same bounded number of route plans per tick.
 const pathReplanDelay = 7
 const pathExpandedLimit = 1024
 
@@ -94,14 +94,22 @@ func bucket(p vec) int {
 	return min(bucketsPerSide-1, max(0, int(p.y)/5))*bucketsPerSide + min(bucketsPerSide-1, max(0, int(p.x)/5))
 }
 func (g *Game) fillBuckets() {
+	mobiles := 0
 	for i := range g.spaceBuckets {
 		g.spaceBuckets[i] = g.spaceBuckets[i][:0]
 	}
 	for _, a := range g.actors {
 		if a.HP > 0 && (a.spec.Speed > 0 || broodBody(a)) {
+			if a.spec.Speed > 0 {
+				mobiles++
+			}
 			i := bucket(pos(a))
 			g.spaceBuckets[i] = append(g.spaceBuckets[i], a)
 		}
+	}
+	g.pathRetryDelay = pathReplanDelay
+	if g.standard {
+		g.pathRetryDelay = max(pathReplanDelay, (mobiles+pathPlansPerTick-1)/pathPlansPerTick)
 	}
 }
 func (g *Game) neighbors(p vec, radius float64, visit func(*actor)) {
@@ -256,19 +264,20 @@ func (g *Game) route(e *actor, goal vec, fireRange float64) []vec {
 		}
 		return blocked
 	}
+	closedGate := g.knownGateClosed(player)
 	chosen := func(i int) bool {
 		if nav != nil {
 			if nav[i]&contactCenterOK == 0 {
 				return false
 			}
 		} else if g.world.contact != nil {
-			if !g.world.terrainFits(g.world.center(i), e.spec.Radius) {
+			if !g.world.contactFits(g.world.center(i), e.spec.Radius, nil) {
 				return false
 			}
 		} else if g.terrainKnown(player, i) == '#' {
 			return false
 		}
-		return !visibleSolid(i)
+		return !visibleSolid(i) && (g.world.contact == nil || g.world.gateFits(g.world.center(i), e.spec.Radius, closedGate))
 	}
 	beg := from
 	if !chosen(from) {
@@ -380,6 +389,15 @@ func (g *Game) route(e *actor, goal vec, fireRange float64) []vec {
 			if !profiled && g.world.contact != nil && q.i != beg && !g.world.contactEdgeFit(q.i, j, k, e.spec.Radius) {
 				continue
 			}
+			if g.world.contact != nil && len(g.world.contact.gateMask) > 0 {
+				a := g.world.center(q.i)
+				if q.i == beg && beg == from {
+					a = pos(e)
+				}
+				if !g.world.gateClearStep(a, g.world.center(j), e.spec.Radius, closedGate) {
+					continue
+				}
+			}
 			d := q.d + w
 			if grid.mark[j] == s && grid.cost[j] <= d {
 				continue
@@ -438,6 +456,28 @@ func (g *Game) directFit(e *actor, goal vec) bool {
 	return true
 }
 
+// Local route shortcuts also respect known dynamic terrain, not an actual
+// hidden gate or structure. The final movement step still checks physics.
+func (g *Game) routeDirectFit(e *actor, goal vec) bool {
+	w := &g.world
+	if w.contact == nil {
+		return g.directFit(e, goal)
+	}
+	a, p, r := pos(e), g.byPlayer[e.Owner], e.spec.Radius
+	if !w.contactFits(goal, r, nil) || !w.contactClearStep(a, goal, r) || !w.gateFits(goal, r, g.knownGateClosed(p)) || !w.gateClearStep(a, goal, r, g.knownGateClosed(p)) {
+		return false
+	}
+	for _, s := range g.solids {
+		if s.HP <= 0 || s.ID == e.ID || s.Kind == "relay" || s.spec.Speed > 0 || airborne(s) {
+			continue
+		}
+		rr := r + s.spec.Radius
+		if distanceSegment2(pos(s), contactSegment{a, goal}) < rr*rr && g.canSee(p, s) {
+			return false
+		}
+	}
+	return true
+}
 func (g *Game) knownRay(p *playerState, a, b int) bool {
 	return g.world.sightRay(a, b, func(i int) bool { return g.terrainKnown(p, i) != '#' })
 }
@@ -506,13 +546,13 @@ func (g *Game) walkTo(e *actor, goal vec, fireRange float64) bool {
 		// attacker's actual range even when the target is sharing a tile.
 		to = goal.add(p.sub(goal).unit().scale(fireRange - .23))
 	}
-	if distance(p, to) > 1.65 || !g.directFit(e, to) || (fireRange > 0 &&
+	if distance(p, to) > 1.65 || !g.routeDirectFit(e, to) || (fireRange > 0 &&
 		!g.knownFireRay(g.byPlayer[e.Owner], g.world.cell(to), g.world.cell(goal))) {
 		replan := ord.at >= len(ord.path) || distance(ord.planned, goal) > .84
 		if replan && distance(ord.planned, goal) > .84 {
 			ord.at = len(ord.path)
 		}
-		if replan && (ord.lastPlan == 0 || g.tick-ord.lastPlan >= pathReplanDelay) && g.pathPlans < pathPlansPerTick {
+		if replan && (ord.lastPlan == 0 || g.tick-ord.lastPlan >= max(pathReplanDelay, g.pathRetryDelay)) && g.pathPlans < pathPlansPerTick {
 			if fireRange > 0 && ord.kind == "attack" {
 				d := distance(p, goal)
 				// A visible target behind an uncharted barrier can yield multiple
@@ -555,7 +595,7 @@ func (g *Game) walkTo(e *actor, goal vec, fireRange float64) bool {
 		}
 		to = ord.path[ord.at]
 		// Skip a nearby tile when its successor is reached without clipping.
-		if ord.at+1 < len(ord.path) && distance(p, ord.path[ord.at+1]) <= 1.65 && g.directFit(e, ord.path[ord.at+1]) {
+		if ord.at+1 < len(ord.path) && distance(p, ord.path[ord.at+1]) <= 1.65 && g.routeDirectFit(e, ord.path[ord.at+1]) {
 			ord.at++
 			to = ord.path[ord.at]
 		}

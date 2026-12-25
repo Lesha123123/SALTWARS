@@ -2,29 +2,25 @@ import {crest,hullPortrait} from "./faction-visual.js";
 import {factionNames,WORLD_LORE} from "./lore.js";
 import {lite} from "./edition.js";
 import {atlasMedia as originalAtlasMedia} from "./atlas-media.js";
+import {atlasSections,atlasCatalogMatches,atlasRestoreNav,atlasActiveSection} from "./atlas-nav.js";
+import {createRaceScene,decorateCatalogCard,observeRaceLights} from "./atlas-scene.js";
+import {mountBranchTree} from "./atlas-tree.js";
 
 document.documentElement.classList.toggle('lite',lite);
 
 const byId=id=>document.getElementById(id);
 const catalog=byId('catalog'),detail=byId('detail'),query=byId('query'),category=byId('category');
 const staticMode=document.body.hasAttribute('data-static');
-// The host provides both art variants. The standalone/exported encyclopedia
-// retains its embedded or published art, never a missing LAN-only URL.
-const atlasMedia=lite&&!staticMode?Object.freeze(Object.fromEntries(Object.entries(originalAtlasMedia).map(([id,m])=>{
- const small=path=>path.replace(/^\.\/assets\/atlas\//,'./assets/lite/atlas/');
- return [id,{poster:small(m.poster),views:m.views.map(small)}];
-}))):originalAtlasMedia;
+// Atlas art is independent of the game's graphics preset. Both desktop
+// paths use the same approved masters; the export embeds these same URLs.
+// Lite only disables costly Atlas lighting effects, not illustration quality.
+const atlasMedia=originalAtlasMedia;
 // Presentation-only prototypes; routes, filters, schema and rendering rules remain shared.
 document.body.dataset.theme='front';
 const front=true;
 const captions={forge:'Стройка и переплавка, поддержка',drift:'Переезд баз и разведка',prism:'Щиты и подкрепления',bastion:'Живая база и эволюции'};
 function photo(src,cls,alt='',priority=false){const im=new Image();im.className=cls;im.alt=alt;im.decoding='async';if(priority)im.fetchPriority='high';else im.loading='lazy';im.src=src;return im;}
 function sourceLink(x){const a=entryLink(x);a.className='object-link';a.replaceChildren(portrait(x),make('strong',null,graphEntryName(x)));return a;}
-function openIndex(open,focus=false){
- document.body.classList.toggle('index-open',open);byId('index-toggle').setAttribute('aria-expanded',String(open));
- if(focus){query.focus({preventScroll:true});byId('tools').scrollIntoView({block:'start'});}
-}
-
 if('scrollRestoration' in history)history.scrollRestoration='manual';
 const catalogURL=staticMode?(document.body.dataset.catalog||'./encyclopedia-data.json'):'/api/encyclopedia';
 if(staticMode){
@@ -78,14 +74,14 @@ function parseRoute(){
        unknownNode=p.has('node')&&!entries.has(p.get('node'));
  if(unknownEntry||(!item&&unknownHouse)||unknownNode){
   const home=unknownEntry?(factions.get(p.get('scope'))||faction):faction;
-  const tree=!!home&&!unknownEntry&&p.get('view')==='tree';
-  history.replaceState({...history.state,atlasFilter:home?.id||'all'},'',href(home?.id,'',tree?'tree':''));
-  return {item:null,faction:home,tree,node:null,removed:true};
+  const tree=!!home&&!unknownEntry&&p.get('view')==='tree',compare=!unknownEntry&&p.get('view')==='compare';
+  history.replaceState({...history.state,atlasFilter:home?.id||'all'},'',href(home?.id,'',tree?'tree':compare?'compare':''));
+  return {item:null,faction:home,tree,compare,node:null,removed:true};
  }
  // The card's owner is NOT a catalog filter. Old links containing only entry or
  // entry+faction still open the same card; on a fresh page their scope is All.
  const filterId=item?(p.get('scope')??history.state?.atlasFilter??route.faction?.id??'all'):faction?.id;
- return {item,tree:!item&&!!faction&&p.get('view')==='tree',node:p.get('node'),faction:factions.get(filterId)};
+ return {item,tree:!item&&!!faction&&p.get('view')==='tree',compare:!item&&p.get('view')==='compare',node:p.get('node'),faction:factions.get(filterId)};
 }
 const isEvolution=x=>x?.category==='research'&&x.role==='Эволюция';
 const catalogType=x=>x?.role==='Исследование'?'Исследование':isEvolution(x)?'Эволюция':labels[x?.category];
@@ -323,7 +319,7 @@ function showOverview(title,items){
  if(!items?.length)return;
  const section=make('section','overview-section');section.append(make('h3',null,title));const list=make('div','folds');
  for(const item of items){
-  const fold=make('details','fold'),summary=make('summary',null,item.name),body=make('div','fold-body');fold.dataset.id=item.id;
+  const fold=make('details','fold'),summary=make('summary',null,item.name),body=make('div','fold-body');fold.dataset.id=item.id;fold.dataset.navFold=title+':'+item.id;
   const desc=publicDescription(item);if(desc)body.append(make('p',null,desc));
   if(item.formats){for(const row of mapPlayerRows(item))body.append(make('p','map-players',row));}
   else {const shown=presentedStats(item,data.stats);if(shown.length){const dl=make('dl','mode-facts');for(const r of shown){const g=make('div');g.append(make('dt',null,r.label),make('dd',null,statText(r)));dl.append(g);}body.append(dl);}}
@@ -347,16 +343,16 @@ function intro(entry,faction){
   if(glyph){role.classList.add('atlas-research-role');role.prepend(glyph);}
   copy.append(role);
  }
- if(!entry&&!faction){
+ if(!entry&&!faction&&!route.compare){
   const stats=make('p','intro-lead');stats.append(make('b',null,String(data.factions.length)),' '+noun(data.factions.length,'раса','расы','рас'),make('i',null,' / '),make('b',null,String(data.entries.length)),' '+noun(data.entries.length,'статья','статьи','статей'));
   copy.append(stats);
  }
- if(faction&&!entry){const lead=make('p','faction-caption',(faction.mechanics||[]).map(x=>x.title).filter(Boolean).join(' · '));copy.append(lead);}
- if(front&&faction&&(entry||!route.tree)){
+ if(faction&&!entry&&!route.compare){const lead=make('p','faction-caption',(faction.mechanics||[]).map(x=>x.title).filter(Boolean).join(' · '));copy.append(lead);}
+ if(front&&faction&&(entry||!route.tree&&!route.compare)){
   const mark=make('span','chapter-crest');mark.setAttribute('aria-hidden','true');atlasRaceMark(mark,faction.id,72);copy.prepend(mark);
   if(!entry){
    const lead=copy.querySelector('.faction-caption');if(lead)lead.textContent=raceCopy(publicDescription(faction)||captions[faction.id]);
-   const jump=make('a','chapter-action','Дерево развития');jump.href=href(faction.id,'','tree');copy.append(jump);
+   
   }
  }
  head.append(copy);
@@ -377,7 +373,7 @@ function intro(entry,faction){
   head.append(portrait(entry,faction,false,true));
   if(entry.id==='bastion:bastion_larva'||entry.id==='bastion:bastion_cocoon')copy.append(make('small','meta','Иллюстрация ещё не утверждена.'));
  }
- if(faction&&!entry&&!route.tree){
+ if(faction&&!entry&&!route.tree&&!route.compare){
   if(faction.id==='bastion'){
    head.classList.add('ostov-intro');
    // Editorial title from the approved V4 direction, not a second catalog.
@@ -397,7 +393,7 @@ function ostovChapter(head){
  for(const [i,key] of ['hq','yard','depot'].entries()){
   const entry=entries.get('bastion:'+key),poster=entry&&atlasMedia[entry.id]?.poster;
   if(!entry||entry.faction!=='bastion'||!poster)continue;
-  const a=entryLink(entry);a.className='ostov-feature-card';a.dataset.specimen=key;
+  const a=entryLink(entry);a.className='ostov-feature-card race-feature-card';a.dataset.specimen=key;a.dataset.entry=entry.id;
   const surface=make('span','ostov-surface');
   const picture=make('span','ostov-picture');picture.append(photo(poster,'ostov-poster','',key==='hq'));
   const caption=make('span','ostov-caption'),meta=make('span','ostov-meta');
@@ -449,7 +445,7 @@ function techLinks(item){
  }
  detail.append(cards);
 }
-function compareEntry(entry){
+function compareEntry(entry,parent=detail,standalone=false){
  const choices=data.entries.filter(x=>x.category===entry.category&&x.id!==entry.id);
  if(!choices.length)return;choices.sort((a,b)=>a.name.localeCompare(b.name,'ru'));
  const fold=make('details','comparison'),summary=make('summary',null,'Сравнить характеристики'),pane=make('div','comparison-body'),search=make('input'),label=make('label',null,'С чем сравнить'),picker=make('div','compare-picker'),list=make('div','compare-results'),out=make('div','compare-output'),status=make('span','compare-status');let match=[],index=-1;
@@ -482,7 +478,7 @@ function compareEntry(entry){
    [...list.children].forEach((el,i)=>el.setAttribute('aria-selected',String(i===index)));const el=list.children[index];search.setAttribute('aria-activedescendant',el.id);el.scrollIntoView({block:'nearest'});
   }});
  picker.addEventListener('focusout',e=>{if(!picker.contains(e.relatedTarget))close();});
- picker.append(label,search,list,status);pane.append(picker,out);fold.append(summary,pane);detail.append(fold);
+ picker.append(label,search,list,status);pane.append(picker,out);fold.append(summary,pane);if(standalone)fold.open=true;parent.append(fold);
 }
 let releaseTree=()=>{};
 
@@ -518,115 +514,8 @@ function atlasTreeGraph(family){
   return {...e,kind};
  });
 }
-function atlasOverview(family,edges,choose){
- const root=family.find(x=>x.key==='hq')||family[0],nodes=new Map(family.map(x=>[x.id,x]));
- const depth=new Map([[root.id,0]]),parent=new Map(),queue=[root.id];
- const outgoing=new Map(family.map(x=>[x.id,[]]));
- for(const e of edges)outgoing.get(e.from)?.push(e);
- for(let i=0;i<queue.length;i++){
-  const from=queue[i];
-  for(const e of outgoing.get(from)||[]){
-   if(depth.has(e.to))continue;
-   depth.set(e.to,depth.get(from)+1);parent.set(e.to,e);queue.push(e.to);
-  }
- }
- const max=Math.max(...depth.values());const levels=[];
- for(const node of family){
-  const level=depth.get(node.id)??max+1;(levels[level]??=[]).push(node);
- }
- // Place nodes near their actual spanning parent, not by article ordering alone.
- for(let c=1;c<levels.length;c++){
-  const prev=new Map(levels[c-1].map((x,i)=>[x.id,i]));
-  levels[c].sort((a,b)=>(prev.get(parent.get(a.id)?.from)??999)-(prev.get(parent.get(b.id)?.from)??999)||a.name.localeCompare(b.name,'ru'));
- }
- const W=164,H=64,row=77,lane=7,sidePadding=12,ports=new Map(),gapUses=new Map(),routes=[];
- const add=(m,key,v)=>{const a=m.get(key)||[];a.push(v);m.set(key,a);return a.length-1;};
- const kindNames={build:'строит',produce:'производит',research:'исследует',evolve:'эволюционирует в',unlock:'открывает',requires:'нужен для'};
- const coordinates=new Map();
- levels.forEach((xs,c)=>xs.forEach((x,i)=>coordinates.set(x.id,{c,i})));
- for(const e of edges){
-  const a=coordinates.get(e.from),b=coordinates.get(e.to);if(!a||!b)continue;
-  const delta=b.c-a.c,dir=delta<0?-1:1;
-  const fromSide=dir,toSide=delta===0?1:-dir;
-  const fromGap=fromSide===1?a.c:a.c-1,toGap=toSide===1?b.c:b.c-1;
-  const r={e,a,b,fromSide,toSide,fromGap,toGap,bus:fromGap!==toGap};
-  r.fromLane=add(gapUses,fromGap,r);
-  r.toLane=r.bus?add(gapUses,toGap,r):r.fromLane;
-  r.fromPort=add(ports,e.from+'|'+fromSide,r);r.toPort=add(ports,e.to+'|'+toSide,r);
-  routes.push(r);
- }
- const bus=routes.filter(r=>r.bus);
- // Inter-column gutters (including the outside edges) reserve one x-lane per
- // incident path. Cross-column paths run through dedicated top bus y-lanes.
- const gaps=Array.from({length:levels.length+1},(_,i)=>Math.max(32,(gapUses.get(i-1)?.length||0)*lane+2*sidePadding));
- const left=[];let width=gaps[0];
- for(let c=0;c<levels.length;c++){left[c]=width;width+=W+gaps[c+1];}
- const top=30+bus.length*lane+38,height=top+Math.max(...levels.map(xs=>xs.length))*row+14;
- levels.forEach((xs,c)=>{
-  const shift=Math.floor((Math.max(...levels.map(x=>x.length))-xs.length)*row/2);
-  xs.forEach((x,i)=>Object.assign(coordinates.get(x.id),{x:left[c],y:top+shift+i*row}));
- });
- const gapX=(gap,k)=>(gap<0?0:left[gap]+W)+sidePadding+k*lane;
- const portY=(id,coord,side,k)=>coord.y+8+(k+1)*(H-16)/((ports.get(id+'|'+side)?.length||1)+1);
- const wrap=make('section','atlas-overview');wrap.setAttribute('aria-label','Общая карта развития');
- const head=make('div','atlas-overview-head'),title=make('h3',null,'Общая карта развития');
- const toggle=make('button','atlas-overview-toggle','Все связи');toggle.type='button';toggle.setAttribute('aria-pressed','false');
- head.append(title,toggle);
- const description=make('p','atlas-overview-note','Шаги показывают кратчайшие пути от штаба. Нажмите любой узел: подсветятся его прямые связи, ниже откроется подробный разбор. Кнопка «Все связи» показывает также дополнительные условия и обратные связи.');
- const viewport=make('div','atlas-overview-scroll');viewport.tabIndex=0;viewport.setAttribute('aria-label','Прокручиваемая схема всех объектов');
- const board=make('div','atlas-overview-board');board.style.width=width+'px';board.style.height=height+'px';
- const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.classList.add('atlas-overview-lines');svg.setAttribute('aria-hidden','true');svg.setAttribute('viewBox','0 0 '+width+' '+height);svg.setAttribute('width',width);svg.setAttribute('height',height);
- const defs=document.createElementNS(ns,'defs');svg.append(defs);
- const colors={build:'#efbd76',produce:'#8ed8eb',research:'#bdb2ed',evolve:'#c9e993',unlock:'#e0e7e9',requires:'#e0e7e9'};
- for(const [kind,color] of Object.entries(colors)){
-  const marker=document.createElementNS(ns,'marker');for(const [k,v] of Object.entries({id:'atlas-overview-'+kind,viewBox:'0 0 8 8',refX:'8',refY:'4',markerWidth:'6',markerHeight:'6',orient:'auto'}))marker.setAttribute(k,v);
-  const p=document.createElementNS(ns,'path');p.setAttribute('d','M0 0L8 4L0 8Z');p.setAttribute('fill',color);marker.append(p);defs.append(marker);
- }
- // Keep horizontal segments on distinct tracks where they share an x interval.
- const tracks=[];
- function endpointY(preferred,coord,x0,x1){
-  const lo=Math.min(x0,x1),hi=Math.max(x0,x1);
-  const free=y=>y>=coord.y+5&&y<=coord.y+H-5&&tracks.every(t=>Math.abs(t.y-y)>=4||Math.min(hi,t.hi)<=Math.max(lo,t.lo));
-  let chosen=preferred;
-  for(let offset=0;offset<=H;offset++){
-   if(free(preferred+offset)){chosen=preferred+offset;break;}
-   if(offset&&free(preferred-offset)){chosen=preferred-offset;break;}
-  }
-  tracks.push({lo,hi,y:chosen});return chosen;
- }
- const paths=[];
- for(const r of routes){
-  const {e,a,b,fromSide,toSide}=r,x1=a.x+(fromSide===1?W:0),x2=b.x+(toSide===1?W:0)+toSide*2;
-  const gx1=gapX(r.fromGap,r.fromLane),gx2=gapX(r.toGap,r.toLane);
-  const y1=endpointY(portY(e.from,a,fromSide,r.fromPort),a,x1,gx1),y2=endpointY(portY(e.to,b,toSide,r.toPort),b,gx2,x2);
-  const p=document.createElementNS(ns,'path');const by=52+bus.indexOf(r)*lane;
-  const d=r.bus?'M'+x1+' '+y1+'H'+gx1+'V'+by+'H'+gx2+'V'+y2+'H'+x2:'M'+x1+' '+y1+'H'+gx1+'V'+y2+'H'+x2;
-  p.setAttribute('d',d);p.dataset.kind=e.kind;p.dataset.from=e.from;p.dataset.to=e.to;p.setAttribute('marker-end','url(#atlas-overview-'+e.kind+')');
-  const label=document.createElementNS(ns,'title');label.textContent=graphEntryName(nodes.get(e.from))+' '+kindNames[e.kind]+' «'+graphEntryName(nodes.get(e.to))+'»';p.append(label);svg.append(p);paths.push({p,e});
- }
- board.append(svg);
- const handles=new Map();
- for(let c=0;c<levels.length;c++){
-  const step=make('span','atlas-overview-step',c===0?'Штаб':c>max?'Другие объекты':'Шаг '+c);step.style.left=left[c]+'px';step.style.width=W+'px';board.append(step);
-  for(const x of levels[c]){
-   const pos=coordinates.get(x.id),b=make('button','atlas-overview-node');b.type='button';b.dataset.id=x.id;
-   Object.assign(b.style,{left:pos.x+'px',top:pos.y+'px',width:W+'px',height:H+'px'});b.setAttribute('aria-label','Показать связи: '+graphEntryName(x));
-   b.append(portrait(x),make('strong',null,graphEntryName(x)));b.addEventListener('click',()=>choose(x));board.append(b);handles.set(x.id,b);
-  }
- }
- viewport.append(board);wrap.append(head,description,viewport);
- let current=root,all=false,span=new Set(parent.values());
- function update(x){
-  if(!x)return;current=x;const related=new Set();
-  for(const {p,e} of paths){
-   const active=e.from===x.id||e.to===x.id;if(active)related.add(e.from===x.id?e.to:e.from);
-   p.classList.toggle('is-current',active);p.classList.toggle('is-shown',active||all||span.has(e));
-  }
-  for(const [id,b] of handles){b.setAttribute('aria-pressed',String(id===x.id));b.classList.toggle('is-related',related.has(id));}
- }
- toggle.addEventListener('click',()=>{all=!all;toggle.setAttribute('aria-pressed',String(all));toggle.textContent=all?'Основные пути':'Все связи';update(current);});
- update(root);
- return {element:wrap,update};
+function atlasOverview(family,edges,choose,faction){
+ return mountBranchTree(family,edges,{make,portrait,name:graphEntryName,choose,faction});
 }
 
 function techTree(faction,nodeId){
@@ -635,8 +524,7 @@ function techTree(faction,nodeId){
  let selected=nodes.get(nodeId)||family.find(x=>x.key==='hq')||family[0];
  if(!selected)return;
  const verbs={build:'строит',produce:'производит',research:'исследует',evolve:'эволюционирует в',unlock:'открывает',requires:'нужен для'};
- const legendText={build:'Строительство',produce:'Производство',research:'Исследование',evolve:'Эволюция',unlock:'Открытие доступа',requires:'Дополнительное требование'};
- const box=make('section','tech-tree atlas-tech-tree');box.append(make('h3',null,'Связи расы'),make('p','tree-intro','Связи показывают, что нужно для выбранного объекта и что он строит, выпускает или открывает.'));
+ const box=make('section','tech-tree atlas-tech-tree');box.append(make('h3','atlas-tree-detail-title','Подробности выбранного объекта'));
  const chooser=make('label','tree-picker atlas-tree-picker','Найти узел'),input=make('select');input.setAttribute('aria-label','Узел дерева');
  const types=[
   ['Постройки',x=>x.category==='building'],
@@ -663,13 +551,11 @@ function techTree(faction,nodeId){
   input.append(options);column.append(grid);index.append(column);
  }
  chooser.append(input);input.addEventListener('change',()=>select(nodes.get(input.value)));
- const legend=make('div','atlas-tree-legend');legend.setAttribute('aria-label','Обозначения связей');
- for(const k of Object.keys(verbs)){if(!edges.some(e=>e.kind===k))continue;const l=make('span','atlas-tech-kind',legendText[k]);l.dataset.kind=k;legend.append(l);}
  const diagram=make('div','atlas-tree-diagram');
  const before=make('section','atlas-tree-side atlas-tree-in'),panel=make('section','atlas-tree-focus'),after=make('section','atlas-tree-side atlas-tree-out');
  panel.setAttribute('aria-label','Выбранный узел');panel.tabIndex=-1;
- diagram.append(before,panel,after);box.append(chooser,legend,diagram,make('h3','atlas-tree-index-title','Все объекты расы'),index);detail.append(box);
- const overview=atlasOverview(family,edges,y=>select(y));box.insertBefore(overview.element,diagram);overview.element.classList.add("atlas-overview-mapshot");
+ diagram.append(before,panel,after);box.append(chooser,diagram,make('h3','atlas-tree-index-title','Все объекты расы'),index);detail.append(box);
+ const overview=atlasOverview(family,edges,y=>select(y),faction);box.insertBefore(overview.element,box.firstElementChild||box.children[0]);
  function side(target,edgesList,incoming){
   const list=make('div','atlas-tree-side-list');
   target.replaceChildren(make('h4',null,incoming?'Источники и условия':'Дальнейшее развитие'),list);
@@ -688,7 +574,7 @@ function techTree(faction,nodeId){
  }
  function select(x,save=true){
   if(!x)return;selected=x;input.value=x.id;
-  if(save)history.replaceState(history.state,'',href(faction.id,'','tree',x.id));
+  if(save){history.replaceState(history.state,'',href(faction.id,'','tree',x.id));routedHash=location.hash;route.node=x.id;}
   const incoming=edges.filter(e=>e.to===x.id),outgoing=edges.filter(e=>e.from===x.id);
   const related=new Set([...incoming.map(e=>e.from),...outgoing.map(e=>e.to)]);
   for(const [id,b] of indexButtons){
@@ -704,19 +590,219 @@ function techTree(faction,nodeId){
  select(selected,false);
 }
 
+// Navigation is real document flow. The sidebar is an outline, not a second,
+// independently scrolling object list. Search filters the live section grids.
+const sidebar=byId('atlas-sidebar'),toolsBar=byId('tools'),views=byId('atlas-views');
+let activeSection='race-overview',routedHash='',rendering=false,scrollFrame=0,routeEventQueued=false,saveFrame=0;
+let lastFocusedEntry='',navJumpUntil=0,navJumpId='';
+const isLanding=()=>!route.item&&!route.tree&&!route.compare;
+const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+const groupLabel=id=>atlasSections.find(s=>s.id===id)?.title||'Каталог';
+const groupAnchor=id=>atlasSections.find(s=>s.id===id)?.anchor||'race-catalog';
+function visibleCatalogue(){
+ return atlasCatalogMatches(searchIndex,{scope:route.faction?.id||'',query:query.value,category:category.value});
+}
+function sectionNavButton(title,id,count=null){
+ const button=make('button','atlas-toc-link');button.type='button';button.dataset.section=id;
+ if(id==='race-features')button.append(make('span','toc-name',title));
+ else button.append(make('span','toc-name',title));
+ if(count!==null)button.append(make('span','toc-count',String(count)));
+ button.addEventListener('click',()=>{
+  const targetCategory=atlasSections.find(x=>x.anchor===id)?.id;
+  if(targetCategory&&category.value!=='all'&&category.value!==targetCategory){
+   category.value='all';if(isLanding())renderCatalog(false);
+  }
+  if(!isLanding()){openScopeCatalogue(id);return;}
+  jumpTo(id,true);saveNav();
+ });
+ return button;
+}
+function renderOutline(picked){
+ const frag=fragment();
+ frag.append(sectionNavButton(route.faction?'Обзор расы':'Расы','race-overview'));
+ if(route.faction)frag.append(sectionNavButton('Особенности','race-features'));
+ frag.append(sectionNavButton('Каталог','race-catalog',picked.length));
+ for(const section of atlasSections){
+  if(section.id==='other'&&route.faction)continue;
+  const count=picked.filter(x=>x.category===section.id).length;
+  // A filtered-out category is still reachable; the click clears the category
+  // filter (not the search text), then jumps to the real section.
+  frag.append(sectionNavButton(section.title,section.anchor,count));
+ }
+ if(!route.faction){
+  frag.append(sectionNavButton('Режимы игры','race-modes'),sectionNavButton('Карты','race-maps'));
+ }
+ catalog.replaceChildren(frag);
+ byId('count').textContent=picked.length+' '+noun(picked.length,'объект','объекта','объектов');
+ byId('reset-search').disabled=!query.value&&category.value==='all';
+ setActiveSection(isLanding()?activeSection:'');
+}
+function setActiveSection(id){
+ activeSection=id;
+ for(const b of catalog.querySelectorAll('[data-section]')){
+  if(b.dataset.section===id)b.setAttribute('aria-current','location');
+  else b.removeAttribute('aria-current');
+ }
+}
+function syncToolbarHeight(){
+ const height=Math.ceil(toolsBar.getBoundingClientRect().height);
+ document.documentElement.style.setProperty('--atlas-sticky-offset',height+'px');
+}
+if(typeof ResizeObserver==='function')new ResizeObserver(syncToolbarHeight).observe(toolsBar);
+window.addEventListener('resize',syncToolbarHeight,{passive:true});
+function currentOffsets(){
+ const ordered=['race-overview','race-features','race-catalog',...atlasSections.map(r=>r.anchor),'race-modes','race-maps'];
+ return ordered.map(id=>({id,el:byId(id)})).filter(x=>x.el&&!x.el.hidden).map(x=>({id:x.id,top:x.el.getBoundingClientRect().top})).sort((a,b)=>a.top-b.top);
+}
+function syncOutline(){
+ if(!isLanding()||rendering)return;
+ const total=document.documentElement.scrollHeight;
+ const atBottom=window.scrollY>0&&window.scrollY+window.innerHeight>=total-4;
+ if(navJumpId&&performance.now()<navJumpUntil){
+  const el=byId(navJumpId),bar=toolsBar.getBoundingClientRect().height;
+  if(el){
+   const top=el.getBoundingClientRect().top;
+   if(Math.abs(top-bar-12)<=20||(atBottom&&top>=bar-8&&top<window.innerHeight)){
+    setActiveSection(navJumpId);navJumpId='';return;
+   }
+   return;
+  }
+ }
+ navJumpId='';
+ const id=atlasActiveSection(currentOffsets(),toolsBar.getBoundingClientRect().height,atBottom);
+ if(id)setActiveSection(id);
+}
+function jumpTo(id,focus=false,animate=true){
+ const target=byId(id)||byId('race-catalog')||byId('race-overview');
+ if(!target)return;
+ navJumpId=target.id;navJumpUntil=performance.now()+700;
+ setActiveSection(target.id);
+ if(focus){const heading=target.querySelector('h2,h3')||target;heading.tabIndex=-1;heading.focus({preventScroll:true});}
+ target.scrollIntoView({block:'start',behavior:animate&&!reduced()?'smooth':'instant'});
+}
+function catalogCard(entry){
+ const card=entryLink(entry);card.className='race-catalog-card';card.dataset.entry=entry.id;
+ card.dataset.category=entry.category;
+ const art=make('span','race-catalog-art'),pic=atlasMedia[entry.id]?.poster;
+ if(pic){
+  const img=photo(pic,'race-catalog-poster','');img.width=320;img.height=240;
+  img.addEventListener('error',()=>art.replaceChildren(portrait(entry)),{once:true});art.append(img);
+ }else art.append(portrait(entry));
+ const content=make('span','race-catalog-copy'),tags=make('span','race-catalog-tag');
+ if(!route.faction&&entry.faction){const mark=make('span','race-catalog-mark');atlasRaceMark(mark,entry.faction,20);tags.append(mark);}
+ if(pic&&entry.category==='research'){const glyph=atlasResearchGlyph(entry);if(glyph)tags.append(glyph);}
+ tags.append(make('span',null,[catalogType(entry),!route.faction&&factions.get(entry.faction)?.name].filter(Boolean).join(' · ')));
+ const words=make('strong','race-catalog-name',entry.name);content.append(tags,words);
+ if(publicRole(entry))content.append(make('small','race-catalog-role',publicRole(entry)));
+ card.replaceChildren(art,content);
+ decorateCatalogCard(card,entry);
+ return card;
+}
+function renderCatalogueSections(picked){
+ const shell=byId('race-catalog');if(!shell)return;
+ const content=fragment();
+ const top=make('header','race-catalog-heading'),title=make('h3',null,route.faction?'Каталог расы':'Каталог всех рас');
+ top.append(title,make('span','race-catalog-total',picked.length+' '+noun(picked.length,'объект','объекта','объектов')));
+ content.append(top);
+ if(!picked.length){
+  const empty=make('p','empty atlas-empty','Ничего не найдено. Попробуйте другое слово или сбросьте фильтр.');
+  content.append(empty);
+ }
+ for(const section of atlasSections){
+  if(section.id==='other'&&route.faction)continue;
+  const group=picked.filter(x=>x.category===section.id);
+  if(category.value!=='all'&&category.value!==section.id)continue;
+  const block=make('section','race-catalog-group');block.id=section.anchor;
+  const head=make('header','race-catalog-group-head');
+  head.append(make('h4',null,section.title),make('span',null,String(group.length)));
+  // Section anchors remain material DOM even on an empty search so the
+  // keyboard and outline lead to a meaningful result rather than page top.
+  const grid=make('div','race-catalog-grid');
+  for(const entry of group)grid.append(catalogCard(entry));
+  if(!group.length)grid.append(make('p','empty atlas-group-empty','В этом разделе ничего не найдено.'));
+  block.append(head,grid);content.append(block);
+ }
+ shell.replaceChildren(content);
+}
+function renderCatalog(reset=false,reveal=false){
+ const picked=visibleCatalogue();
+ renderOutline(picked);
+ if(isLanding())renderCatalogueSections(picked);
+ document.body.classList.toggle('is-filtering',!!query.value.trim()||category.value!=='all');
+}
+function showRaceFeatures(faction){
+ const section=make('section','race-features-block');section.id='race-features';
+ section.append(make('h3',null,'Особенности расы'));
+ const mechanics=visibleMechanics(faction);
+ const list=make('div','race-features-grid');
+ for(const [i,item] of mechanics.entries()){
+  if(!item.title&&!item.desc)continue;
+  const fold=make('details','race-feature-fold');fold.dataset.navFold='feature:'+i;fold.append(make('summary',null,item.title||'Подробнее'));
+  if(item.desc)fold.append(make('p',null,item.desc));list.append(fold);
+ }
+ if(list.childElementCount)section.append(list);
+ if(faction.id==='bastion'&&publicDescription(faction)){
+  const overview=make('details','race-lore-fold');overview.dataset.navFold='overview';overview.append(make('summary',null,'Обзор расы'),make('p',null,publicDescription(faction)));section.append(overview);
+ }
+ const lore=WORLD_LORE.factions[faction.id];
+ if(lore?.text){const fold=make('details','race-lore-fold');fold.dataset.navFold='lore';fold.append(make('summary',null,'История расы'),make('p',null,lore.text));section.append(fold);}
+ return section;
+}
+function compareLanding(faction,node){
+ const area=make('section','atlas-compare-page');
+ area.append(make('p','entry-desc','Выберите два объекта одной категории и сравните характеристики.'));
+ const current=entries.get(node);
+ const controls=make('div','atlas-compare-base'),label=make('label',null,'Первый объект'),input=make('input');input.id='compare-base';label.htmlFor=input.id;input.type='search';input.placeholder='Например, Стриж или Трутень';input.autocomplete='off';if(current)input.value=current.name;
+ const list=make('div','compare-results compare-base-options'),results=make('div','atlas-compare-result');let index=-1;
+ list.id='compare-base-options';list.setAttribute('role','listbox');input.setAttribute('aria-controls',list.id);input.setAttribute('role','combobox');input.setAttribute('aria-autocomplete','list');
+ function pick(x){
+  input.value=x.name;list.hidden=true;input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');
+  history.replaceState(history.state,'',href(faction?.id,'','compare',x.id));routedHash=location.hash;
+  route.node=x.id;results.replaceChildren();
+  results.append(make('h3',null,x.name));
+  compareEntry(x,results,true);
+ }
+ function filter(){
+  const items=atlasCatalogMatches(searchIndex,{query:input.value});
+  list.replaceChildren();index=-1;input.removeAttribute('aria-activedescendant');
+  for(const [i,x] of items.entries()){
+   const b=make('button','compare-option');b.type='button';b.id='compare-base-'+i;b.setAttribute('role','option');b.setAttribute('aria-selected','false');b.tabIndex=-1;b.append(portrait(x),make('span',null,x.name+' · '+(factions.get(x.faction)?.name||catalogType(x))));
+   b.addEventListener('pointerdown',e=>e.preventDefault());
+   b.addEventListener('click',()=>pick(x));list.append(b);
+  }
+  if(!items.length)list.append(make('p','empty','Ничего не найдено.'));
+  list.hidden=false;input.setAttribute('aria-expanded','true');
+ }
+ input.setAttribute('aria-expanded','false');
+ input.addEventListener('input',filter);input.addEventListener('focus',()=>{input.select();filter();});
+ input.addEventListener('keydown',e=>{
+  if(e.key==='Escape'||e.key==='Tab'){list.hidden=true;input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');return;}
+  if(!['ArrowDown','ArrowUp','Enter'].includes(e.key))return;
+  e.preventDefault();if(list.hidden)filter();const options=[...list.querySelectorAll('button')];if(!options.length)return;
+  if(e.key==='Enter'){options[index<0?0:index]?.click();return;}
+  index=e.key==='ArrowDown'?(index+1)%options.length:index<=0?options.length-1:index-1;
+  options.forEach((option,i)=>option.setAttribute('aria-selected',String(i===index)));
+  input.setAttribute('aria-activedescendant',options[index].id);options[index].scrollIntoView({block:'nearest'});
+ });
+ controls.addEventListener('focusout',e=>{if(!controls.contains(e.relatedTarget)){list.hidden=true;input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');}});
+ controls.append(label,input,list);list.hidden=true;area.append(controls,results);detail.append(area);
+ if(current)pick(current);
+}
 function renderDetail(focus=false){
  releaseTree();releaseTree=()=>{};
  const {item,faction}=route;
  const {head,heading}=intro(item,item?factions.get(item.faction):faction);
- const back=make('button','back-catalog','↑ К каталогу');
- back.type='button';
- back.textContent='← К списку';
- back.addEventListener('click',()=>{if(history.state?.atlasDepth)history.go(-history.state.atlasDepth);else go(href(faction?.id),false);});
- detail.replaceChildren(back,!item&&faction?.id==='bastion'&&!route.tree?ostovChapter(head):head);
- if(route.removed){
-  const note=make('p','availability','Этой записи больше нет. Выберите другую в каталоге.');note.setAttribute('role','status');detail.prepend(note);
+ const back=make('button','back-catalog',history.state?.atlasDepth?'← Назад':'← К каталогу');back.type='button';
+ back.addEventListener('click',()=>{if(history.state?.atlasDepth){saveNav();history.go(-history.state.atlasDepth);}else openScopeCatalogue('race-catalog');});
+ let stage=head;
+ if(isLanding()&&faction){
+  if(faction.id==='bastion'){
+   stage=make('section','race-chapter');stage.dataset.sceneHouse='bastion';stage.id='race-chapter';stage.append(ostovChapter(head));observeRaceLights(stage);
+  }else stage=createRaceScene({house:faction.id,head,entries,media:atlasMedia,entryLink,photo,make,publicRole,publicDescription,labels});
  }
- detail.scrollTop=0;
+ head.id='race-overview';
+ detail.replaceChildren(...(item?[back,stage]:[stage]));
+ if(route.removed){const note=make('p','availability','Этой записи больше нет. Выберите другую в каталоге.');note.setAttribute('role','status');detail.prepend(note);}
  if(item){
   highlights(item);
   const desc=publicDescription(item);if(desc)detail.append(make('p','entry-desc',desc));
@@ -724,142 +810,151 @@ function renderDetail(focus=false){
   const how=item.category==='unit'?'Как получить':item.category==='building'?'Как построить':'Где изучить';
   linksRow(item.id==='bastion:bastion_tumor'?'Как появляется':how,item.producers);showRequirements(item);
   techLinks(item);
-  compareEntry(item);
-  showMechanics(visibleMechanics(item));
-  showStats(item);
-
+  const cmp=make('a','tree-entry','Сравнить характеристики →');cmp.href=href(faction?.id,'','compare',item.id);detail.append(cmp);
+  showMechanics(visibleMechanics(item));showStats(item);
  }else if(faction&&route.tree){
   head.classList.remove('house-cover');heading.textContent=faction.name+' · дерево';
-  const up=make('a','tree-entry', '← К обзору расы');up.href=href(faction.id);detail.append(up);techTree(faction,route.node);
+  const up=make('a','tree-entry','← К обзору расы');up.href=href(faction.id);detail.append(up);techTree(faction,route.node);
+ }else if(route.compare){
+  heading.textContent='Сравнение характеристик';compareLanding(faction,route.node);
  }else if(faction){
-  const tree=make('a','tree-entry','Дерево расы →');tree.href=href(faction.id,'','tree');detail.append(tree);
-  if(front){
-   tree.hidden=true;
-   // The V4 opening is a brief title; preserve the full canonical overview below it.
-   if(faction.id==='bastion'&&publicDescription(faction))detail.append(make('p','entry-desc ostov-overview-note',publicDescription(faction)));
-   const lore=WORLD_LORE.factions[faction.id];if(lore?.text){const fold=make('details','chapter-lore');fold.append(make('summary',null,'История расы'),make('p','lore',lore.text));detail.append(fold);}
-   const feature=make('nav','chapter-index');feature.setAttribute('aria-label','Объекты расы');
-   const illustrated=data.entries.filter(x=>x.faction===faction.id&&atlasMedia[x.id]);
-   for(const category of ['building','unit']){
-    const objects=illustrated.filter(x=>x.category===category);const x=objects.find(x=>x.key!=='node'&&x.key!=='depot'&&x.key!=='worker'&&x.key!=='guide')||objects[0];
-    if(!x)continue;const a=entryLink(x);a.className='chapter-specimen';const pic=new Image();pic.loading='lazy';pic.decoding='async';pic.alt='';pic.src=atlasMedia[x.id].poster;
-    const caption=make('span');caption.append(make('small',null,labels[category]),make('strong',null,x.name));a.replaceChildren(pic,caption);feature.append(a);
-   }
-   if(feature.childElementCount)detail.append(make('h3',null,'Из каталога'),feature);
-  }else if(faction.desc)detail.append(make('p',null,faction.desc));
-  showMechanics(visibleMechanics(faction),'Особенности расы');
-  const menu=make('div','overview');
-  for(const [id,label] of [['unit','Юниты'],['building','Постройки'],['research','Исследования и эволюции']]){
-   const count=data.entries.filter(x=>x.faction===faction.id&&x.category===id).length;
-   if(!count)continue;
-   const button=make('a',null,label+' · '+count);
-   button.href=href(faction.id);
-   button.addEventListener('click',e=>{
-    if(e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
-    e.preventDefault();category.value=id;query.value='';openIndex(true);renderCatalog(true);
-    catalog.querySelector('a')?.focus();catalog.scrollIntoView({block:'nearest'});
-   });
-   menu.append(button);
-  }
-  if(menu.childElementCount)detail.append(make('h3',null,'Каталог расы'),menu);
-  const lore=WORLD_LORE.factions[faction.id];
-  if(!front&&lore?.text)detail.append(make('h3',null,'История'),make('p','lore',lore.text));
+  detail.append(showRaceFeatures(faction));
+  const section=make('section','race-catalog-section');section.id='race-catalog';detail.append(section);
  }else{
   detail.append(factionDeck());
-  const jump=make('button','index-jump','Открыть алфавитный указатель →');jump.type='button';
-  jump.addEventListener('click',()=>openIndex(true,true));detail.append(jump);
-  showOverview('Режимы игры',data.modes);
-  showOverview('Карты',data.maps);
+  const section=make('section','race-catalog-section');section.id='race-catalog';detail.append(section);
+  showOverview('Режимы игры',data.modes);detail.lastElementChild.id='race-modes';
+  showOverview('Карты',data.maps);detail.lastElementChild.id='race-maps';
  }
- document.title=(item?.name||faction?.name||'Энциклопедия')+' · SALTWARS';
- if(focus){
-  heading.focus({preventScroll:true});
-  if(matchMedia('(max-width:680px)').matches)window.scrollTo(0,0);
- }
+ document.title=(item?.name||(route.compare?'Сравнение':faction?.name)||'Энциклопедия')+' · SALTWARS';
+ if(focus)heading.focus({preventScroll:true});
 }
-function renderCatalog(reset=false,reveal=false){
- const wanted=normalize(query.value).split(/\s+/).filter(Boolean);
- const faction=route.faction?.id,categoryId=category.value;
- document.body.classList.toggle('is-filtering',!!wanted.length||categoryId!=='all');
- const picked=searchIndex.filter(({entry,haystack})=>
-  (!faction||entry.faction===faction)&&matchesCategory(entry,categoryId)&&
-  wanted.every(term=>haystack.includes(term)));
- if(wanted.length){
-  const needle=normalize(query.value);
-  const rank=({entry})=>normalize(entry.name)===needle?0:normalize(entry.name).includes(needle)?1:normalize(entry.role).includes(needle)?2:3;
-  picked.sort((a,b)=>rank(a)-rank(b));
- }
- const previous=reset?0:catalog.scrollTop,body=fragment();
- byId('count').textContent='Найдено: '+picked.length;
- let current;
- for(const {entry} of picked){
-  const a=entryLink(entry);
-  // Do not decode all six gameplay atlases merely to open the cover.
-  // Narrow lists keep the individual silhouettes; the unfiltered list uses
-  // race badges (except the small explicit symbols for research items).
-  a.replaceChildren(faction||wanted.length||categoryId!=='all'||entry.category==='research'?portrait(entry,undefined,true):portrait(undefined,factions.get(entry.faction),true));
-  const content=make('span');
-  const tag=[catalogType(entry),factions.get(entry.faction)?.name].filter(Boolean).join(' · ');
-  content.append(make('strong',null,entry.name),make('small',null,tag));
-  a.append(content);
-  if(entry.id===route.item?.id){
-   a.setAttribute('aria-current','page');current=a;
-  }
-  body.append(a);
- }
- if(!picked.length)body.append(make('p','empty','Ничего не найдено. Попробуйте другое слово или раздел.'));
- catalog.replaceChildren(body);
- catalog.scrollTop=previous;
- if(reveal&&current){
-  const a=current.getBoundingClientRect(),c=catalog.getBoundingClientRect();
-  if(a.top<c.top)catalog.scrollTop-=c.top-a.top;
-  else if(a.bottom>c.bottom)catalog.scrollTop+=a.bottom-c.bottom;
- }
+function renderViews(){
+ const scope=route.faction?.id||'';
+ const treeScope=scope||route.item?.faction||data.factions[0]?.id;
+ const options=[['catalog','Каталог',href(scope)],['tree','Дерево',href(treeScope,'','tree')],['compare','Сравнение',href(scope,'','compare')]];
+ const selected=route.tree?'tree':route.compare?'compare':'catalog';
+ views.replaceChildren(...options.map(([id,label,url])=>{
+  const a=make('a','atlas-view-link',label);a.href=url;a.dataset.atlasView=id;if(id===selected)a.setAttribute('aria-current','page');return a;
+ }));
 }
-const navSnapshot=()=>({indexOpen:document.body.classList.contains('index-open'),q:query.value,cat:category.value,top:catalog.scrollTop,detailTop:detail.scrollTop,y:window.scrollY});
+const navSnapshot=()=>({q:query.value,cat:category.value,y:window.scrollY,active:activeSection,focus:lastFocusedEntry,
+ folds:isLanding()?[...detail.querySelectorAll('[data-nav-fold]')].filter(x=>x.open).map(x=>x.dataset.navFold):[],
+ anchorTop:isLanding()&&byId(activeSection)?byId(activeSection).getBoundingClientRect().top:null});
 function saveNav(){
+ if(rendering)return;
  history.replaceState({...history.state,atlas:navSnapshot()},'');
 }
+function setFilters(value){
+ const nav=atlasRestoreNav(value);query.value=nav.q;
+ category.value=Array.from(category.options).some(o=>o.value===nav.cat)?nav.cat:'all';
+ activeSection=nav.active;lastFocusedEntry=nav.focus;return nav;
+}
 function updateRoute(focus=false,restore=null){
- route=parseRoute();
+ rendering=true;navJumpId='';route=parseRoute();routedHash=location.hash;
+ const nav=restore?setFilters(restore):null;
  document.body.dataset.house=route.item?.faction||route.faction?.id||'';
- document.body.classList.toggle('is-cover',!route.item&&!route.faction);
+ document.body.classList.toggle('is-cover',isLanding()&&!route.faction);
  if(route.item)history.replaceState({...history.state,atlasFilter:route.faction?.id||'all'},'');
- if(restore){query.value=restore.q||'';category.value=Array.from(category.options).some(o=>o.value===restore.cat)?restore.cat:'all';}
  document.body.classList.toggle('is-entry',!!route.item);
- document.body.classList.toggle('is-house',!!route.faction&&!route.item);document.body.classList.toggle('is-tree',!!route.tree);
+ document.body.classList.toggle('is-house',!!route.faction&&!route.item);
+ document.body.classList.toggle('is-tree',!!route.tree);
+ document.body.classList.toggle('is-compare',!!route.compare);
+ for(const option of category.options)if(option.value==='other')option.disabled=!!route.faction;
+ if(route.faction&&category.value==='other')category.value='all';
  for(const a of byId('factions').children){
-  const active=a.dataset.house===(route.faction?.id||'');
-  a.toggleAttribute('data-active',active);
+  const active=a.dataset.house===(route.faction?.id||'');a.href=href(a.dataset.house,'',route.tree&&a.dataset.house?'tree':'');a.toggleAttribute('data-active',active);
   if(active)a.setAttribute('aria-current','true');else a.removeAttribute('aria-current');
  }
- renderCatalog(false,!restore);renderDetail(focus);openIndex(restore?.indexOpen ?? (!route.item && !!(restore?.q || (restore?.cat && restore.cat!=='all'))));
- if(restore){catalog.scrollTop=restore.top||0;detail.scrollTop=restore.detailTop||0;window.scrollTo(0,restore.y||0);}
+ renderViews();renderDetail(focus);renderCatalog();syncToolbarHeight();
+ if(nav){
+  for(const fold of detail.querySelectorAll('[data-nav-fold]'))fold.open=nav.folds.includes(fold.dataset.navFold);
+  const target=isLanding()&&nav.anchorTop!==null?byId(nav.active):null;
+  const y=target?window.scrollY+target.getBoundingClientRect().top-nav.anchorTop:nav.y;
+  window.scrollTo({top:Math.max(0,y),left:0,behavior:'instant'});
+  if(nav.focus&&isLanding()){
+   const cards=detail.querySelectorAll('[data-entry],.race-feature-card');
+   [...cards].find(a=>a.dataset.entry===nav.focus||new URLSearchParams(a.hash?.slice(1)||a.getAttribute('href')?.slice(1)).get('entry')===nav.focus)?.focus({preventScroll:true});
+  }
+ }
+ rendering=false;syncOutline();
 }
-function go(hash,focus=false){
- if(hash===location.hash){updateRoute(focus);return;}
+function go(hash,focus=false,{preserveFilters=false,jump=''}={}){
+ if(hash===location.hash){
+  if(jump)jumpTo(jump,focus);
+  return;
+ }
  saveNav();
  const p=new URLSearchParams(hash.slice(1)),target=entries.get(p.get('entry')),fromItem=!!route.item;
  const atlasDepth=target?(fromItem?(history.state?.atlasDepth?history.state.atlasDepth+1:0):1):0;
  history.pushState({atlasDepth},'',hash);
- if(!target){query.value='';category.value='all';}
- if(!target||fromItem)catalog.scrollTop=0;
- updateRoute(focus);window.scrollTo(0,0);saveNav();
+ if(!target&&!preserveFilters)setFilters(null);
+ else if(!target)activeSection='race-catalog';
+ updateRoute(focus,false);window.scrollTo({top:0,left:0,behavior:'instant'});
+ if(jump)jumpTo(jump,false,false);
+ saveNav();
+}
+function openScopeCatalogue(anchor='race-catalog'){
+ if(isLanding()){jumpTo(anchor,false);return;}
+ const hash=href(route.faction?.id);
+ go(hash,false,{preserveFilters:true,jump:anchor});
 }
 document.addEventListener('click',e=>{
- const a=e.target.closest('a[href^="#"]');
- if(!a||e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return;
- e.preventDefault();go(a.getAttribute('href'),a.hasAttribute('data-open'));
+ const a=e.target.closest('a[href^="#"]');if(!a||e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return;
+ e.preventDefault();
+ if(a.hasAttribute('data-open'))lastFocusedEntry=new URLSearchParams(a.getAttribute('href').slice(1)).get('entry')||'';
+ if(a.dataset.atlasView==='catalog'){go(a.getAttribute('href'),false,{preserveFilters:true,jump:'race-catalog'});return;}
+ if(a.classList.contains('faction')&&isLanding()&&a.getAttribute('href')===location.hash){jumpTo('race-overview',false);return;}
+ go(a.getAttribute('href'),a.hasAttribute('data-open'));
 });
-byId('index-toggle').addEventListener('click',()=>openIndex(!document.body.classList.contains('index-open'),!document.body.classList.contains('index-open')));
-byId('index-close').addEventListener('click',()=>{openIndex(false);byId('index-toggle').focus();});
-query.addEventListener('input',()=>{openIndex(true);renderCatalog(true);saveNav();});
-query.addEventListener('keydown',e=>{if(e.key==='Escape')openIndex(false);if(e.key==='ArrowDown'){openIndex(true);catalog.querySelector('a')?.focus();}});
-
+function onSearch(){
+ if(!isLanding()){openScopeCatalogue('race-catalog');return;}
+ renderCatalog();
+ const section=category.value==='all'?'race-catalog':groupAnchor(category.value);
+ const first=byId(section);
+ // A new search must reveal its results whether the reader was above or
+ // below them. This runs only on input, never on history restoration.
+ // Keep the sticky input focused and avoid creating another history slot.
+ if(first){
+  const top=first.getBoundingClientRect().top,bar=toolsBar.getBoundingClientRect().height;
+  if(top<bar-8||top>window.innerHeight-110)jumpTo(section,false,false);
+ }
+ saveNav();
+}
+query.addEventListener('input',onSearch);
+query.addEventListener('keydown',e=>{
+ if(e.key==='Escape'){query.value='';onSearch();}
+ if(e.key==='ArrowDown'){e.preventDefault();if(!isLanding())openScopeCatalogue();detail.querySelector('.race-catalog-card')?.focus();}
+});
 category.addEventListener('change',()=>{
- openIndex(true);renderCatalog(true);saveNav();
+ const id=groupAnchor(category.value);
+ if(!isLanding()){openScopeCatalogue(id);return;}
+ renderCatalog();jumpTo(id,true);saveNav();
 });
-window.addEventListener('hashchange',()=>{if(data)updateRoute(false,history.state?.atlas||(new URLSearchParams(location.hash.slice(1)).has('entry')?null:{q:'',cat:'all'}));});
+byId('reset-search').addEventListener('click',()=>{
+ query.value='';category.value='all';
+ if(!isLanding())openScopeCatalogue();else{renderCatalog();jumpTo('race-catalog',false,false);saveNav();}
+ query.focus({preventScroll:true});
+});
+document.addEventListener('toggle',e=>{if(e.target?.dataset?.navFold&&isLanding())saveNav();},true);
+window.addEventListener('scroll',()=>{
+ if(rendering||scrollFrame)return;
+ scrollFrame=requestAnimationFrame(()=>{scrollFrame=0;syncOutline();saveNav();});
+},{passive:true});
+function onRouteEvent(){
+ if(!data||routeEventQueued)return;
+ // popstate and hashchange may both fire for a single traversal. Rendering
+ // exactly once avoids replacing saved scroll with a just-reset scrollY.
+ routeEventQueued=true;
+ queueMicrotask(()=>{
+  routeEventQueued=false;
+  if(routedHash===location.hash)return;
+  const restore=history.state?.atlas||{q:'',cat:'all',y:0,active:'race-overview',focus:''};
+  updateRoute(false,restore);
+ });
+}
+window.addEventListener('popstate',onRouteEvent);
+window.addEventListener('hashchange',onRouteEvent);
 
 async function loadCatalog(){
  const embedded=byId('encyclopedia-data');

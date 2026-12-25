@@ -19,9 +19,10 @@ import (
 )
 
 type webServer struct {
-	game    *hub
-	assets  map[string]webAsset
-	allowed map[string]bool
+	game      *hub
+	assets    map[string]webAsset
+	allowed   map[string]bool
+	discovery *lanDiscovery
 
 	rateMu sync.Mutex
 	joins  map[string]*quota
@@ -85,7 +86,7 @@ func validOrigin(r *http.Request) bool {
 func (s *webServer) api(w http.ResponseWriter, r *http.Request) {
 	var method string
 	switch r.URL.Path {
-	case "/api/rules", "/api/resume", "/api/events", "/api/replay", encyclopediaPath:
+	case "/api/rules", "/api/resume", "/api/events", "/api/replay", "/api/rooms", encyclopediaPath:
 		method = "GET"
 	case "/api/session", "/api/cmd", "/api/leave", "/api/pulse", "/api/disposition":
 		method = "POST"
@@ -100,6 +101,23 @@ func (s *webServer) api(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now()
 	switch r.URL.Path {
+	case "/api/rooms":
+		// Room selectors are intentionally public only on this local network.
+		host, _, _ := net.SplitHostPort(r.RemoteAddr)
+		ip := net.ParseIP(host)
+		if ip == nil || !ip.IsLoopback() && !(inviteIPv4(ip.String()) && inviteIPv4(hostname(r.Host))) {
+			writeProblem(w, issue(403, "Список комнат доступен только в локальной сети."))
+			return
+		}
+		list := lanDirectory{Rooms: s.game.openLANRooms()}
+		for i := range list.Rooms {
+			list.Rooms[i].Local = true
+		}
+		if s.discovery != nil && len(s.discovery.interfaces) > 0 && s.discovery.allows(ip) {
+			list.SearchAvailable = true
+			list.Rooms = append(list.Rooms, s.discovery.scan()...)
+		}
+		writeJSON(w, 200, list)
 	case encyclopediaPath:
 		writeJSON(w, http.StatusOK, encyclopediaData())
 	case "/api/rules":

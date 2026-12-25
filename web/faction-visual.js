@@ -29,6 +29,7 @@ export function standardEvolutionSlot(faction,kind,mod,width){
  const [parent,cell]=standardEvolutionSlots[mod];return kind===parent?cell:-1;
 }
 export function hullPortrait(kind,faction,mod,boardWidth){
+ if(faction==='bastion'&&standardVisualBoard(boardWidth)&&((kind==='hq'&&mod==='mother')||(kind==='node'&&mod==='tumors')))return `<span aria-hidden="true" class="fc-portrait fc-evolution-organ" style="background-position:${mod==='mother'?0:100}% 0%"></span>`;
  const modern=standardEvolutionSlot(faction,kind,mod,boardWidth);
  if(modern>=0)return `<span aria-hidden="true" class="fc-portrait fc-standard-evolution" style="background-position:${modern%4*100/3}% ${Math.floor(modern/4)*100}%"></span>`;
  if(standardVisualBoard(boardWidth)&&faction==='bastion'&&kind==='bastion_carrier')return '<span aria-hidden="true" class="fc-portrait fc-ostov-carrier"></span>';

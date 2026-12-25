@@ -1,0 +1,80 @@
+name: SALTWARS 4.0.0 LAN
+on:
+  push:
+    branches: [build-4.0.0-lan]
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      SALTWARS_METRICS_URL: "off"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e426d5ac2cf08294df40d72695f4dcd0706d750a
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - name: Check release inputs and defaults
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "e426d5ac2cf08294df40d72695f4dcd0706d750a"
+          python3 packaging/release330.py --check-inputs
+          python3 packaging/release330.py --check-inputs --lite
+          node --experimental-default-type=module acceptance/local-metrics-default.mjs
+          node --experimental-default-type=module acceptance/local-metrics.mjs
+          node --experimental-default-type=module acceptance/game-brand.mjs
+      - name: Build and verify both editions and standalone atlas
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/packages"
+          mkdir -p "$OUT"
+          python3 packaging/release330.py --output-dir "$OUT"
+          python3 packaging/release330.py --lite --output-dir "$OUT"
+          for edition in Full Lite; do
+            base="SALTWARS-4.0.0-$edition"
+            unzip -q "$OUT/$base-LAN.zip" -d "$RUNNER_TEMP/check"
+            (cd "$RUNNER_TEMP/check/$base" && sha256sum --quiet -c SHA256SUMS && test -s Windows/SALTWARS.exe && test -s Start-Windows.cmd && test -x Linux/saltwars-linux-amd64 && Linux/saltwars-linux-amd64 --version && test "$(jq -r .version VERSION.json)" = "4.0.0" && test "$(jq -r .revision VERSION.json)" = "e426d5ac2cf08294df40d72695f4dcd0706d750a")
+          done
+          "$RUNNER_TEMP/check/SALTWARS-4.0.0-Full/Linux/saltwars-linux-amd64" --encyclopedia-json > "$RUNNER_TEMP/atlas-data.json"
+          node --experimental-default-type=module acceptance/painted-research-hud.mjs "$RUNNER_TEMP/atlas-data.json"
+          python3 packaging/encyclopedia.py "$RUNNER_TEMP/atlas-output" --binary "$RUNNER_TEMP/check/SALTWARS-4.0.0-Full/Linux/saltwars-linux-amd64" --single-html "$OUT/SALTWARS-4.0.0-Atlas.html"
+          (cd "$OUT" && sha256sum *-LAN.zip *-source.zip *-Atlas.html | tee SHA256SUMS.txt)
+      - name: Publish new release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/packages"
+          test "$(git rev-parse HEAD)" = "e426d5ac2cf08294df40d72695f4dcd0706d750a"
+          refs=$(git ls-remote --tags origin refs/tags/v4.0.0 'refs/tags/v4.0.0^{}')
+          if test -n "$refs"; then echo 'Tag v4.0.0 exists; refusing to publish over it.' >&2; exit 1; fi
+          cat >"$RUNNER_TEMP/notes.md" <<'NOTES'
+          Для вузовского ПК начните с **Lite**. В **Full** те же правила и более детальная графика. Распакуйте архив: на Windows откройте `Start-Windows.cmd`, на Linux запустите `start-linux.sh`. Остальные игроки заходят по адресу хоста через браузер в той же локальной сети.
+
+          У четырёх рас разные правила строительства и производства. Обновлены цены и расположение залежей соли. В атласе можно найти юнита, посмотреть дерево построек и сравнить характеристики. Для исследований нарисованы 17 иконок. Отдельный HTML-файл атласа открывается без игры и интернета.
+
+          При первом матче браузер по умолчанию сохраняет подробные замеры у себя. Если вы раньше отключили запись, она останется выключенной. Настройка доступна в лобби. JSON можно скачать вручную: игра не отправляет этот файл в облако.
+
+          Сборки проверены на Linux в облаке. Запуск на физическом Windows-ПК и частоту кадров на слабом вузовском железе ещё не проверяли.
+          NOTES
+          gh release create v4.0.0 "$OUT"/SALTWARS-4.0.0-Full-LAN.zip "$OUT"/SALTWARS-4.0.0-Lite-LAN.zip "$OUT"/SALTWARS-4.0.0-Full-source.zip "$OUT"/SALTWARS-4.0.0-Atlas.html "$OUT"/SHA256SUMS.txt --target e426d5ac2cf08294df40d72695f4dcd0706d750a --title "SALTWARS 4.0.0" --notes-file "$RUNNER_TEMP/notes.md" --latest
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/v4.0.0" > "$RUNNER_TEMP/published-release.json"
+          python3 - "$OUT" "$RUNNER_TEMP/published-release.json" <<'PY'
+          import hashlib, json, os, sys
+          from pathlib import Path
+          folder, receipt = map(Path, sys.argv[1:])
+          meta = json.loads(receipt.read_text())
+          assert meta["tag_name"] == "v4.0.0" and not meta["draft"] and not meta["prerelease"]
+          assets = {x["name"]: x for x in meta["assets"]}
+          assert set(assets) == {p.name for p in folder.iterdir() if p.is_file()}
+          for name, a in sorted(assets.items()):
+              p = folder / name
+              assert p.stat().st_size == a["size"] and a["state"] == "uploaded"
+              assert "sha256:"+hashlib.sha256(p.read_bytes()).hexdigest() == a["digest"]
+              print(a["name"], a["size"], a["digest"])
+          PY

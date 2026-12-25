@@ -73,7 +73,14 @@ func TestMotion20LiveMixedClientsAndReconnect(t *testing.T) {
 	other := n.readFeed(peer.Token, true, true, true, true)
 	defer other.close()
 	var ob receivedFrame
-	_ = other.readDelta(&ob)
+	if !other.readDelta(&ob).full {
+		t.Fatal("peer initial snapshot missing")
+	}
+	// Connecting a different eligible human sends one real same-tick
+	// pause/electorate frame to all three existing streams of the first seat.
+	requirePresenceNotification(t, n, seat.Token, legacy, &l, peer.Snapshot.You, 2, false)
+	requirePresenceNotification(t, n, seat.Token, modern, &m, peer.Snapshot.You, 2, false)
+	requirePresenceNotification(t, n, seat.Token, fullOnly, &f, peer.Snapshot.You, 2, true)
 	var worker sim.Entity
 	for _, e := range ma.snap.Game.Entities {
 		if e.Owner == ma.snap.You && e.Kind == "worker" {
@@ -104,8 +111,8 @@ func TestMotion20LiveMixedClientsAndReconnect(t *testing.T) {
 			t.Fatal("unexpected gameplay phase change")
 		}
 		fa = fullOnly.readDelta(&f)
-		if !fa.full || fa.snap.Game.Tick != want.Game.Tick {
-			t.Fatal("non-delta client did not receive a full snapshot")
+		if !fa.full || !reflect.DeepEqual(fa.snap, want) {
+			t.Fatal("non-delta client did not receive the exact next full snapshot")
 		}
 		if df.canHoldClock(l.snap.Game) {
 			continue

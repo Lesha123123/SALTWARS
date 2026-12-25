@@ -1,3 +1,4 @@
+import {playerColor} from './player-color.js';
 import {displayResultReason} from './lore.js';
 import * as net from './net.js';
 import {Battlefield,miniBounds} from './game-world.js';
@@ -69,28 +70,28 @@ export function arenaReplayOrdinal(times,ms){
 export function mountReplay(root,{rules,snap,color,round=0,frame=0,ms,onExit}) {
  root.innerHTML=`
  <section class="replay-view" aria-labelledby="replay-title">
-   <header class="replay-head"><div><h1 id="replay-title">Повтор матча</h1><p>Только ваш исторический обзор</p></div>
+   <header class="replay-head"><div><h1 id="replay-title">Повтор матча</h1><p>Карта в том виде, в каком вы видели её в матче</p></div>
    <button type="button" class="shell-btn quiet" data-rp="exit">Назад</button></header>
    <nav class="replay-chapters" data-rp="chapters" aria-label="Этапы Стычки" hidden></nav>
    <div class="replay-library" data-rp="library">
      <p role="status" data-rp="notice">Загрузка списка…</p><div data-rp="choices"></div>
-     <p class="replay-retention">Два последних сохранённых матча, пока работает хост.</p>
+     <p class="replay-retention">Последние два сохранённых матча доступны, пока работает сервер игры.</p>
      <button type="button" class="shell-btn quiet" data-rp="retry" hidden>Обновить список</button>
    </div>
    <div class="replay-body" data-rp="body" hidden>
      <canvas class="replay-canvas" data-rp="scene" aria-label="Поле завершённого матча"></canvas>
-     <aside class="replay-mini"><canvas data-rp="mini" aria-label="Радар повтора"></canvas>
-       <div><button type="button" data-rp="minus" aria-label="Уменьшить">−</button>
-       <button type="button" data-rp="plus" aria-label="Приблизить">+</button></div>
+     <aside class="replay-mini"><canvas data-rp="mini" aria-label="Мини-карта повтора"></canvas>
+       <div><button type="button" data-rp="minus" aria-label="Отдалить карту повтора">−</button>
+       <button type="button" data-rp="plus" aria-label="Приблизить карту повтора">+</button></div>
      </aside>
    </div>
    <section class="replay-arena-note" data-rp="arena-note" aria-label="Историческая пауза Стычки" hidden></section>
    <footer class="replay-controls" data-rp="controls" hidden>
-     <button type="button" class="shell-btn" data-rp="play">▶ Играть</button>
+     <button type="button" class="shell-btn" data-rp="play">▶ Воспроизвести</button>
      <button type="button" class="shell-btn quiet" data-rp="first" aria-label="Первый кадр">|◀</button>
      <label class="replay-position"><span data-rp="time">0:00.0</span><input data-rp="timeline" aria-label="Позиция повтора" type="range" min="0" max="1" value="0" step="1"></label>
      <button type="button" class="shell-btn quiet" data-rp="stage-end" hidden>Конец этапа</button>
-     <button type="button" class="shell-btn quiet" data-rp="last" aria-label="Финальный кадр">▶|</button>
+     <button type="button" class="shell-btn quiet" data-rp="last" aria-label="Последний кадр">▶|</button>
    </footer>
    <p class="replay-end" data-rp="result" hidden></p>
  </section>`;
@@ -100,6 +101,9 @@ export function mountReplay(root,{rules,snap,color,round=0,frame=0,ms,onExit}) {
  const camera={x:0,y:0,z:23}, geometry={W:0,H:0,dpr:1,miniW:0,miniH:0};
  const cache=new Map();
  let manifest=null, index=0, current=null, opening=null, pending=null, epoch=0;
+ const replayInks=new Map();
+ const replayColor=id=>replayInks.get(id)||playerColor(null,id,color);
+ function syncReplayInks(state){replayInks.clear();for(const p of state.players||[])replayInks.set(p.id,playerColor(p,p.id,color));}
  let destroyed=false, playing=false, loading=false, animation=0, wake=0, redraw=0, seekTimer=0, pan=null, board=null;
  let lastDrawTime=null,terrainDrawOnly=false,unwatchLand=null;
  let subsequentArchive=round,initialFrame=frame,initialMS=ms;
@@ -111,7 +115,7 @@ export function mountReplay(root,{rules,snap,color,round=0,frame=0,ms,onExit}) {
  const ownTeam=()=>team(manifest.you);
  const relation=id=>id===manifest.you?0:id&&team(id)===ownTeam()?1:2;
  const mapTitle=id=>arenaMap(id)?'Стычка '+(id==='arena-teams'?'2×2':'1×1'):rules.maps.find(a=>a.id===id)?.name||'Поле';
- const stopPlay=()=>{playing=false;field('play').textContent='▶ Играть';};
+ const stopPlay=()=>{playing=false;field('play').textContent='▶ Воспроизвести';};
 
  function draw(now){
    redraw=0;
@@ -192,8 +196,8 @@ export function mountReplay(root,{rules,snap,color,round=0,frame=0,ms,onExit}) {
  }
  function showFrame(state,at,animate) {
    const g=state.game,now=performance.now(),first=!current;
-   current=state;index=at;
-   if(!board)board=new Battlefield(scene,mini,color,id=>state.players.find(p=>p.id===id)?.faction);
+   current=state;index=at;syncReplayInks(state);
+   if(!board)board=new Battlefield(scene,mini,replayColor,id=>current?.players.find(p=>p.id===id)?.faction);
    if(!animate||first)board.resetReplayMotion();
    board.set(g,manifest.config.map,[],now);
    watchMapTerrain();
@@ -247,9 +251,9 @@ export function mountReplay(root,{rules,snap,color,round=0,frame=0,ms,onExit}) {
    field('stage-end').hidden=false;
    status.hidden=true;status.textContent='';status.removeAttribute('title');
    if(entry.state){
-     current=entry.state;const g=current.game;
+     current=entry.state;syncReplayInks(current);const g=current.game;
      arenaNote.replaceChildren();
-     if(!board)board=new Battlefield(scene,mini,color,()=> '');
+     if(!board)board=new Battlefield(scene,mini,replayColor,()=> '');
      if(!animate||!old||old.round!==current.round)board.resetReplayMotion();
      board.set(g,manifest.config.map,[],now);
      if(!old||old.round!==current.round){const unit=g.entities.find(e=>e.owner===manifest.you);
@@ -381,7 +385,7 @@ export function mountReplay(root,{rules,snap,color,round=0,frame=0,ms,onExit}) {
        return;
      }
      subsequentArchive=0;initialFrame=0;
-     notice.textContent=data.message||(data.recent.length?'Выберите завершённый матч.':'У вашего места пока нет сохранённых матчей.');
+     notice.textContent=data.message||(data.recent.length?'Выберите завершённый матч.':'Пока нет сохранённых повторов ваших матчей.');
      if(data.status==='pending'){field('retry').hidden=false;notice.textContent='Повтор готовится…';}
      for(const a of data.recent){
        if(!int(a.round,1,Number.MAX_SAFE_INTEGER)||!(a.kind==='skirmish'?arenaMap(a.config?.map):validMap(a.config?.map))||!int(a.ticks,0,18000))throw bad();

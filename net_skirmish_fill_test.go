@@ -9,6 +9,7 @@ import (
 const fillArenaOrder = `{"op":"bot","kind":"fill-arena"}`
 
 func TestArenaExplicitFillKeepsPeopleAndRestoresOldRules(t *testing.T) {
+	retiredArenaLaunchTest(t)
 	for humans := 1; humans <= 3; humans++ {
 		t.Run(fmt.Sprint(humans), func(t *testing.T) {
 			n := newNetTest(t, false)
@@ -84,6 +85,7 @@ func TestArenaExplicitFillKeepsPeopleAndRestoresOldRules(t *testing.T) {
 }
 
 func TestArenaFillStartsWithThreePeopleAndKeepsBotAcrossRound(t *testing.T) {
+	retiredArenaLaunchTest(t)
 	n := newNetTest(t, false)
 	p := [3]sessionReply{n.enter("Хост", "")}
 	for i := 1; i < 3; i++ {

@@ -12,9 +12,11 @@ const (
 )
 
 type playerState struct {
-	exposeAt         int
-	slime            []byte
-	nextProductionID int
+	placementMemory   map[int]KnownBlock
+	exposeAt          int
+	slime, overgrowth []byte
+	nextProductionID  int
+	fleshActive       bool
 	Player
 	ore, score, kills, mined, made        int
 	reserveTicks, reserveGrant, reserveAt int
@@ -28,14 +30,18 @@ type playerState struct {
 	lastThreat, lastBaseThreat            int
 	home                                  vec
 	bot                                   botState
-	events                                []Event
+	events, supportEvents                 []Event
 }
 type training struct {
+	assemblyGoal      *vec // sampled only when this job first reaches the head
+	hullID            int  // server-private link to one fielded, unfinished unit
 	id                int
 	kind              string
 	done, ticks, cost int
 }
 type order struct {
+	guardReturning bool
+	buildEngaged   bool // latched until the specific started Marten build ends
 	facing         vec
 	arrivalOre     int
 	kind           string
@@ -59,7 +65,18 @@ type order struct {
 	suspect        bool // last-known search: no target ID or radius to derive from fog
 }
 type actor struct {
+	broodParent, orphanUntil                     int
+	broodProject                                 training
+	rootReadyAt, tumorParent, tumorNext          int
+	morphPaid, morphID, lastShot, nextOrganHeal  int
+	broodProgress, nextBroodTry                  int
+	dismantler, dismantleWork, dismantlePaid     int
+	assemblyYard                                 int // nonzero only during field assembly; never sent to observers
+	oreCluster, siphonOre                        int
+	irisSightRadius                              int // cached effective radius, not a second sight pass
 	started                                      bool
+	paidFoundation, consumedBuilder              bool
+	paidBuildCost, fieldFailures                 int
 	growth, until, haste, lastHit, fury, expires int
 	dest                                         vec
 	nextShield                                   int
@@ -77,9 +94,13 @@ type actor struct {
 	contactPoint               vec
 	contactRadius              float64
 	contactReady               bool
+	guardSeed, guardTarget     int
+	guardPoint                 vec
+	guardFireRange             float64
+	guardCanFire               bool
 	miners                     [9]uint8
 	blocked, blockedUntil      int
-	buildHP                    float64
+	buildHP, buildShield       float64
 	queue                      []training
 	candidate, claim, presence int
 	rich                       bool
@@ -97,7 +118,12 @@ type seenDeath struct {
 }
 
 type Game struct {
+	broodChildren    map[int][]*actor
+	iris             irisEconomy
 	standard         bool
+	buildPlans       map[int]*buildPlan
+	dismantles       map[int]int
+	nextBuildPlan    int
 	zones            []residue
 	hasBastion       bool
 	deaths           []seenDeath
@@ -124,6 +150,7 @@ type Game struct {
 	mode, objective  string
 	equalRelayPoints int
 	deposits         []Objective
+	baseSites        []Objective
 	stations         []*actor
 	spaceBuckets     [bucketsPerSide * bucketsPerSide][]*actor
 	grid             pathGrid
@@ -153,18 +180,54 @@ func New(cfg Config) *Game {
 			}
 		}
 	}
-	if MapStartProblem(cfg.Map, cfg.Mode, cfg.Objective, active, teams[1], teams[2]) != "" {
+	// Normalize the historical default before Standard map admission.
+	if cfg.Map != "delta" && !fixedBoard(cfg.Map) {
+		cfg.Map = ringMap
+	}
+	startProblem := classicMapStartProblem
+	if cfg.Expanded {
+		startProblem = MapStartProblem
+	}
+	if startProblem(cfg.Map, cfg.Mode, cfg.Objective, active, teams[1], teams[2]) != "" {
 		return nil
 	}
+	damsPilot := cfg.Expanded && cfg.Map == damsMap
+	quarryPilot := cfg.Expanded && cfg.Map == quarryMap
+	reservoirPilot := cfg.Expanded && cfg.Map == reservoirMap
+	deltaPilot := cfg.Expanded && cfg.Map == "delta"
+	ringPilot := cfg.Expanded && cfg.Map == ringMap
+	staticPilot := damsPilot || quarryPilot || reservoirPilot || deltaPilot || ringPilot
 	size := worldSizeFor(active)
-	if cfg.Map != "delta" && !fixedBoard(cfg.Map) {
-		cfg.Map = "ring"
-	}
 	// A separate seed bit changes which axis the flank stations occupy.
 	// Opposite starts still see the same geography under a 180° rotation.
 	axis := int((uint64(cfg.Seed) >> 9) & 3)
 	layout := mapOf(cfg.Map, size, axis)
-	g := &Game{world: newWorld(cfg.Map, size, axis), byID: make(map[int]*actor), seed: uint64(cfg.Seed),
+	var w world
+	if damsPilot {
+		size = damsStandardSize
+		w = damsStandardWorld()
+		layout = damsStandardLayout()
+	} else if quarryPilot {
+		size = quarryStandardSize
+		w = quarryStandardWorld()
+		w.quarryElevation() // fixed authored 77→154 Standard geometry only
+		layout = quarryStandardLayout()
+	} else if reservoirPilot {
+		size = reservoirStandardSize
+		w = reservoirStandardWorld()
+		layout = reservoirStandardLayout()
+	} else if deltaPilot {
+		size = deltaStandardSize
+		w = deltaStandardWorld()
+		layout = deltaStandardLayout()
+	} else if ringPilot {
+		size = ringStandardSize
+		w = ringStandardWorld()
+		layout = ringStandardLayout()
+	} else {
+		w = newWorld(cfg.Map, size, axis)
+	}
+	g := &Game{world: w, standard: staticPilot, byID: make(map[int]*actor), seed: uint64(cfg.Seed),
 		end: cfg.Minutes * 60 * Hz, mode: cfg.Mode, objective: cfg.Objective, equalRelayPoints: layout.equalRelayPoints}
 	for _, p := range cfg.Players {
 		if p.ID < 1 || p.ID > 8 || g.byPlayer[p.ID] != nil {
@@ -189,7 +252,40 @@ func New(cfg Config) *Game {
 	}
 
 	middle := g.world.middle()
-	if fixedBoard(cfg.Map) {
+	if damsPilot {
+		g.addDamsStandardResources()
+		if cfg.Objective == "control" {
+			for _, q := range layout.objectives {
+				g.stations = append(g.stations, g.createAt(0, "relay", q, true))
+			}
+		}
+	} else if quarryPilot {
+		g.addQuarryStandardResources()
+		for _, pos := range layout.objectives {
+			g.stations = append(g.stations, g.createAt(0, "relay", pos, true))
+		}
+	} else if reservoirPilot {
+		g.addReservoirStandardResources()
+		if cfg.Objective == "control" {
+			for _, q := range layout.objectives {
+				g.stations = append(g.stations, g.createAt(0, "relay", q, true))
+			}
+		}
+	} else if deltaPilot {
+		g.addDeltaStandardResources()
+		// Delta retains the neutral relay actors in elimination, without
+		// capture/scoring/timer, as on the previous board.
+		for _, q := range layout.objectives {
+			g.stations = append(g.stations, g.createAt(0, "relay", q, true))
+		}
+	} else if ringPilot {
+		g.addRingStandardResources()
+		// The original central capture opens the four shutters even in
+		// elimination. No score goal or timer is introduced in that mode.
+		for _, q := range layout.objectives {
+			g.stations = append(g.stations, g.createAt(0, "relay", q, true))
+		}
+	} else if fixedBoard(cfg.Map) {
 		g.addFixedResources(cfg.Map)
 		if layout.equalRelayPoints == 0 || cfg.Objective == "control" {
 			for _, pos := range layout.objectives {
@@ -229,7 +325,7 @@ func New(cfg Config) *Game {
 		}
 	}
 
-	if cfg.Expanded {
+	if cfg.Expanded && !staticPilot {
 		g.standard = true
 		g.expandBoard(cfg.Map)
 		middle = g.world.middle()
@@ -245,7 +341,25 @@ func New(cfg Config) *Game {
 	var fixedUsed [3]int
 	for i, p := range g.players {
 		slot := (rotation + (i*8+len(g.players)/2)/len(g.players)) % 8
-		if cfg.Map == reservoirMap && (cfg.Mode != "teams" || len(g.players) == 2) {
+		if staticPilot {
+			used := 0
+			if cfg.Mode == "teams" {
+				used = fixedUsed[p.Team]
+				fixedUsed[p.Team]++
+			}
+			switch {
+			case damsPilot:
+				slot = damsStandardSlot(cfg.Mode, len(g.players), i, p.Team, used, rotation)
+			case quarryPilot:
+				slot = quarryStandardSlot(cfg.Mode, len(g.players), i, p.Team, used, rotation)
+			case reservoirPilot:
+				slot = reservoirStandardSlot(cfg.Mode, len(g.players), i, p.Team, used, rotation)
+			case deltaPilot:
+				slot = deltaStandardSlot(cfg.Mode, len(g.players), i, p.Team, used, rotation)
+			case ringPilot:
+				slot = ringStandardSlot(cfg.Mode, len(g.players), i, p.Team, used, rotation)
+			}
+		} else if cfg.Map == reservoirMap && (cfg.Mode != "teams" || len(g.players) == 2) {
 			slot = [4]int{0, 3, 1, 2}[i] ^ (rotation & 3)
 		} else if g.world.fixedStarts > 0 {
 			n := g.world.fixedStarts / 2
@@ -278,6 +392,8 @@ func New(cfg Config) *Game {
 		}
 	}
 	g.reveal()
+	g.startIrisEconomy()
+	g.startBastionBrood()
 	return g
 }
 
@@ -288,27 +404,33 @@ func (g *Game) addDeposit(target vec, ore int, rich bool) {
 	g.deposits = append(g.deposits, Objective{X: wirePos(p.x), Y: wirePos(p.y)})
 }
 
+// actorSpec adds the live actor overrides to the order/price specification.
+func (g *Game) actorSpec(owner *playerState, kind string) Spec { return g.spec(owner, kind) }
+
 func (g *Game) createAt(owner int, kind string, p vec, complete bool) *actor {
-	s := g.spec(g.byPlayer[owner], kind)
-	if kind == "worker" && g.standard {
-		s.Damage = 5
-		s.Range = 1.1
-	}
-	if kind == "tower" && g.standard {
-		s.Range = 6.4
-		s.HP = 510
-		s.Damage = 28
-	}
+	s := g.actorSpec(g.byPlayer[owner], kind)
 	id := g.newID(owner)
-	hp, build := s.HP, 1.
+	hp, shield, build := s.HP, s.Shield, 1.
 	if !complete {
 		hp = max(1, s.HP/5)
+		if p := g.byPlayer[owner]; g.standard && p != nil && p.Faction == "prism" && s.Speed == 0 {
+			shield = s.Shield / 5
+		}
 		build = 0
 	}
-	e := &actor{Entity: Entity{ID: id, Owner: owner, Kind: kind, X: p.x, Y: p.y, Shield: s.Shield, HP: hp, MaxHP: s.HP, Build: build}, spec: s}
+	e := &actor{Entity: Entity{ID: id, Owner: owner, Kind: kind, X: p.x, Y: p.y, Shield: shield, HP: hp, MaxHP: s.HP, Build: build}, spec: s}
+	if g.standard {
+		e.MaxShield = s.Shield
+	}
+	if g.standard && kind == "node" && complete {
+		e.rootReadyAt = g.tick
+	}
 	g.actors = append(g.actors, e)
 	g.byID[e.ID] = e
-	if s.Speed <= 0 && kind != "relay" {
+	if len(g.iris.pending) > 0 {
+		g.wakeSiphonsNear(p, p)
+	}
+	if s.Speed <= 0 && kind != "relay" && !broodBody(e) {
 		g.grid.dirty = true
 		g.solids = append(g.solids, e)
 	}
@@ -352,19 +474,29 @@ func (g *Game) alive(id int) *actor {
 	}
 	return nil
 }
+func providedCap(kind string) int {
+	switch kind {
+	case "hq":
+		return 12
+	case "depot":
+		return 8
+	}
+	return 0
+}
+
 func (g *Game) used(owner int) (used, cap int) {
 	for _, e := range g.actors {
 		if e.HP <= 0 || e.Owner != owner {
 			continue
 		}
-		used += e.spec.Pop
-		if e.Build >= 1 {
-			switch e.Kind {
-			case "hq":
-				cap += 12
-			case "depot":
-				cap += 8
+		if e.assemblyYard == 0 { // the paid queue already holds the field hull’s supply
+			used += e.spec.Pop
+			if e.Kind == cocoonKind && e.broodProject.id > 0 {
+				used += g.spec(g.byPlayer[owner], e.broodProject.kind).Pop
 			}
+		}
+		if e.Build >= 1 {
+			cap += g.actorProvidedCap(e)
 			for _, q := range e.queue {
 				used += g.spec(g.byPlayer[owner], q.kind).Pop
 			}
@@ -407,14 +539,29 @@ func (g *Game) Step() {
 			e.HP = 0
 			continue
 		}
+		beforeShield := e.Shield
 		e.recharge(g.tick)
+		if e.Shield > beforeShield {
+			g.emitSupport("support-shield-self", nil, e)
+		}
 		g.advancePlanned(e)
 		if e.ord.kind == "assault" && e.spec.Damage > 0 && e.Kind != "suppressor" {
 			g.prepareAssault(e)
 		}
 	}
+	if g.standard {
+		g.prepareIdleGuards(active)
+	}
 	for _, e := range active {
-		if e.HP <= 0 || e.Owner == 0 || e.Build < 1 {
+		if e.HP <= 0 || e.Owner == 0 {
+			continue
+		}
+		if e.Build < 1 {
+			before := pos(e)
+			g.moveAssemblyHull(e)
+			if e.assemblyYard != 0 && len(g.iris.pending) > 0 && before != pos(e) {
+				g.wakeSiphonsMoved(e, before, pos(e), false)
+			}
 			continue
 		}
 		if e.cooldown > 0 {
@@ -425,6 +572,9 @@ func (g *Game) Step() {
 			e.marching = e.ord.kind == "move" || e.ord.kind == "patrol"
 			before := pos(e)
 			g.stepUnit(e)
+			if len(g.iris.pending) > 0 && before != pos(e) {
+				g.wakeSiphonsMoved(e, before, pos(e), false)
+			}
 			if e.Kind == "observer" || e.Kind == "guide" || e.Kind == "bulwark" || e.Kind == "suppressor" {
 				if pos(e).sub(before).len2() < 1e-8 && !(e.Kind == "suppressor" && (e.marching || e.ord.kind == "assault")) {
 					e.still = min(e.still+1, 2*Hz)
@@ -432,6 +582,12 @@ func (g *Game) Step() {
 					e.still = 0
 				}
 			}
+		case e.Kind == siphonKind:
+			g.extractSiphon(e)
+		case e.Kind == "hq" && g.broodRace(g.byPlayer[e.Owner]):
+			g.stepBrood(e)
+		case broodBody(e):
+			g.stepBroodBody(e)
 		case len(e.queue) > 0 && e.Morph == 0 && !e.Moving:
 			g.stepTraining(e)
 		}
@@ -463,9 +619,22 @@ func (g *Game) Step() {
 		}
 	}
 	g.applyHits()
+	irisBuild := g.irisConstructionSnapshot()
 	for _, e := range g.actors {
-		if e.HP > 0 && e.Owner > 0 && e.Build < 1 {
-			g.stepBuild(e)
+		if e.HP > 0 && e.Owner > 0 {
+			if e.Build < 1 {
+				if e.assemblyYard != 0 {
+					continue
+				}
+				power := 1.0
+				if g.irisConstructionSite(e) {
+					power = irisBuild[e.Owner].share()
+				}
+				g.stepBuildWithPower(e, power)
+			} else {
+				g.rechargeBuilding(e)
+				g.regenerateOrgan(e)
+			}
 		}
 	}
 	g.removeDead()
@@ -482,6 +651,9 @@ func (g *Game) Step() {
 	// Resolve every claim against the same physical terrain, then open
 	// shortcuts. In particular station order cannot affect line of sight.
 	if len(g.stations) > 0 && g.stations[0].Owner != 0 && g.world.openPasses() {
+		if len(g.iris.pending) > 0 {
+			g.iris.dirty = true
+		}
 		g.grid.dirty = true
 		g.reveal()
 	}
@@ -490,6 +662,7 @@ func (g *Game) Step() {
 	}
 	g.decide()
 	for _, p := range g.players {
+		g.pruneSupportEvents(p)
 		for len(p.events) > 0 && g.tick-p.events[0].Tick > viewReportTicks {
 			p.events = p.events[1:]
 		}
@@ -499,10 +672,19 @@ func (g *Game) Step() {
 // A one-time chance to restart production, never a free unit or a cap bypass.
 // Reserves are not mined ore. If a normal recovery happens the clock resets.
 func (g *Game) stepReserve() {
-	var hasWorker [9]bool
+	var hasWorker, queuedWorker [9]bool
 	for _, u := range g.actors {
 		if u.Kind == "worker" && u.HP > 0 {
 			hasWorker[u.Owner] = true
+		} else if g.standard && u.Kind == "hq" && u.HP > 0 && u.Build >= 1 && !u.Moving && u.Morph == 0 {
+			// Paid ordinary worker orders may be held in any ready own HQ,
+			// including a secondary expansion blocked at its release gate.
+			for _, q := range u.queue {
+				if q.kind == "worker" {
+					queuedWorker[u.Owner] = true
+					break
+				}
+			}
 		}
 	}
 	cost := g.spec(nil, "worker").Cost
@@ -515,11 +697,16 @@ func (g *Game) stepReserve() {
 			p.reserveTicks = 0
 			continue
 		}
-		queued := false
-		for _, q := range hq.queue {
-			if q.kind == "worker" {
-				queued = true
-				break
+		queued := g.broodRace(p) && g.broodWorkerPending(p.ID)
+		if g.standard {
+			queued = queued || queuedWorker[p.ID]
+		} else {
+			// Historical Classic checks only the designated HQ.
+			for _, q := range hq.queue {
+				if q.kind == "worker" {
+					queued = true
+					break
+				}
 			}
 		}
 		if queued {
@@ -541,11 +728,19 @@ func (g *Game) removeDead() {
 	if g.objective != SkirmishObjective {
 		g.checkBases()
 	}
+	g.reconcileBrood()
 	n := 0
 	for _, e := range g.actors {
 		if e.HP <= 0 {
-			if e.spec.Speed <= 0 {
+			g.discardDeadAssembly(e)
+			if e.Kind == "yard" && e.Mod == "flesh" && e.Owner > 0 {
+				g.refreshFlesh(g.byPlayer[e.Owner])
+			}
+			if e.spec.Speed <= 0 && !broodBody(e) {
 				g.grid.dirty = true
+			}
+			if len(g.iris.pending) > 0 {
+				g.wakeSiphonsNear(pos(e), pos(e))
 			}
 			delete(g.byID, e.ID)
 			continue
@@ -566,6 +761,11 @@ func (g *Game) removeDead() {
 		clear(g.solids[n:])
 		g.solids = g.solids[:n]
 	}
+
+	if g.standard {
+		g.sweepBuildPlans()
+		g.sweepDismantles()
+	}
 }
 func (g *Game) eliminate(p *playerState) {
 	if p.out {
@@ -585,7 +785,7 @@ func (g *Game) eliminate(p *playerState) {
 			continue
 		}
 		e.HP = 0
-		if e.spec.Speed <= 0 {
+		if e.spec.Speed <= 0 && !broodBody(e) {
 			g.grid.dirty = true
 		}
 	}
@@ -656,7 +856,7 @@ func (g *Game) capture(e *actor) {
 	posE := pos(e)
 	var activeTeam, holder int
 	for _, u := range g.actors {
-		if u.Kind == "worker" || u.HP <= 0 || u.spec.Damage == 0 || u.spec.Speed <= 0 || u.Owner == 0 {
+		if u.Kind == "worker" || u.assemblyYard != 0 || u.HP <= 0 || u.spec.Damage == 0 || u.spec.Speed <= 0 || u.Owner == 0 {
 			continue
 		}
 		if pos(u).sub(posE).len2() > captureRadius*captureRadius || !g.world.clearRay(g.world.cell(pos(u)), g.world.cell(posE)) {
@@ -720,6 +920,9 @@ func (g *Game) scoreRelays() {
 }
 
 func (g *Game) stepTraining(e *actor) {
+	if g.stepMovingAssembly(e) {
+		return
+	}
 	q := &e.queue[0]
 	if e.Mod == "flesh" && q.kind == "heavy" && g.tick%5 == 0 {
 		return
@@ -735,20 +938,7 @@ func (g *Game) stepTraining(e *actor) {
 		return
 	}
 	q.done = q.ticks
-	live, cap := 0, 0
-	for _, u := range g.actors {
-		if u.HP <= 0 || u.Owner != e.Owner || u.Build < 1 {
-			continue
-		}
-		live += u.spec.Pop
-		switch u.Kind {
-		case "hq":
-			cap += 12
-		case "depot":
-			cap += 8
-		}
-	}
-	if live+g.spec(g.byPlayer[e.Owner], q.kind).Pop > min(cap, maxCap) {
+	if !g.hasReleaseCapacity(e.Owner, q.kind) {
 		return
 	}
 	// Spawn towards the map interior relative to home, not globally south.
@@ -764,7 +954,7 @@ func (g *Game) stepTraining(e *actor) {
 	exit := e
 	if q.kind != "worker" && g.byPlayer[e.Owner].Faction == "prism" {
 		for _, b := range g.solids {
-			if b.Owner == e.Owner && b.Mod == "gate" && b.Linked && b.HP > 0 && b.Build >= 1 {
+			if b.Owner == e.Owner && b.Mod == "gate" && (g.standard && g.liveIrisLink(b) || !g.standard && b.Linked) && b.HP > 0 && b.Build >= 1 {
 				exit = b
 				break
 			}
@@ -791,18 +981,31 @@ func (g *Game) stepTraining(e *actor) {
 	e.queue = e.queue[1:]
 }
 
+// Individual construction-phase fixture helper. Normal Step uses one shared
+// snapshot so actor ordering cannot change a seat’s allocation mid-tick.
 func (g *Game) stepBuild(e *actor) {
+	power := 1.0
+	if g.irisConstructionSite(e) {
+		power = g.irisConstructionSnapshot()[e.Owner].share()
+	}
+	g.stepBuildWithPower(e, power)
+}
+
+func (g *Game) stepBuildWithPower(e *actor, power float64) {
 	workers := 0
 	for _, u := range g.actors {
 		if u.HP <= 0 || u.Kind != "worker" || u.Owner != e.Owner || u.ord.kind != "build" || u.ord.target != e.ID {
 			continue
 		}
 		if distance(pos(u), pos(e)) <= interactionRange(u, e)+.13 {
+			if g.standard && g.byPlayer[u.Owner].Faction == "forge" {
+				u.ord.buildEngaged = true
+			}
 			workers++
 		}
 	}
 	workers = g.startSite(e, workers)
-	if workers == 0 {
+	if workers == 0 || power == 0 {
 		return
 	}
 	weights := [4]float64{0, 1, 1.65, 2.1}
@@ -810,6 +1013,9 @@ func (g *Game) stepBuild(e *actor) {
 	if e.Kind == "tower" && g.localDefenceBuild(e) {
 		rate *= homeTowerWorkRate
 	}
+	// The pre-existing home defence exception above stays separate.
+	// Shared Iris power can only reduce the original effective rate.
+	rate *= power
 	delta := math.Min(1-e.Build, rate/(e.spec.Seconds*Hz))
 	e.Build = min(1., e.Build+delta)
 	e.buildHP += delta * float64(e.MaxHP-e.MaxHP/5)
@@ -817,12 +1023,29 @@ func (g *Game) stepBuild(e *actor) {
 		e.HP = min(e.MaxHP, e.HP+whole)
 		e.buildHP -= float64(whole)
 	}
+	if g.prismBuilding(e) {
+		e.buildShield += delta * float64(e.spec.Shield-e.spec.Shield/5)
+		if whole := int(e.buildShield + 1e-8); whole > 0 {
+			e.Shield = min(e.spec.Shield, e.Shield+whole)
+			e.buildShield -= float64(whole)
+		}
+	}
 	if e.Build >= 1-1e-8 {
 		e.Build = 1
+		if g.standard && e.Kind == "node" {
+			e.rootReadyAt = g.tick
+		}
+		if e.Kind == "hq" {
+			g.irisHQReady(e, false)
+		}
+		if len(g.iris.pending) > 0 {
+			g.wakeSiphonsNear(pos(e), pos(e))
+		}
 		g.emit("built", e.spec.Name+": построено", pos(e), 0, e.ID, 1<<e.Owner)
 		for _, u := range g.actors {
 			if u.HP > 0 && u.ord.kind == "build" && u.ord.target == e.ID {
 				u.ord = order{}
+				u.fieldFailures = 0
 				// An explicitly queued route runs after a finite build. Automatic
 				// mining is the fallback only when the player left no later command.
 				if len(u.nextOrders) > 0 {

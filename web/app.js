@@ -2,12 +2,12 @@ import {lite as liteEdition} from './edition.js';
 // The menu owns phase changes. In-match state and drawing only exist while playing.
 import * as net from './net.js';
 import {crest,hullPortrait} from './faction-visual.js';
-import {TITLE,VERSION,objectiveNames,displayCatalog,WORLD_LORE,routeRosterHint,routeSeatLimit,routeStartProblem} from './lore.js';
+import {legacyPlayerColor, playerColor, colorPickerHTML} from './player-color.js';
+import {TITLE,VERSION,objectiveNames,displayCatalog,WORLD_LORE,routeRosterHint,routeSeatLimit,routeStartProblem,routeMapLabel} from './lore.js';
 
 const $ = id => document.getElementById(id);
 const app = $('app'), guide = $('guide'), status = $('status'), toast = $('notice');
-const palette = ['#59dfc6','#ff785e','#9a92ff','#e5c558','#70bfff','#f08dcc','#abdb68','#ffa65d'];
-const color = id => palette[id - 1] || '#b0c1c6';
+const color = legacyPlayerColor; // archived frames resolve their own roster, not the current lobby
 const h = value => String(value ?? '').replace(/[&<>"']/g, c => ({
   '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
 })[c]);
@@ -34,9 +34,10 @@ const iconPaths = {
   play:'M6 4v16l13-8z'
 };
 const icon = (id, w = 18) => `<svg aria-hidden="true" width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="${iconPaths[id] || iconPaths.user}"/></svg>`;
-const brand = `<img class="brand-mark" alt="" src="/assets/mark.svg" width="29" height="29"><img class="brand-name" src="/assets/wordmark.svg" alt="${TITLE}" width="132">`;
+const brand = `<img class="brand-mark" alt="" src="/assets/mark.svg" width="29" height="29"><img class="brand-name" src="/assets/kald-wordmark.svg" alt="${TITLE}" width="132">`;
 const helpBtn = `<button type="button" class="shell-btn quiet how" data-guide>${icon('book')} Как играть</button>`;
 const archiveBtn = `<button type="button" class="shell-btn quiet how lore-trigger" data-lore>${icon('map',17)} Архив плато</button>`;
+const encyclopediaBtn = inRoom => `<a class="shell-btn quiet how encyclopedia-trigger" ${inRoom?'href="/encyclopedia?from=lobby" target="_blank" rel="noopener" aria-label="Энциклопедия (откроется в новой вкладке)"':'href="/encyclopedia"'}>${icon('book',17)} Энциклопедия</a>`;
 const modeName = id => id === 'teams' ? 'Команды' : 'Каждый за себя';
 const get = (list,id) => list.find(x => x.id === id) || {name:'—',desc:''};
 const current = () => get(snap.players,snap.you);
@@ -56,13 +57,13 @@ let swapRoster = '';
 let arenaClock=0;
 let replayContext=null,replayUI=null;
 let linkWarning=null, matchFreshness=null;
-const matchStaleMessage='Карта не обновляется. Ждём данные матча.';
+const matchStaleMessage='Данные матча не поступают. Ждём восстановления связи.';
 const replayAllowed=s=>!!s&&(s.phase==='over'||s.phase==='lobby'&&!s.disposition);
-const arenaMap={id:'arena',name:'Арена Стычки',desc:'25 × 25 клеток. Два человека, одинаковый стартовый отряд. Без бонусов фракций, строительства и добычи.'};
+const arenaMap={id:'arena',name:'Арена Стычки',desc:'25 × 25 клеток. Два человека, одинаковый стартовый отряд. Без бонусов рас, строительства и добычи.'};
 const arenaRoom=()=>snap?.config?.objective==='skirmish';
 const teamArenaRoom=()=>arenaRoom()&&snap.config.map==='arena-teams';
-const teamArenaMap={id:'arena-teams',name:'Арена 2×2',desc:'33 × 33 клетки. Две команды по два звена, отдельные линии. Без бонусов фракций, строительства и добычи.'};
-const objectiveOptions=Object.entries(objectiveNames).map(([id,name])=>({id,name:id==='skirmish'?'Стычка 1×1':name})).concat({id:'skirmish-team',name:'Стычка 2×2'});
+const teamArenaMap={id:'arena-teams',name:'Арена 2×2',desc:'33 × 33 клетки. Две команды по два звена, отдельные линии. Без бонусов рас, строительства и добычи.'};
+const objectiveOptions=['control','elimination'].map(id=>({id,name:objectiveNames[id]}));
 
 
 function notice(text) {
@@ -102,7 +103,7 @@ function armMatchFreshness(freshness) {
 }
 function observeMatchFreshness(fromStream) {
   const game = snap?.game, objective = snap?.config?.objective;
-  if (!gameUI || app.dataset.phase !== 'game' || !game || game.over || snap.disposition ||
+  if (!gameUI || app.dataset.phase !== 'game' || !game || game.over || snap.disposition || snap.pause?.paused ||
       snap.skirmish || (objective !== 'control' && objective !== 'elimination') ||
       game.scores?.some(s => s.id === snap.you && s.out)) {
     resetMatchFreshness();
@@ -134,6 +135,7 @@ function onStatus(connected, message, kind) {
 }
 function setPhase(phase) {
   if (app.dataset.phase === phase) return;
+  if(['home','waiting','over','replay','skirmish-pick'].includes(phase))cancelLocalMetricsDefault();
   resetMatchFreshness();
   if (guide.open) guide.close();
   clearInterval(arenaClock);
@@ -157,9 +159,9 @@ function home() {
   onStatus(true,'');
   app.innerHTML = `<div class="shell-scene chase" style="--chase:url(/assets/${chase}.webp)" aria-hidden="true"></div>
     <div class="home" style="--chase:url(/assets/${chase}.webp)">
-      <header class="shell-bar"><span class="shell-online"><i></i>Локальная сеть</span><div class="bar-btns">${archiveBtn}${helpBtn}</div></header>
+      <header class="shell-bar"><span class="shell-online"><i></i>Локальная сеть</span><div class="bar-btns">${encyclopediaBtn(false)}${archiveBtn}${helpBtn}</div></header>
       <section class="launcher" aria-label="Начать игру">
-        <h1 class="wordmark"><img src="/assets/mark.svg" alt="" width="90" height="90"><img src="/assets/wordmark.svg" alt="${TITLE}" width="556" height="90"></h1>
+        <h1 class="wordmark"><img src="/assets/mark.svg" alt="" width="90" height="90"><img src="/assets/kald-wordmark.svg" alt="${TITLE}" width="556" height="90"></h1>
         <div class="home-meta"><span>${icon('users',17)}2–8 игроков</span><span>${icon('relay',16)}Локальная стратегия</span></div>
         <form id="enter-form" autocomplete="off" novalidate>
           <label for="callsign" class="shell-label">Ваше имя</label>
@@ -203,7 +205,7 @@ function home() {
         const url = new URL(raw);
         if (url.origin !== location.origin) {
           e.preventDefault();
-          report(new Error('Это другой сервер. Откройте ссылку в новой вкладке.'));
+          report(new Error('Приглашение ведёт на другой сервер. Откройте его в новой вкладке.'));
           return;
         }
         paste = url.searchParams.get('room') || '';
@@ -256,7 +258,7 @@ async function recoverMatch() {
     const restored = await net.recover(inviteCode);
     if (!restored) {
       paintRecovery();
-      report(new Error('Сохранённое место недоступно. Войдите по коду или создайте комнату.'));
+      report(new Error('Не удалось восстановить участие в матче. Войдите по коду комнаты или создайте новую.'));
       if (!$('recover-match')) $('join-code')?.focus({preventScroll:true});
       return;
     }
@@ -278,7 +280,7 @@ async function join(which) {
   const code = which === 'join' ? $('join-code').value.trim().toUpperCase() : '';
   const name = $('callsign').value.trim() || (which === 'training' ? 'Пилот' : '');
   if (!name) {
-    $('callsign').focus(); report(new Error('Укажите имя для этой комнаты.')); return;
+    $('callsign').focus(); report(new Error('Введите имя игрока.')); return;
   }
   if (which === 'join' && !validRoomCode(code)) {
     $('join-code').focus(); report(new Error('В коде 6 знаков: латинские буквы без I, O и цифры от 2 до 9.')); return;
@@ -312,6 +314,7 @@ function connect(first) {
   unwatch = net.watch(next => render(next, true), onStatus);
 }
 async function leave() {
+  cancelLocalMetricsDefault();
   await net.leave();
   home();
 }
@@ -393,7 +396,7 @@ function render(next, fromStream = false) {
     if (prev.config.mode==='teams' && next.config.mode==='teams' && old.team !== me.team) {
       notice('Вы в команде ' + me.team + '.');
     } else if (old.ready && !me.ready && prev.host !== prev.you) {
-      notice('Условия изменились. Подтвердите готовность заново.');
+      notice('Настройки матча изменились. Подтвердите готовность снова.');
     }
   }
 }
@@ -420,7 +423,7 @@ const opt = (list,value) => list.map(o => `<option value="${h(o.id)}"${String(o.
 function field(id,title,options,value,disabled=false) {
   return `<label class="shell-field"><span class="shell-label">${h(title)}</span><select id="${id}"${disabled?' disabled':''}>${opt(options,value)}</select></label>`;
 }
-const rollFaction={id:'random',name:'Случайная',desc:'В начале каждого матча сервер выберет одну из четырёх фракций с равными шансами. Соперники узнают её при разведке.'};
+const rollFaction={id:'random',name:'Случайная',desc:'В начале матча вам выпадет одна из четырёх рас с равной вероятностью. Соперники узнают её при разведке.'};
 function rowPlayer(p,host,teams) {
   const mine = p.id === snap.you;
   const canSwap = host && teams && snap.players.some(other=>other.team!==p.team);
@@ -433,7 +436,7 @@ function rowPlayer(p,host,teams) {
   const swapButton = canSwap ? `<button type="button" class="swap-seat" id="swap-${p.id}" data-swap="${p.id}"
     title="${h(swapAction)}" aria-label="${h(swapAction)}: ${h(p.name)}, команда ${p.team}"
     aria-pressed="${isPicked}">${side}${icon('swap',13)}</button>` : side;
-  return `<li data-player="${p.id}" style="--player:${color(p.id)}" class="roster-line${mine?' me':''}">
+  return `<li data-player="${p.id}" style="--player:${playerColor(p)}" class="roster-line${mine?' me':''}">
     <span class="badge-player" title="${h(p.bot?'Бот':'Игрок')}">${mine&&p.faction!=='random'?crest(p.faction,19)||icon('user',19):icon('user',19)}${p.bot?`<small class="badge-bot" aria-label="Бот">${icon('bot',11)}</small>`:''}</span>
     <span class="roster-name" title="${h(p.name)}"><strong>${h(p.name)}</strong>${mine?' <small>вы</small>':''}
     ${p.id === snap.host?`<span class="is-host" title="Ведущий" aria-label="Ведущий">${icon('crown',16)}</span>`:readyState}</span>
@@ -462,20 +465,21 @@ function blocked() {
   const c=snap.config;
   if(arenaRoom()){
     if(teamArenaRoom()){
-      if(snap.players.some(p=>!p.connected))return 'Ждём восстановления связи с игроком.';
+      if(snap.players.some(p=>!p.connected))return 'Один из игроков потерял связь. Дождитесь его возвращения.';
       if(snap.players.length<4)return `Ожидается игрок · ${snap.players.length} из 4 мест`;
       if(snap.players.length!==4||[1,2].some(t=>snap.players.filter(p=>p.team===t).length!==2))return 'Для Стычки 2×2 нужны две команды по два игрока.';
     }else if(snap.players.length!==2||snap.players.some(p=>p.bot))return 'Для Стычки нужны ровно два игрока, без ботов.';
-    if(snap.players.some(p=>!p.connected))return 'Ждём восстановления связи с игроком.';
-    if(!isHost())return 'Матч запустит ведущий. Бонусы фракций на арене не действуют.';
+    if(snap.players.some(p=>!p.connected))return 'Один из игроков потерял связь. Дождитесь его возвращения.';
+    if(!isHost())return 'Матч запустит ведущий. Бонусы рас на арене не действуют.';
     return '';
   }
-  const routeProblem=routeRosterHint(c.map,c.mode,snap.players.length,isHost())||
-    routeStartProblem(c.map,c.mode,c.objective,snap.players);
+  const mapRule=get(rules.maps,c.map);
+  const routeProblem=routeRosterHint(c.map,c.mode,snap.players.length,isHost(),mapRule)||
+    routeStartProblem(c.map,c.mode,c.objective,snap.players,mapRule);
   if(routeProblem)return routeProblem;
-  if (!isHost()) return current().ready ? 'Ведущий видит, что вы готовы.' : 'Сигнал ведущему. Матч запустит он.';
+  if (!isHost()) return current().ready ? 'Ведущий видит, что вы готовы.' : 'Нажмите «Я готов». Матч запускает ведущий.';
   if (snap.players.length < 2) return 'Пригласите второго игрока или добавьте бота.';
-  if (snap.players.some(p => !p.connected)) return 'Ждём восстановления связи с игроком.';
+  if (snap.players.some(p => !p.connected)) return 'Один из игроков потерял связь. Дождитесь его возвращения.';
   if (snap.config.mode === 'teams' && snap.players.filter(p => p.team===1).length * 2 !== snap.players.length)
     return snap.players.length%2 ? 'Для равных команд добавьте игрока или бота.' : 'Соберите две равные команды.';
   return '';
@@ -488,17 +492,17 @@ function readiness() {
 }
 function matchHint() {
   if(arenaRoom())return 'До трёх боёв по 50 секунд. В паузе 20 секунд на одну личную замену. Бой без разгрома к концу времени считается ничьей.';
-  if(snap.config.map==='reservoir')return 'К соседям можно пройти по мостам. К дальней базе быстрее через центр.';
-  if(snap.config.map==='dams')return snap.config.objective==='elimination'?'У дамб два фронта без очковых точек. Меняйте фронт через тыл.':'Северная и Южная точки равны: по 2 очка в секунду за удержание. Меняйте фронт через тыл.';
+  if(snap.config.map==='reservoir')return 'К соседям можно пройти по мостам, к дальней базе быстрее через центр.'+(snap.game?.baseSites?.length?' Рамки на мини-карте отмечают места для баз.':'');
+  if(snap.config.map==='dams')return snap.config.objective==='elimination'?'У дамб два фронта. Меняйте фронт через тыл; рамки на мини-карте отмечают места для баз.':'Северная и Южная точки равноценны. Рамки на мини-карте отмечают места для баз.';
   if(snap.config.map==='quarry')return snap.config.objective==='elimination'?
-    'Оба спуска открыты. Верхний пояс соединяет базы в обход богатой жилы.':
-    'Оба спуска открыты. Богатая жила на дне, главная точка контроля отдельно, на верхней дороге.';
+    'Оба спуска открыты. На мини-карте рамками отмечены места для баз; рядом с каждым есть жилы.':
+    'Главная точка контроля на верхней дороге, большая жила на дне. Рамки на мини-карте показывают места для баз.';
   if (snap.config.objective==='elimination')return 'Счёта и таймера нет. Побеждает последний игрок или команда со зданиями. Через минуту без штаба здания видны врагам.';
   if (snap.players.length===2)
     return 'В дуэли штабы стоят на противоположных краях. Разведчик может занять точку контроля или проверить базу соперника.';
   if (snap.config.mode==='teams')
     return 'У союзников общий обзор и счёт. Нажмите P и щёлкните по радару, чтобы позвать своих к точке.';
-  return 'У каждого свой обзор. Займите точку контроля боевым дроном и оставьте его рядом, чтобы получать очки.';
+  return 'У каждого свой обзор. Захватите точку контроля боевым юнитом и оставьте его рядом, чтобы получать очки.';
 }
 let chosenBase;
 let controlMinutes=15;
@@ -514,12 +518,12 @@ function renderWaiting() {
   $('watch-match').onclick=e=>run(e.currentTarget,()=>disposition('watch'));
   $('leave-waiting').onclick=e=>run(e.currentTarget,()=>disposition('leave'));
 }
-import {setupMetrics} from './metrics.js';
+import {setupMetrics,cancelLocalMetricsDefault} from './metrics.js';
 function renderLobby() {
   const host = isHost(), me = current(), teamMode = snap.config.mode === 'teams', cfg = snap.config;
   const arena=arenaRoom(), teamArena=teamArenaRoom(), map = arena?(teamArena?teamArenaMap:arenaMap):get(rules.maps,cfg.map), fac = me.faction==='random'?rollFaction:get(rules.factions,me.faction), wait = blocked();
   const elimination=cfg.objective==='elimination';
-  const routeCap=arena?0:routeSeatLimit(cfg.map), botCap=routeCap||8;
+  const routeCap=arena?0:routeSeatLimit(cfg.map,map), botCap=routeCap||8;
   if ([10,15,20].includes(cfg.minutes))controlMinutes=cfg.minutes;
   const seats = JSON.stringify(snap.players.map(p=>[p.id,p.name,p.team,p.connected]));
   if (!host || !teamMode || swapRoster !== seats) swapPick = null;
@@ -528,25 +532,34 @@ function renderLobby() {
   if (!bases.includes(chosenBase)) chosenBase = bases[0];
   const addr = bases.length > 1 ? `<select id="invite-base" aria-label="Адрес сервера">${opt(bases.map(b => ({id:b,name:b})),chosenBase)}</select>` : `<span id="invite-base">${h(chosenBase)}</span>`;
   app.innerHTML = `<div class="lobby-back" aria-hidden="true"></div><div class="room-view">
-    <header class="shell-bar"><div class="shell-brand">${brand}</div><div class="bar-btns">${archiveBtn}${helpBtn}
+    <header class="shell-bar"><div class="shell-brand">${brand}</div><div class="bar-btns">${encyclopediaBtn(true)}${archiveBtn}${helpBtn}
       <button id="replay-lobby" type="button" class="shell-btn quiet">Повторы матчей</button>
       <button id="leave" type="button" class="shell-btn quiet">${icon('exit')}Выйти</button></div>
     </header>
     <div class="room-head"><h1>Комната <button id="copy-code" class="copy-code" title="Скопировать код комнаты" aria-label="Скопировать код комнаты"><span id="room-code">${h(snap.code)}</span>${icon('copy',19)}</button></h1>
-    <div class="invite">${bases.length ? `${addr}<button id="invite" type="button" class="shell-btn tiny">${icon('copy',15)}Ссылка для друзей</button>` : '<span>Нет адреса для друзей. Проверьте подключение к локальной сети.</span>'}</div></div>
+    <div class="invite">${bases.length ? `${addr}<button id="invite" type="button" class="shell-btn tiny">${icon('copy',15)}Ссылка для друзей</button>` : '<span>Не найден сетевой адрес для приглашения. Проверьте подключение к локальной сети.</span>'}</div></div>
+    <section class="local-perf-panel" aria-label="Локальные замеры производительности">
+      <div id="sw-local-perf-notice">
+        <strong>Локальный отчёт JSON</strong>
+        <span id="sw-local-perf-status" aria-live="polite"></span>
+        <p>Показатели производительности сохраняются в этом браузере, без имени, IP и кода комнаты. Этот подробный отчёт не передаётся по сети; скачать его можно вручную.</p>
+      </div>
+      <button type="button" class="shell-btn tiny" id="sw-local-perf" aria-describedby="sw-local-perf-notice"></button>
+    </section>
     <div class="room-layout">
       <section class="shell-panel roster">
         <div class="panel-top"><h2>Игроки <em>${snap.players.length} / ${teamArena?4:arena?2:8}</em></h2>
           ${host&&!arena?`<button type="button" id="add-bot" class="shell-btn tiny" ${snap.players.length>=botCap?'disabled':''}${routeCap?' aria-describedby="lobby-map-cap"':''}>${icon('plus',16)}Добавить бота</button>`:host&&teamArena&&snap.players.length<4?`<button type="button" id="fill-arena-bots" class="shell-btn tiny" ${snap.players.some(p=>!p.connected)?'disabled':''}>${icon('plus',16)}Заполнить ботами</button>`:''}
         </div>
-        ${routeCap?`<p id="lobby-map-cap" class="panel-desc room-map-cap">${cfg.map==='reservoir'?'2–4 игрока · Каждый за себя, 1×1 или 2×2':'Карта на 4 игроков · 1×1 или 2×2'}</p>`:''}
+        ${routeCap?`<p id="lobby-map-cap" class="panel-desc room-map-cap">${routeMapLabel(cfg.map,map)}</p>`:''}
         <ul class="roster-list">${snap.players.map(p=>rowPlayer(p,host,teamMode)).join('')}</ul>
         ${teamMode && host && snap.players.some(p=>p.team!==me.team) ? `<p class="swap-info" aria-live="polite">${swapPick ?
           `${h(swapPick.name)}: выберите игрока из другой команды. <button type="button" id="cancel-swap">Отменить</button>` :
           'Для обмена местами нажмите номера двух разных команд.'}</p>` : ''}
-        ${arena?`<p class="panel-desc">${teamArena?'У каждого свой отряд. Обзор общий у союзников, замены личные. Ведущий может заполнить свободные места ботами.':'На арене у обоих одинаковый стартовый отряд.'} Фракции и команды обычного матча сохранены.</p>`:`<div class="team-settings">
-          <div class="setting-row">${field('faction','Ваша фракция',[...rules.factions,rollFaction],me.faction)}
+        ${arena?`<p class="panel-desc">${teamArena?'У каждого свой отряд. Обзор общий у союзников, замены личные. Ведущий может заполнить свободные места ботами.':'На арене у обоих одинаковый стартовый отряд.'} Расы и команды обычного матча сохранены.</p>`:`<div class="team-settings">
+          <div class="setting-row">${field('faction','Ваша раса',[...rules.factions,rollFaction],me.faction)}
           ${teamMode?field('team','Ваша команда',[{id:1,name:'Команда 1'},{id:2,name:'Команда 2'}],me.team):''}</div>
+          ${colorPickerHTML(rules.playerColors,snap.players,me.id)}
           <div class="faction-brief" data-house="${h(me.faction)}">
             <div class="faction-visual" aria-hidden="true">${me.faction==='random'?'<strong style="font-size:38px">?</strong>':hullPortrait('hq',me.faction)+crest(me.faction,16)}</div>
             <div><strong id="faction-lore"></strong>
@@ -560,10 +573,14 @@ function renderLobby() {
           ${field('map','Карта',arena?[map]:rules.maps,cfg.map,!host||arena)}
           <p class="panel-desc" id="lobby-map-note">${h(map.desc)}</p>
           <div class="setting-row">${field('mode','Состав',arena?[teamArena?{id:'teams',name:'Команды 2×2'}:{id:'ffa',name:'Дуэль 1×1'}]:['ffa','teams'].map(id=>({id,name:modeName(id)})),cfg.mode,!host||arena)}
-          ${field('objective','Условия победы',[...(arena?[{id:'restore',name:'Обычный матч (прежние настройки)'}]:[]),...objectiveOptions],teamArena?'skirmish-team':cfg.objective||'control',!host)}</div>
+          ${field('objective','Условия победы',[...(arena?[{id:'restore',name:'Обычный матч (прежние настройки)'}]:[]),...objectiveOptions],cfg.objective==='elimination'?'elimination':'control',!host)}</div>
           ${arena||elimination?'':field('minutes','Лимит времени',[10,15,20].map(id=>({id,name:id+' мин'})),controlMinutes,!host)}
           <div class="match-hint" id="match-hint">${icon('book',16)}<span>${matchHint()}</span></div>
           <div class="panel-desc"><span id="sw-perf-status"></span> <button type="button" id="sw-perf"></button></div>
+          <div class="panel-desc local-perf-actions">
+            <label for="sw-local-perf-purpose">Тип следующего матча:</label>
+            <select id="sw-local-perf-purpose"><option value="unknown">Не указано</option><option value="real">Обычная партия</option><option value="test">Тест</option></select>
+            <button type="button" class="shell-btn tiny" id="sw-local-perf-download">Скачать локальные замеры (JSON)</button></div>
           <div class="start-wrap">
              <p id="lobby-info" class="panel-desc" aria-live="polite">${h(wait || readiness())}</p>
              ${host ? `<button id="start" type="button" class="shell-btn primary wide" ${wait?'disabled':''}>Начать матч ${icon('arrow',20)}</button>` :
@@ -573,10 +590,10 @@ function renderLobby() {
       </section>
     </div>
   </div>`;
-  if($('faction-lore'))$('faction-lore').textContent = me.faction==='random'?'Случайная фракция':WORLD_LORE.factions[me.faction]?.line || '';
+  if($('faction-lore'))$('faction-lore').textContent = me.faction==='random'?'Случайная раса':WORLD_LORE.factions[me.faction]?.line || '';
   if (WORLD_LORE.maps[cfg.map]) $('lobby-map-note').textContent = WORLD_LORE.maps[cfg.map];
   $('leave').onclick = e => run(e.currentTarget,leave);
-  setupMetrics($('sw-perf'));
+  setupMetrics($('sw-perf'),snap);
   $('replay-lobby').onclick=()=>void openReplay();
   const room = snap.code;
   $('copy-code').onclick = async () => {
@@ -619,13 +636,17 @@ function renderLobby() {
   } else {
     $('ready').onclick = e => run(e.currentTarget,()=>net.send({op:'ready',kind:me.ready?'off':'on'}));
   }
+  for (const button of app.querySelectorAll("button[data-player-color]")) {
+    button.onclick=async()=>{
+      try { await net.send({op:"color",color:button.dataset.playerColor}); }
+      catch(e) { report(e);if(snap?.phase==="lobby")renderLobby(); }
+    };
+  }
   for (const id of ['map','mode','objective','minutes','faction','team']) {
     if (!$(id)) continue;
     $(id).onchange = async () => {
       const action = id === 'faction' || id === 'team' ?
         {op:'self',faction:$('faction').value,team:+($('team')?.value || me.team)} :
-        $('objective').value==='skirmish-team'?{op:'settings',objective:'skirmish',map:'arena-teams',mode:'teams',minutes:0}:
-        $('objective').value==='skirmish'?{op:'settings',objective:'skirmish',map:'arena',mode:'ffa',minutes:0}:
         arena?{op:'settings',objective:$('objective').value==='restore'?'':$('objective').value}:
         {op:'settings',map:$('map').value,mode:$('mode').value,objective:$('objective').value,
           minutes:$('objective').value==='elimination'?0:+($('minutes')?.value||controlMinutes)};
@@ -733,7 +754,7 @@ function renderResults() {
   rows.sort((a,b) => Number(b.team === winner) - Number(a.team === winner) ||
     totals.get(b.team)-totals.get(a.team) || a.team-b.team || b.score-a.score || a.id-b.id);
   const resultRows = rows.map(p =>
-    `<tr data-player="${p.id}" style="--player:${color(p.id)}" class="${p.id===snap.you?'me':''}">
+    `<tr data-player="${p.id}" style="--player:${playerColor(p)}" class="${p.id===snap.you?'me':''}">
        <td><span class="roster-name"><span class="badge-player">${(!p.bot&&p.faction==='bastion'?crest('bastion',17):icon(p.bot?'bot':p.faction,17))}</span>
        <strong title="${h(p.name)}">${h(p.name)}</strong> ${p.id===snap.you?'<small>вы</small>':''}
        ${winner===p.team?`<span class="is-host">${icon('crown',16)}</span>`:''}</span></td>
@@ -747,7 +768,7 @@ function renderResults() {
       ${explanation?`<p class="result-reason" data-result-reason>${h(explanation)}</p>`:''}
     </div>
     <div class="shell-panel result-sheet">
-      <table><thead><tr><th>Игрок</th>${teams?'<th>Команда</th>':''}<th>Фракция</th>${elimination?'':'<th>Очки</th>'}<th title="Сколько соли доставлено">Добыто</th><th title="Создано дронов">Создано</th><th title="Уничтожено целей">Уничтожено</th></tr></thead><tbody>${resultRows}</tbody></table>
+      <table><thead><tr><th>Игрок</th>${teams?'<th>Команда</th>':''}<th>Раса</th>${elimination?'':'<th>Очки</th>'}<th title="Сколько соли доставлено">Добыто</th><th title="Создано юнитов">Создано</th><th title="Уничтожено целей">Уничтожено</th></tr></thead><tbody>${resultRows}</tbody></table>
     </div>
     <div class="result-actions"><button type="button" class="shell-btn quiet" id="exit-result">${icon('exit')}Выйти</button>
        <button type="button" id="replay-open" class="shell-btn">${icon('play')}Повтор матча</button>
@@ -765,16 +786,16 @@ function showGuide() {
   const lessons = [
     {title:'Направьте рабочего к жиле', a:'Рабочий',b:'Жила',ia:'forge',ib:'ore',
      hint:'Выделите рабочего слева обычным щелчком.',next:'Теперь нажмите правой кнопкой на жилу.',
-     done:'Рабочий доставляет соль в штаб или ближайший склад.',
-     text:'Трое рабочих начинают добычу сами. Если на жиле больше трёх, они мешают друг другу. Новых отправляйте к соседней жиле. Склад сокращает путь и даёт 8 мест.'},
+     done:'Рабочий доставляет соль только в своё готовое главное здание.',
+     text:'У Мартена, Вельтов и Остова трое рабочих начинают добычу сами. Четвёртый и следующие замедляют добычу своих рабочих на той же жиле. Отправьте лишних на другую жилу. Вместительные здания дают места для армии. У Ириса соль добывают Сифоны, а Ткачи закладывают фундамент и освобождаются. Незавершённые здания делят общий поток живых Ткачей; без них стройка приостанавливается.'},
     {title:'Постройте цех',a:'Рабочий',b:'Цех',ia:'forge',ib:'plus',
      hint:'Снова выберите рабочего.',next:'Щёлкните по цеху или нажмите B, затем Q.',
      done:'Выбрано строительство. В матче щёлкните по свободному месту.',
-     text:`Цех стоит ${rules.kinds.yard.cost} соли. У фракций он называется Роддом, Сборщик, Лоно или Яйцеклад. Нужна защита от разведчиков? Закажите стрелков. У Остова они выходят в составе Звена из штаба. Чтобы разрушить здание, берите тараны. А разведчиков и рабочих собирает штаб.`},
+     text:`Мартен выпускает бойцов в Роддоме, Вельты в Сборщике, Ирис в Лоне. У Остова Яйцеклад открывает бойцов в Матке. Откройте карточку нужного здания: её цена и время строительства зависят от расы.`},
     {title:'Удерживайте точку',a:'Разведчик',b:'Точка контроля',ia:'drift',ib:'relay',
      hint:'Выберите разведчика.',next:'Правой кнопкой направьте его к точке контроля.',
      done:'После захвата оставьте у точки отряд. Если рядом появится соперник, очки перестанут идти.',
-     text:`Ромбы на радаре отмечают точки. Оставьте рядом боевого дрона примерно на 5 секунд. Наберите ${rules.goal} очков или уничтожьте все здания противника. По таймеру побеждает лидер по очкам среди оставшихся в игре.`}
+     text:`Ромбы на миникарте отмечают точки. Оставьте рядом бойца, пока точка не будет захвачена. Наберите ${rules.goal} очков или уничтожьте все здания противника. По таймеру побеждает лидер по очкам среди оставшихся в игре.`}
   ];
   guide.classList.remove('lore-dialog');
   guide.innerHTML = `<div class="guide-head"><span class="shell-online"><i></i>Как играть</span><button aria-label="Закрыть" class="icon-btn" id="close-guide">${icon('close',22)}</button></div>
@@ -864,7 +885,7 @@ async function boot() {
   try {
     ({mountGame,forgetSeatGroups} = await import('./game.js'));
   } catch {
-    app.innerHTML = '<div class="shell-loading"><strong>Не удалось загрузить игровое поле</strong><span>Проверьте связь с сервером игры.</span><button id="retry" class="shell-btn primary">Загрузить снова</button></div>';
+    app.innerHTML = '<div class="shell-loading"><strong>Не удалось загрузить игру</strong><span>Проверьте связь с сервером игры.</span><button id="retry" class="shell-btn primary">Загрузить снова</button></div>';
     $('retry').onclick = () => location.reload();
     return;
   }

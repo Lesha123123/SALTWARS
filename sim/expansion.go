@@ -64,8 +64,10 @@ func (g *Game) expandBoard(id string) {
 			q := h.add(v.scale(5.2))
 			if j == count {
 				g.addDeposit(q, group[0].HP, false)
+				g.solids[len(g.solids)-1].oreCluster = group[0].ID
 			} else {
 				group[j].X, group[j].Y = q.x, q.y
+				group[j].oreCluster = group[0].ID
 			}
 		}
 	}
@@ -122,7 +124,7 @@ func (g *Game) checkBases() {
 	}
 }
 func (g *Game) exposed(e *actor) bool {
-	if e == nil || e.Owner <= 0 || e.Kind == "relay" || e.spec.Speed > 0 {
+	if e == nil || e.Owner <= 0 || e.Kind == "relay" || e.spec.Speed > 0 || broodBody(e) {
 		return false
 	}
 	p := g.byPlayer[e.Owner]
@@ -132,6 +134,9 @@ func (g *Game) exposed(e *actor) bool {
 // Both endpoints already fit. Between them only a convex rock corner
 // can intrude into the swept disk on a single (sub-cell) movement step.
 func (w *world) clearStep(a, b vec, r float64) bool {
+	if w.contact != nil {
+		return w.contactClearStep(a, b, r)
+	}
 	d := b.sub(a)
 	for y := int(min(a.y, b.y) - r); y <= int(max(a.y, b.y)+r); y++ {
 		for x := int(min(a.x, b.x) - r); x <= int(max(a.x, b.x)+r); x++ {

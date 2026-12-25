@@ -1,24 +1,24 @@
 // Release presentation only. IDs, transport, recovery and command text are not renamed.
-export const TITLE='SALTWARS';
-export const VERSION='3.10.0';
+export const TITLE='Кальд';
+export const VERSION='4.0.0';
 export const objectiveNames=Object.freeze({control:'Удержание точек',elimination:'На выбывание',skirmish:'Стычка'});
 export const factionNames=Object.freeze({forge:'Мартен',drift:'Вельты',prism:'Ирис',bastion:'Остов'});
 const factionAdvice=Object.freeze({
-  forge:['Заслон удерживает позиции, ремонтник','Заслон доступен сразу в штабе. Поставьте его на точку, чтобы сдержать разведчиков. Ремонтник'],
-  drift:['Проводник помогает сменить позицию, перехватчик','Проводник доступен сразу в штабе. Оставьте его на пути своих рабочих с солью: рядом без преграды они идут быстрее. Перехватчик'],
+  forge:['Заслон удерживает позиции, ремонтник','Шиномонтаж открывает Заслон в Роддоме. Поставьте его на точку, чтобы сдержать разведчиков. Ремонтник'],
+  drift:['Проводник помогает сменить позицию, перехватчик','Разгон открывает Маяк в Сборщике. Оставьте его на пути своих рабочих с солью: рядом без преграды они идут быстрее. Перехватчик'],
 });
 export function displayCatalog(raw){
   const view={...raw,factions:raw.factions.map(f=>{
     const advice=factionAdvice[f.id];
     return {...f,name:factionNames[f.id]||f.name,...(advice?{desc:f.desc.replace(...advice)}:{})};
   }),
-    maps:raw.maps.map(m=>m.id==='ring'?{...m,desc:'Первый захват центральной точки контроля открывает горные проходы для всех. До захвата можно пройти в обход.'}:m),
+    maps:raw.maps.map(m=>m.id==='ring'&&!m.formats?.length?{...m,desc:'Первый захват центральной точки контроля открывает горные проходы для всех. До захвата можно пройти в обход.'}:m),
     kinds:{...raw.kinds}};
   for(const [kind,change] of Object.entries({
     suppressor:{desc:raw.kinds.suppressor.desc.replace('Дальняя поддержка Цеха.','Дальняя поддержка Мартена.')},
     observer:{desc:raw.kinds.observer.desc.replace('не захватывает станции','не занимает точки контроля')},
     shield:{desc:raw.kinds.shield.desc.replace('не захватывает ретрансляторы','не занимает точки контроля')},
-    relay:{name:'Точка контроля',desc:'Оставьте рядом боевых дронов. Главная точка даёт 2 очка/с, боковая — 1, вторая боковая — 0,5. Соперник блокирует начисление.'},
+    relay:{name:'Точка контроля',desc:'Удерживайте точку своим вооружённым подвижным бойцом. Если рядом вооружённые бойцы противника, очки не начисляются. Ценность точки зависит от карты.'},
   }))view.kinds[kind]={...raw.kinds[kind],...change};
   return view;
 }
@@ -39,40 +39,58 @@ export const WORLD_LORE = Object.freeze({
     drift: Object.freeze({
       title: factionNames.drift,
       line: 'Строят на ходу и перевозят готовую базу.',
-      text: 'Когда люди покинули соляные дороги, колонны продолжили движение. За сотни рейсов их общий навигатор научился выбирать собственные цели. Теперь каждая машина Вельтов мыслит сама. Курьер ставит посадочный маяк, и на площадку опускается готовый модуль. Если жила иссякла, Буфер складывает опоры и едет дальше.'
+      text: 'Когда люди покинули соляные дороги, колонны продолжили движение. За сотни рейсов их общий навигатор научился выбирать собственные цели. Теперь каждая машина Вельтов мыслит сама. Курьеры доставляют комплекты из Мозга для новых крупных зданий. Для малых модулей достаточно посадочного маяка. После установки конструкция собирается сама. Готовые модули, кроме Мозга, можно перевезти ближе к новой базе.'
     }),
     prism: Object.freeze({
       title: factionNames.prism,
       line: 'Передают энергию и подкрепления через кристаллы.',
-      text: 'Первым признаком жизни Ириса стала цепочка огней в глубине соляной жилы. Существа внутри кристаллов обмениваются импульсами и собирают тела из осколков. Связанные постройки помогают восстановить щиты. Там, где держится связь, Щель может принять нового бойца прямо у линии фронта.'
+      text: 'Первым признаком жизни Ириса стала цепочка огней в глубине соляной жилы. Существа внутри кристаллов обмениваются импульсами и собирают тела из осколков. Ткачи закладывают фундамент и питают новые здания общим потоком энергии. Связанные постройки помогают восстановить щиты. Там, где держится связь, Щель может принять нового бойца прямо у линии фронта.'
     }),
     bastion: Object.freeze({
       title: factionNames.bastion,
       line: 'Выращивают живую базу и питают её слизью.',
-      text: 'Глубоко под плато Матка укрыла первый выводок в трещинах корки. Муравьи выносят личинок наружу, и каждая вырастает в отдельный орган колонии. Корневище тянется за добычей, Плеватель охраняет проход, а на слизи заживают раны. Даже разрушенный орган способен навредить обидчику.'
+      text: 'Глубоко под плато Матка укрыла первый выводок в трещинах корки. Муравьи разрастают колонию, превращаясь в новые здания. Корневище тянется за добычей, Плеватель охраняет проход, а на слизи заживают раны. Даже разрушенный орган способен навредить обидчику.'
     }),
   }),
   maps: Object.freeze({
-    ring: 'Центральный ретранслятор связан со старыми затворами: первый захват открывает короткие проходы всем.',
-    delta: 'В центре янтарная соль ближе к поверхности и добывается быстрее, но гряды скрывают тех, кто подходит к жилам.',
-    quarry: 'Оба спуска в Нижний карьер открыты. Дно даёт жилу с большим запасом, но добыча идёт в обычном темпе. На верхнем поясе есть бедные расширения и обход. Команды 1×1 или 2×2.',
-    reservoir: 'Промысел осушили, а трубы остались. Срезайте через центральную станцию или идите по мостам в обход. Можно играть каждый за себя или командами.',
-    dams: 'Две ровные насыпи идут по обе стороны от непроходимого центра. Перебросить отряд с одной на другую можно через тыл. Команды 1×1 или 2×2. На удержании обе точки дают по 2 очка в секунду.',
+    ring: 'Центральная точка контроля связана со старыми затворами: первый захват открывает короткие проходы всем.',
+    delta: 'Скальные гряды прерывают обзор. В центре соль добывается быстрее. По краям карты отмечены места для баз рядом со скоплениями соли.',
+    quarry: 'Оба спуска в Нижний карьер открыты. На дне жила с большим запасом соли, а в обходном поясе отмечены места для новых баз. Размер карты не зависит от числа игроков.',
+    reservoir: 'Промысел осушили, а трубы остались. Четыре моста ведут в обход центра. В углах отмечены площадки для новых баз и группы соляных жил. Можно играть каждый за себя или командами.',
+    dams: 'Два фронта на отдельных насыпях. Меняйте фронт через тыл. Рядом с отмеченными местами для баз находятся скопления соли. В удержании обе точки равнозначны.',
   }),
 });
 
 
 // Keep the eight-seat room and this smaller map limit separate.
-export function routeSeatLimit(id){
+export function routeSeatLimit(id,mapRule){
+  const counts=mapRule?.formats?.flatMap(f=>f.players||[])||[];
+  if(counts.length)return Math.max(...counts);
   return id==='quarry'||id==='dams'||id==='reservoir'?4:0;
 }
-export function routeRosterHint(id,mode,count,host){
-  const max=routeSeatLimit(id);
+export function routeMapLabel(id,mapRule){
+  const formats=mapRule?.formats||[],counts=formats.flatMap(f=>f.players||[]);
+  if(counts.length){
+    const lo=Math.min(...counts),hi=Math.max(...counts),teams=formats.some(f=>f.mode==='teams'),ffa=formats.some(f=>f.mode==='ffa');
+    const slots=(lo===hi?String(lo):lo+'–'+hi)+' '+(hi===2||hi===3||hi===4?'игрока':hi===1?'игрок':'игроков');
+    const modes=teams&&ffa?'Каждый за себя или равные команды':teams?'Равные команды':ffa?'Каждый за себя':'';
+    return slots+(modes?' · '+modes:'');
+  }
+  return id==='reservoir'?'2–4 игрока · Каждый за себя, 1×1 или 2×2':'Карта на 4 игроков · 1×1 или 2×2';
+}
+export function routeRosterHint(id,mode,count,host,mapRule){
+  const max=routeSeatLimit(id,mapRule);
   if(!max)return '';
   if(count>max){
     const n=count-max,places=n+' '+(n===1?'место':n<5?'места':'мест');
     return host?'Освободите '+places+' или выберите другую карту.':
       'Попросите ведущего освободить '+places+' или выбрать другую карту.';
+  }
+  if(mapRule?.formats?.length){
+    const format=mapRule.formats.find(f=>f.mode===mode);
+    if(count<2)return 'Пригласите второго игрока или добавьте бота.';
+    if(!format?.players.includes(count))return mode==='teams'?'Для равных команд добавьте игрока или бота.':'Выберите допустимое число игроков.';
+    return '';
   }
   if(id==='reservoir'&&mode!=='teams')return count<2?'Пригласите второго игрока или добавьте бота.':'';
   const teams=mode==='teams'?'':host?'Выберите «Команды». ':'Ведущий должен выбрать «Команды». ';
@@ -84,8 +102,14 @@ export function routeRosterHint(id,mode,count,host){
 
 // Keep this lobby-only mirror of sim.MapStartProblem independent of the
 // match wire. The server validates that exact room again before spawning.
-export function routeStartProblem(id,mode,objective,seats){
-  if(!routeSeatLimit(id))return '';
+export function routeStartProblem(id,mode,objective,seats,mapRule){
+  if(mapRule?.formats?.length){
+    const format=mapRule.formats.find(f=>f.mode===mode),name=mapRule.name||'Карта';
+    const a=seats.filter(p=>p.team===1).length,b=seats.filter(p=>p.team===2).length;
+    if(mode==='teams'&&(!format?.players.includes(seats.length)||a!==b||a+b!==seats.length))return '«'+name+'»: нужны две равные команды от 1×1 до 4×4.';
+    return format?.players.includes(seats.length)?'':'«'+name+'»: нужно от 2 до 8 игроков.';
+  }
+  if(!routeSeatLimit(id,mapRule))return '';
   if(id==='reservoir'&&mode!=='teams')return seats.length>=2&&seats.length<=4?'':'«Резервуар»: нужно от 2 до 4 игроков.';
   const name=id==='reservoir'?'Резервуар':id==='quarry'?'Нижний карьер':'Две дамбы';
   if(mode!=='teams'||(seats.length!==2&&seats.length!==4))return '«'+name+'»: нужны команды 1×1 или 2×2.';

@@ -26,7 +26,7 @@ PROGRAMS = {"windows": "Kald.exe", "linux": "kald-linux-amd64"}
 # Deliberate allowlist: don't accidentally include editor backups, debug data,
 # secret files, third-party packages or unreviewed content in an executable.
 WEB = set("""
-index.html app.js net.js game.js game-world.js game.css lobby.css lore.js faction-visual.js replay.js
+index.html app.js net.js game.js game-world.js player-color.js game.css lobby.css lore.js faction-visual.js replay.js
 assets/mark.svg assets/wordmark.svg assets/delta.svg assets/plateau.svg assets/quarry.svg assets/dams.svg
 assets/Manrope.ttf assets/Manrope-OFL.txt
 assets/visual/forge.png assets/visual/drift.png assets/visual/prism.png assets/visual/neutral.png assets/visual/bastion.png assets/visual/dams-baked.png

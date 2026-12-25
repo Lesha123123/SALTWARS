@@ -79,6 +79,7 @@ func submitArenaAt(n netTest, token string, at time.Time, op, kind string, draft
 }
 
 func TestArenaReplayOwnerDraftsFullTimelineAndMixedRetention(t *testing.T) {
+	retiredArenaLaunchTest(t)
 	n := replayNetTest(t, standardReplayLimits)
 	var p [4]sessionReply
 	p[0] = n.enter("Хозяин", "")
@@ -206,6 +207,7 @@ func TestArenaReplayOwnerDraftsFullTimelineAndMixedRetention(t *testing.T) {
 }
 
 func TestArenaReplaySameTickStopAndEarlyPickExit(t *testing.T) {
+	retiredArenaLaunchTest(t)
 	n := replayNetTest(t, standardReplayLimits)
 	a := n.enter("Хозяин", "")
 	b := n.enter("Соперник", a.Snapshot.Code)
@@ -240,6 +242,7 @@ func TestArenaReplaySameTickStopAndEarlyPickExit(t *testing.T) {
 }
 
 func TestArenaReplayBudgetFailureKeepsPreviousOrdinary(t *testing.T) {
+	retiredArenaLaunchTest(t)
 	limits := standardReplayLimits
 	limits.perSeat = 8 << 10
 	n := replayNetTest(t, limits)

@@ -89,17 +89,17 @@ func TestTrainSeriesPreflightIsAtomic(t *testing.T) {
 					b.Build = .8
 					b.queue = nil
 				}
-				message = "свободных слота"
+				message = "три места в очередях"
 			case "unfinished":
 				a.Build, b.Build = .8, .8
 				message = "завершите строительство"
 			case "foreign":
 				enemy := g.createAt(2, "yard", g.world.middle(), true)
 				c.IDs = append(ids, enemy.ID)
-				message = "среди ваших"
+				message = "свой юнит или здание"
 			case "explicit-two":
 				c.Count = 2
-				message = "одного дрона или серию"
+				message = "одного юнита или серию из трёх"
 			}
 			aq, bq := slices.Clone(a.queue), slices.Clone(b.queue)
 			ore, spent, id, refund := p.ore, p.spent, p.nextProductionID, p.refunded

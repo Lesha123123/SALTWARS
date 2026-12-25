@@ -139,7 +139,7 @@ func (h *hub) lookupReplay(token string, round uint64) (replayIndex, *replayArch
 	}
 	r := p.room
 	if r.phase != "over" && r.phase != "lobby" {
-		return replayIndex{}, nil, issue(404, "Повторы доступны только вне живого матча.")
+		return replayIndex{}, nil, issue(404, "Повторы можно посмотреть из лобби или после окончания матча.")
 	}
 	p.reapReplays()
 	if round != 0 {
@@ -153,7 +153,7 @@ func (h *hub) lookupReplay(token string, round uint64) (replayIndex, *replayArch
 		if t := p.replayLatest; t != nil && t.round == round && t.cause.Load() == 0 {
 			return replayIndex{}, nil, issue(409, "Повтор готовится. Подождите немного.")
 		}
-		return replayIndex{}, nil, issue(404, "Этого повтора нет у вашего места.")
+		return replayIndex{}, nil, issue(404, "Этого повтора нет среди ваших сохранённых матчей.")
 	}
 	out := replayIndex{Version: 1, Recent: []replaySummary{}}
 	for i := len(p.replaySaved) - 1; i >= 0; i-- {

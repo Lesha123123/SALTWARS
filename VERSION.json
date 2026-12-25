@@ -1,9 +1,0 @@
-{
-  "title": "Кальд",
-  "version": "3.5.2",
-  "compiler": "go version go1.24.6 linux/amd64",
-  "binary_sha256": {
-    "Kald.exe": "2a97b159a0688a1f3bee2a1e5dc8d906eb0dbf4ae2a59205c431262c7de41489",
-    "kald-linux-amd64": "0bbc994c644b12d8bd01a66d673cb712b99be509c13dfeba97cb921c1e1410c5"
-  }
-}

@@ -16,28 +16,34 @@ import (
 // Independent strict decoder for measurements and test clients. It has no
 // access to authoritative state, just the two documented SSE frame types.
 type wireDelta struct {
-	Base           uint64              `json:"base"`
-	Seq            uint64              `json:"seq"`
-	Coalesced      int                 `json:"c"`
-	Tick           int                 `json:"t"`
-	ViewRev        uint64              `json:"v"`
-	Host           *int                `json:"h"`
-	Players        []publicSeat        `json:"p"`
-	Resources      *[3]int             `json:"r"`
-	Fog            [][]json.RawMessage `json:"f"`
-	Terrain        [][]json.RawMessage `json:"a"`
-	PackedFog      *string             `json:"fg"`
-	PackedTerrain  *string             `json:"tr"`
-	Entities       []sim.Entity        `json:"u"`
-	Motion         [][]int             `json:"m"`
-	PackedMotion   []byte              `json:"q"`
-	RemoveEntities []int               `json:"x"`
-	EntityOrder    []int               `json:"o"`
-	Events         []sim.Event         `json:"e"`
-	RemoveEvents   []int               `json:"z"`
-	Scores         *[]sim.Score        `json:"s"`
-	Stations       *[]sim.Station      `json:"st"`
-	Technologies   *[]sim.TechState    `json:"te"`
+	ForbiddenBuild  *string             `json:"fb"`
+	Field           *string             `json:"fld"`
+	Pause           *pauseView          `json:"pv"`
+	Base            uint64              `json:"base"`
+	Seq             uint64              `json:"seq"`
+	Coalesced       int                 `json:"c"`
+	Tick            int                 `json:"t"`
+	ViewRev         uint64              `json:"v"`
+	Host            *int                `json:"h"`
+	Players         []publicSeat        `json:"p"`
+	Resources       *[3]int             `json:"r"`
+	Fog             [][]json.RawMessage `json:"f"`
+	Terrain         [][]json.RawMessage `json:"a"`
+	PackedFog       *string             `json:"fg"`
+	PackedTerrain   *string             `json:"tr"`
+	Entities        []sim.Entity        `json:"u"`
+	Motion          [][]int             `json:"m"`
+	PackedMotion    []byte              `json:"q"`
+	RemoveEntities  []int               `json:"x"`
+	EntityOrder     []int               `json:"o"`
+	Events          []sim.Event         `json:"e"`
+	RemoveEvents    []int               `json:"z"`
+	Scores          *[]sim.Score        `json:"s"`
+	Stations        *[]sim.Station      `json:"st"`
+	Technologies    *[]sim.TechState    `json:"te"`
+	PlacementBlocks *[]sim.KnownBlock   `json:"pb"`
+
+	IrisConstruction json.RawMessage `json:"ic"`
 }
 
 func testCellRuns(old string, patch [][]json.RawMessage) string {
@@ -91,6 +97,12 @@ func (d wireDelta) apply(old snapshot, seq uint64) (snapshot, error) {
 	next := old
 	g := *old.Game
 	next.Game = &g
+	if d.Field != nil {
+		g.Field = *d.Field
+	}
+	if d.Pause != nil {
+		next.Pause = d.Pause
+	}
 	if d.Host != nil {
 		next.Host = *d.Host
 	}
@@ -105,6 +117,34 @@ func (d wireDelta) apply(old snapshot, seq uint64) (snapshot, error) {
 	}
 	if d.Stations != nil {
 		g.Stations = *d.Stations
+	}
+	if d.IrisConstruction != nil {
+		if string(d.IrisConstruction) == "null" {
+			if old.Game.IrisConstruction == nil {
+				return snapshot{}, fmt.Errorf("iris construction clear without baseline")
+			}
+			g.IrisConstruction = nil
+		} else {
+			var status struct{ Workers, Sites *int }
+			if json.Unmarshal(d.IrisConstruction, &status) != nil || status.Workers == nil || status.Sites == nil || *status.Workers < 0 || *status.Sites < 0 || *status.Workers > g.W*g.H || *status.Sites > g.W*g.H {
+				return snapshot{}, fmt.Errorf("invalid iris construction counts")
+			}
+			iris := slices.ContainsFunc(next.Players, func(p publicSeat) bool { return p.ID == old.You && p.Faction == "prism" })
+			active := slices.ContainsFunc(g.Scores, func(p sim.Score) bool { return p.ID == old.You && !p.Out })
+			if !iris || !active || old.Disposition == "watching" {
+				return snapshot{}, fmt.Errorf("iris construction outside own active view")
+			}
+			g.IrisConstruction = &sim.IrisConstructionState{Workers: *status.Workers, Sites: *status.Sites}
+		}
+	}
+	if d.ForbiddenBuild != nil {
+		g.ForbiddenBuild = *d.ForbiddenBuild
+	}
+	if d.PlacementBlocks != nil {
+		g.PlacementBlocks = *d.PlacementBlocks
+		if len(g.PlacementBlocks) == 0 {
+			g.PlacementBlocks = nil
+		}
 	}
 	if d.Technologies != nil {
 		g.Technologies = *d.Technologies
@@ -265,18 +305,23 @@ func (f streamReader) readDelta(old *receivedFrame) receivedFrame {
 }
 
 func TestDeltaExactTransitionAndForget(t *testing.T) {
-	before := snapshot{Round: 1, Code: "CODE", You: 1, Host: 1, Phase: "game", Game: &sim.State{
+	before := snapshot{Round: 1, Code: "CODE", You: 1, Host: 1, Phase: "game", Pause: &pauseView{Rev: 1, Eligible: true, Required: 2}, Game: &sim.State{
 		Tick: 50, W: 3, H: 3, Fog: "222000222", Terrain: "...???#..", Ore: 120, Pop: 2, Cap: 4,
-		Entities: []sim.Entity{{ID: 1, Kind: "worker", Owner: 1, Target: 2, Holding: true}, {ID: 2, Kind: "ore", Owner: 0}, {ID: 3, Kind: "guard", Owner: 2}, {ID: 4, Kind: "hq", Owner: 1, Queue: []string{"worker"}, ReserveSec: 17}},
-		Events:   []sim.Event{{ID: 1, Tick: 49, From: 3}, {ID: 2, Tick: 50, Target: 3}}, Scores: []sim.Score{{ID: 1, Score: 4}},
+		ForbiddenBuild:  "0,1;",
+		PlacementBlocks: []sim.KnownBlock{{X: 1, Y: 1, Radius: .5}},
+		Entities:        []sim.Entity{{ID: 1, Kind: "worker", Owner: 1, Target: 2, Holding: true, Plan: &sim.PlannedOrder{Op: "build", Kind: "depot", X: 1.5, Y: 2.5}}, {ID: 2, Kind: "ore", Owner: 0}, {ID: 3, Kind: "guard", Owner: 2}, {ID: 4, Kind: "hq", Owner: 1, Queue: []string{"worker"}, ReserveSec: 17}},
+		Events:          []sim.Event{{ID: 1, Tick: 49, From: 3}, {ID: 2, Tick: 50, Target: 3}}, Scores: []sim.Score{{ID: 1, Score: 4}},
 	}}
 	after := before
 	g := *before.Game
 	after.Game = &g
 	after.Host = 2
+	after.Pause = &pauseView{Rev: 2, Paused: true, Eligible: true, Required: 2}
 	g.Tick = 76
 	g.Fog, g.Terrain = "122200122", "....??#.."
 	g.Ore, g.Pop = 0, 0
+	g.PlacementBlocks = nil
+	g.ForbiddenBuild = ""
 	g.Events = []sim.Event{{ID: 2, Tick: 50}, {ID: 4, Tick: 73}}
 	g.Scores = []sim.Score{}
 	g.Entities = []sim.Entity{{ID: 5, Owner: 2, Kind: "guard"}, {ID: 1, Owner: 1, Kind: "worker"}, {ID: 4, Owner: 1, Kind: "hq"}}
@@ -284,6 +329,12 @@ func TestDeltaExactTransitionAndForget(t *testing.T) {
 	change, ok := b.build(before, after, 3)
 	if !ok {
 		t.Fatal("expected delta")
+	}
+	if (&deltaFrame{Pause: change.Pause}).clockOnly() || (&deltaFrame{ForbiddenBuild: change.ForbiddenBuild}).clockOnly() {
+		t.Fatal("either private pause or forbidden-mask change must publish immediately")
+	}
+	if change.Pause == nil || change.ForbiddenBuild == nil || change.clockOnly() {
+		t.Fatal("combined pause+forbidden mask must not be coalesced into clock-only")
 	}
 	if !slices.Equal(change.RemoveEntities, []int{2, 3}) || change.Seq != 4 || change.Base != 3 || len(change.EntityOrder) != 3 {
 		t.Fatal("missing explicit eviction, order, or sequence")

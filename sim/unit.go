@@ -3,9 +3,11 @@ package sim
 import "math"
 
 const (
-	idealCrew     = 3
-	workTicks     = 34
-	richWorkTicks = 25
+	idealCrew             = 3
+	workerLoad            = 6
+	suppressorSettleTicks = 12
+	workTicks             = 34
+	richWorkTicks         = 25
 )
 
 // The cost is per player's own assignments. Hostile and allied miners never
@@ -17,7 +19,7 @@ func (g *Game) countMiners() {
 		}
 	}
 	for _, w := range g.actors {
-		if w.HP <= 0 || w.Kind != "worker" || w.ord.kind != "mine" {
+		if w.HP <= 0 || w.Kind != "worker" || (w.ord.kind != "mine" && w.ord.kind != "mine-once") {
 			continue
 		}
 		if q := g.alive(w.ord.target); q != nil && q.Kind == "ore" {
@@ -28,24 +30,44 @@ func (g *Game) countMiners() {
 func mineTicks(n int) int { return workTicks + max(0, n-idealCrew)*Hz }
 
 func (g *Game) stepUnit(e *actor) {
+	if e.Kind == "worker" && g.irisRace(g.byPlayer[e.Owner]) && (e.ord.kind == "mine" || e.ord.kind == "mine-once" || e.ord.kind == "deliver") {
+		e.ord = order{}
+		return
+	}
 	switch e.ord.kind {
 	case "":
 		g.guardStep(e)
+	case "dismantle":
+		g.stepDismantle(e)
 	case "support":
 		g.stepSupport(e)
 	case "mine":
 		g.mineStep(e)
+	case "mine-once":
+		g.oneMineStep(e)
+	case "deliver":
+		g.finiteDelivery(e)
+	case "build-plan":
+		g.stepBuildPlan(e)
 	case "build":
 		t := g.alive(e.ord.target)
 		if t == nil || t.Build == 1 {
-			e.ord = order{}
+			if g.standard {
+				g.finishField(e, t != nil)
+			} else {
+				e.ord = order{}
+			}
 			if len(e.nextOrders) == 0 {
 				g.resumeMining(e)
 			}
 			return
 		}
 		if !g.reach(e, t, interactionRange(e, t)) && e.ord.failed >= maxPlanRetries {
-			setOrder(e, "", vec{}, 0)
+			if g.standard {
+				g.finishField(e, false)
+			} else {
+				setOrder(e, "", vec{}, 0)
+			}
 		}
 	case "patrol":
 		g.stepPatrol(e)
@@ -53,8 +75,12 @@ func (g *Game) stepUnit(e *actor) {
 		if g.reachedRallyOre(e) {
 			return
 		}
-		if g.walk(e, e.ord.goal) || e.ord.failed >= maxPlanRetries {
-			e.ord = order{}
+		if arrived := g.walk(e, e.ord.goal); arrived || e.ord.failed >= maxPlanRetries {
+			if g.standard {
+				g.finishField(e, arrived)
+			} else {
+				e.ord = order{}
+			}
 		}
 	case "assault":
 		if g.followLine(e) {
@@ -62,8 +88,12 @@ func (g *Game) stepUnit(e *actor) {
 		}
 		if e.contactReady {
 			g.walkTo(e, e.contactPoint, e.spec.Range+e.contactRadius*.58)
-		} else if g.walk(e, e.ord.goal) || e.ord.failed >= maxPlanRetries {
-			e.ord = order{}
+		} else if arrived := g.walk(e, e.ord.goal); arrived || e.ord.failed >= maxPlanRetries {
+			if g.standard {
+				g.finishField(e, arrived && !e.ord.suspect)
+			} else {
+				e.ord = order{}
+			}
 		}
 	case "attack":
 		t := g.alive(e.ord.target)
@@ -72,6 +102,10 @@ func (g *Game) stepUnit(e *actor) {
 		// for firing against the completed movement frame.
 		if t == nil {
 			g.loseFocus(e)
+			return
+		}
+		if g.standard && g.canSee(g.byPlayer[e.Owner], t) && !canTargetActor(e, t) {
+			g.finishField(e, false)
 			return
 		}
 		if e.Kind == "suppressor" {
@@ -88,7 +122,11 @@ func (g *Game) stepUnit(e *actor) {
 			return
 		}
 		if !g.walkTo(e, e.ord.goal, e.spec.Range+t.spec.Radius*.58) && e.ord.failed >= maxPlanRetries {
-			e.ord = order{}
+			if g.standard {
+				g.finishField(e, false)
+			} else {
+				e.ord = order{}
+			}
 		}
 
 	}
@@ -109,14 +147,29 @@ func (g *Game) prepareAssault(e *actor) {
 		return
 	}
 	r := e.spec.Range + assaultNear
+	leash := assaultLeash
+	if g.standard {
+		r = g.autoPursuitRadius(e)
+		leash = g.autoLeash(e)
+		if r == 0 {
+			return
+		}
+	}
 	t := g.alive(o.watch)
 	if o.watch != 0 {
 		visible := g.canSee(g.byPlayer[e.Owner], t)
+		if g.standard {
+			visible = g.autoEligible(e, t)
+		}
 		fire := visible && g.canFireAt(e, t)
 		// An assault may engage a nearby threat instead of chasing a retreating unit.
 		// Explicit attack orders use another path and are never redirected here.
 		if visible && !fire && o.chaseTicks >= 2 && e.cooldown <= 1 {
-			if alt := g.bestEnemyExcept(e, e.spec.Range, o.ignoredContact); alt != nil && alt.spec.Damage > 0 {
+			alt := g.bestEnemyExcept(e, e.spec.Range, o.ignoredContact)
+			if g.standard {
+				alt = g.autoTarget(e, o.ignoredContact, true)
+			}
+			if alt != nil && alt.spec.Damage > 0 {
 				t, fire = alt, true
 				o.watch, o.anchor = t.ID, pos(e)
 				resetRoute(o)
@@ -128,9 +181,9 @@ func (g *Game) prepareAssault(e *actor) {
 			o.chaseTicks = 0
 		}
 		if !visible || (!fire && (o.failed >= maxPlanRetries || o.chaseTicks >= 36 ||
-			pos(e).sub(o.anchor).len2() >= assaultLeash*assaultLeash ||
+			pos(e).sub(o.anchor).len2() >= leash*leash ||
 			pos(t).sub(pos(e)).len2() > (r+t.spec.Radius*.58)*(r+t.spec.Radius*.58) ||
-			!g.world.clearRay(g.world.cell(pos(e)), g.world.cell(pos(t))))) {
+			!g.world.fireRay(g.world.cell(pos(e)), g.world.cell(pos(t))))) {
 			o.ignoredContact, o.watch = o.watch, 0
 			o.resumeAt = g.tick + 24
 			resetRoute(o)
@@ -138,7 +191,11 @@ func (g *Game) prepareAssault(e *actor) {
 		}
 	}
 	if t == nil {
-		t = g.bestEnemyExcept(e, r, o.ignoredContact)
+		if g.standard {
+			t = g.autoTarget(e, o.ignoredContact, false)
+		} else {
+			t = g.bestEnemyExcept(e, r, o.ignoredContact)
+		}
 		if t == nil {
 			return
 		}
@@ -149,12 +206,15 @@ func (g *Game) prepareAssault(e *actor) {
 }
 
 func (g *Game) canFireAt(e, t *actor) bool {
+	if !canTargetActor(e, t) {
+		return false
+	}
 	d := pos(t).sub(pos(e)).len2()
-	if e.Kind == "suppressor" && (e.still < 12 || d < e.spec.MinRange*e.spec.MinRange) {
+	if e.Kind == "suppressor" && (e.still < suppressorSettleTicks || d < e.spec.MinRange*e.spec.MinRange) {
 		return false
 	}
 	r := fireDistance(e, t, e.spec.Range)
-	return d <= r*r && g.world.clearRay(g.world.cell(pos(e)), g.world.cell(pos(t)))
+	return d <= r*r && g.world.fireRay(g.world.cell(pos(e)), g.world.cell(pos(t)))
 }
 
 func fireDistance(e, t *actor, r float64) float64 {
@@ -188,6 +248,9 @@ func (g *Game) nearestOre(e *actor, seen bool) *actor {
 }
 
 func (g *Game) nearestOreWhere(e *actor, seen bool, accept func(*actor) bool) *actor {
+	if g.irisRace(g.byPlayer[e.Owner]) && e.Kind == "worker" {
+		return nil
+	}
 	var best *actor
 	// Reach a scouted central deposit from either side of the home HQ.
 	// This is an upper bound, not a way to discover ore through fog.
@@ -212,7 +275,7 @@ func (g *Game) nearestOreWhere(e *actor, seen bool, accept func(*actor) bool) *a
 			// bounded: do not send it across the whole map just for load.
 			others := 0
 			for _, w := range g.actors {
-				if w.HP > 0 && w.Owner == e.Owner && w != e && w.ord.kind == "mine" && w.ord.target == t.ID {
+				if w.HP > 0 && w.Owner == e.Owner && w != e && (w.ord.kind == "mine" || w.ord.kind == "mine-once") && w.ord.target == t.ID {
 					others++
 				}
 			}
@@ -230,7 +293,7 @@ func (g *Game) nearestDrop(e *actor) *actor {
 	distance2 := math.Inf(1)
 	p := pos(e)
 	for _, t := range g.actors {
-		if t.Owner != e.Owner || t.Build < 1 || t.HP <= 0 || t.Kind != "hq" && t.Kind != "depot" || t.ID == e.blocked && g.tick < e.blockedUntil {
+		if t.Owner != e.Owner || t.Build < 1 || t.HP <= 0 || (t.Kind != "hq" && (g.standard || t.Kind != "depot")) || t.ID == e.blocked && g.tick < e.blockedUntil {
 			continue
 		}
 		if d := pos(t).sub(p).len2(); d < distance2 {
@@ -284,7 +347,7 @@ func (g *Game) mineStep(e *actor) {
 			needed -= workTicks - richWorkTicks
 		}
 		if e.work >= needed {
-			n := min(t.HP, 6)
+			n := min(t.HP, workerLoad)
 			t.HP -= n
 			e.cargo = n
 			e.work = 0
@@ -326,17 +389,17 @@ func (g *Game) bestEnemyExcept(e *actor, r float64, ignore int) *actor {
 	priority := -math.MaxFloat64
 	origin := pos(e)
 	consider := func(t *actor) {
-		if t.ID == ignore || t.HP <= 0 || t.Owner <= 0 || t.Kind == "relay" || !g.enemy(e, t) {
+		if t.ID == ignore || t.HP <= 0 || t.Owner <= 0 || t.Kind == "relay" || !g.enemy(e, t) || !canTargetActor(e, t) {
 			return
 		}
 		// Towers defend against troops; they are not free siege platforms.
-		if e.Kind == "tower" && t.spec.Speed == 0 {
+		if e.Kind == "tower" && structureTarget(t) {
 			return
 		}
 		d2 := pos(t).sub(origin).len2()
 		limit := fireDistance(e, t, r)
 		if d2 > limit*limit || d2 < e.spec.MinRange*e.spec.MinRange || !g.canSee(p, t) ||
-			!g.world.clearRay(g.world.cell(origin), g.world.cell(pos(t))) {
+			!g.world.fireRay(g.world.cell(origin), g.world.cell(pos(t))) {
 			return
 		}
 		prio := -math.Sqrt(d2)
@@ -360,7 +423,7 @@ func (g *Game) bestEnemyExcept(e *actor, r float64, ignore int) *actor {
 		if r > e.spec.Range && d2 <= (e.spec.Range+t.spec.Radius*.58)*(e.spec.Range+t.spec.Radius*.58) {
 			prio += r
 		}
-		if e.Kind == "heavy" && t.spec.Speed == 0 {
+		if e.Kind == "heavy" && structureTarget(t) {
 			prio += 1.2
 		}
 		if e.Kind == "guard" && t.Kind == "scout" {
@@ -385,104 +448,144 @@ func (g *Game) bestEnemyExcept(e *actor, r float64, ignore int) *actor {
 	}
 	return best
 }
+
+// attackInterval is the normal number of simulation ticks between shots.
+func attackInterval(kind, mod string) int {
+	switch kind {
+	case "worker":
+		return 13
+	case "borer":
+		return 10
+	case "rocket":
+		return 20
+	case "star":
+		return 12
+	case "hq":
+		return 14
+	case "tower":
+		if mod == "stinger" {
+			return 24
+		}
+		if mod == "spike" {
+			return 20
+		}
+		return 12
+	case "guard":
+		return 11
+	case "heavy":
+		return 17
+	case "interceptor":
+		return 9
+	case "suppressor":
+		return 13
+	case "bulwark":
+		return 11
+	case "pulse":
+		return 12
+	case "scout":
+		return 9
+	}
+	return 0
+}
+
 func (g *Game) fire(e, t *actor) {
+	if !canTargetActor(e, t) {
+		return
+	}
+	e.lastShot = g.tick
+	g.delayBuildingShield(e)
+	if ticks := attackInterval(e.Kind, e.Mod); ticks > 0 {
+		e.cooldown = ticks
+	}
 	d := float64(e.spec.Damage)
 	if e.fury > g.tick {
 		d *= 1.25
 	}
+	if e.Mod == "ridge" && e.Morph == 0 {
+		g.ridgeHits(e, t)
+	}
 	if e.Mod == "acid" || e.Kind == "rocket" {
 		for _, v := range g.actors {
-			if v != t && v.HP > 0 && v.spec.Speed > 0 && g.enemy(e, v) && distance(pos(v), pos(t)) < 1.6 {
-				g.hits = append(g.hits, hit{source: e, target: v, damage: 8})
+			if v != t && v.HP > 0 && (v.spec.Speed > 0 || broodBody(v)) && g.enemy(e, v) && distance(pos(v), pos(t)) < 1.6 && (!(airborne(v) || broodBody(v)) || g.canSee(g.byPlayer[e.Owner], v)) {
+				damage := 8
+				if broodBody(v) {
+					damage = max(1, damage-v.spec.Armor)
+				}
+				g.hits = append(g.hits, hit{source: e, target: v, damage: damage})
 			}
 		}
 	}
 	slowUntil := 0
 	switch e.Kind {
-	case "worker":
-		e.cooldown = 13
 	case "borer":
-		e.cooldown = 10
-		if t.spec.Speed == 0 {
+		if structureTarget(t) {
 			d *= 4
 		}
 	case "rocket":
-		e.cooldown = 20
 		if distance(pos(e), pos(t)) < 2 {
 			d *= .45
 		}
 	case "star":
-		e.cooldown = 12
 		for _, u := range g.actors {
-			if u.Owner == e.Owner && u.HP > 0 && u != e && u.Shield < u.spec.Shield && distance(pos(e), pos(u)) < 4 {
+			if u.Owner == e.Owner && u.HP > 0 && u != e && (!g.standard || u.spec.Speed > 0 && u.Build >= 1) && u.Shield < u.spec.Shield && distance(pos(e), pos(u)) < 4 {
 				u.Shield = min(u.spec.Shield, u.Shield+5)
+				g.emitSupport("support-shield", e, u)
 				break
 			}
 		}
-	case "hq":
-		e.cooldown = 14
 	case "tower":
-		e.cooldown = 12
 		if e.Mod == "spike" {
-			e.cooldown = 20
 			d += float64(t.spec.Armor)
 		}
 		if t.Kind == "heavy" {
 			d *= .60
 		}
 	case "guard":
-		e.cooldown = 11
 		if t.Kind == "scout" || t.Kind == "interceptor" {
 			d *= 1.35
 		}
-		if t.spec.Speed == 0 {
+		if structureTarget(t) {
 			d *= .47
 		}
 		if t.Kind == "heavy" {
 			d *= .68
 		}
 	case "heavy":
-		e.cooldown = 17
-		if t.spec.Speed == 0 {
+		if structureTarget(t) {
 			d *= 1.50
 		}
 		if t.Kind == "heavy" {
 			d *= .80
 		}
 	case "interceptor":
-		e.cooldown = 9
 		switch {
 		case t.Kind == "worker" || t.Kind == "scout":
 			d *= 1.22
 		case t.Kind == "guard":
 			d *= .72
-		case t.spec.Speed <= 0 || t.Kind == "heavy":
+		case structureTarget(t) || t.Kind == "heavy":
 			d *= .38
 		}
 	case "suppressor":
-		e.cooldown = 13
-		if t.spec.Speed <= 0 {
+		if structureTarget(t) {
 			d *= .30
 		}
 	case "bulwark":
-		e.cooldown = 11
-		if t.spec.Speed <= 0 {
+		if structureTarget(t) {
 			d *= .37
 		}
 	case "pulse":
-		e.cooldown = 12
 		if t.spec.Speed > 0 && t.spec.Pop == 1 {
 			slowUntil = g.tick + Hz + 1
 		}
-		if t.spec.Speed <= 0 || t.Kind == "heavy" {
+		if structureTarget(t) || t.Kind == "heavy" {
 			d *= .40
 		}
 	case "scout":
-		e.cooldown = 9
 		if t.Kind == "worker" {
 			d *= 1.35
 		}
-		if t.spec.Speed == 0 {
+		if structureTarget(t) {
 			d *= .43
 		}
 		if t.Kind == "heavy" {
@@ -507,7 +610,11 @@ func (g *Game) fire(e, t *actor) {
 	// by pre-emptively suppressing the opponent's last shot.
 	mask := g.audienceAt(pos(t)) | 1<<t.Owner
 	g.emit("shot", "", pos(t), e.ID, t.ID, mask)
-	g.hits = append(g.hits, hit{source: e, target: t, damage: max(1, int(math.Round(d))-t.spec.Armor), slowUntil: slowUntil})
+	armor := float64(t.spec.Armor)
+	if e.Mod == "stinger" && e.Morph == 0 {
+		armor *= float64(100-stingerPierce) / 100
+	}
+	g.hits = append(g.hits, hit{source: e, target: t, damage: max(1, int(math.Round(d-armor))), slowUntil: slowUntil})
 }
 
 func (g *Game) applyHits() {
@@ -535,7 +642,11 @@ func (g *Game) resolveDamage(source, target *actor, damage int) {
 		return
 	}
 	if target.spec.Shield > 0 {
-		target.nextShield = g.tick + 5*Hz
+		if g.prismBuilding(target) {
+			g.delayBuildingShield(target)
+		} else {
+			target.nextShield = g.tick + 5*Hz
+		}
 		blocked := min(target.Shield, damage)
 		target.Shield -= blocked
 		damage -= blocked
@@ -558,7 +669,7 @@ func (g *Game) resolveDamage(source, target *actor, damage int) {
 	if target.spec.Salvage > 0 {
 		g.byPlayer[target.Owner].refund(target.spec.Salvage)
 	}
-	if target.spec.Speed == 0 {
+	if structureTarget(target) {
 		g.grid.dirty = true
 	}
 	g.emit("loss", target.spec.Name+": потерян", pos(target), 0, 0, 1<<target.Owner)

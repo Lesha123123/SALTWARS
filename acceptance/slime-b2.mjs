@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {forbiddenSlimeAt,buildCells} from '../web/game.js';
+const w=100,h=100,n=w*h,i=50*w+50;
+const s={w,h,terrain:'.'.repeat(n),fog:'2'.repeat(n),entities:[],forbiddenBuild:i+',1;'};
+const rules={kinds:{depot:{radius:.69}}};
+assert.equal(forbiddenSlimeAt(s,50.5,50.5,.87),true);
+assert.equal(forbiddenSlimeAt(s,51.7008,50.5,.71),true);
+assert.equal(forbiddenSlimeAt(s,51.711,50.5,.71),false);
+const visible=buildCells(s,50.5,50.5,'depot',rules,[],1,new Set());
+assert.equal(visible.find(c=>c.x===50&&c.y===50).blocked,true);
+const hidden={...s,fog:s.fog.slice(0,i)+'1'+s.fog.slice(i+1)};
+assert.equal(forbiddenSlimeAt(hidden,50.5,50.5,.87),false);
+assert.equal(buildCells(hidden,50.5,50.5,'depot',rules,[],1,new Set()).find(c=>c.x===50&&c.y===50).blocked,false);
+assert.equal(forbiddenSlimeAt({...s,forbiddenBuild:''},50.5,50.5,.87),false);
+console.log('PASS actual placement mask: visible hostile circle overlap, sub-cell overlap at edge, no red on hidden stale cell, reset/eviction.');

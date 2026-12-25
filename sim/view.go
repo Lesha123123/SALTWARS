@@ -1,6 +1,9 @@
 package sim
 
-import "math"
+import (
+	"math"
+	"sort"
+)
 
 // A transient firing-phase sight does not mark terrain explored in a
 // client's durable memory. Only the completed tick is reported to clients.
@@ -12,22 +15,20 @@ func (g *Game) refreshSight() {
 		if e.HP <= 0 || e.Owner <= 0 || e.Kind == "relay" || e.spec.Sight <= 0 {
 			continue
 		}
-		r := int(e.spec.Sight)
-		if e.Kind == "lab" && e.Build >= 1 && !e.Moving && g.byPlayer[e.Owner].Faction == "drift" && g.tick%(8*Hz) < 2*Hz {
-			r = 11
-		}
-		if e.Kind == "observer" && e.still >= 2*Hz {
-			r = 11
-			if g.byPlayer[e.Owner].research.complete {
-				r = 13
+		r := g.sightRadius(g.byPlayer[e.Owner], e, g.tick)
+		// Radius growth can expose a vein without any movement: an ally's
+		// pulse, a halted observer or completed research. Observe it inside
+		// the existing sight pass. Only reveal retries grants, using the
+		// completed frame; the firing-phase pass merely marks an event.
+		if g.iris.granted != nil && e.irisSightRadius != r {
+			if r > e.irisSightRadius && len(g.iris.pending) > 0 {
+				g.wakeSiphonsMoved(e, pos(e), pos(e), true)
 			}
+			e.irisSightRadius = r
 		}
-		if g.standard {
-			r += 2
-		}
-		if e.Build < 1 {
-			r = min(2, r)
-		}
+		if r == 0 {
+			continue
+		} // even the centre cell must remain dark
 		s := g.teamSight[g.team(e.Owner)]
 		for _, i := range g.world.visibleFrom(g.world.cell(pos(e)), r) {
 			s[i] = 2
@@ -35,8 +36,66 @@ func (g *Game) refreshSight() {
 	}
 }
 
+// sightRadius is the radius used for cell visibility, before terrain occlusion.
+func standardSight(kind, faction string, raw float64, researched, stationary, pulse bool) int {
+	if raw <= 0 {
+		return 0
+	}
+	switch kind {
+	case "scout":
+		if faction == "prism" {
+			return 14
+		}
+		return 12
+	case "observer":
+		if stationary {
+			if researched {
+				return 15
+			}
+			return 13
+		}
+		if researched {
+			return 11
+		}
+	case "lab":
+		if faction == "drift" && pulse {
+			return 13
+		}
+	}
+	return 10
+}
+
+func (g *Game) sightRadius(p *playerState, e *actor, tick int) int {
+	if e.assemblyYard != 0 {
+		return 0
+	}
+	r := int(e.spec.Sight)
+	if g.standard {
+		r = standardSight(e.Kind, p.Faction, e.spec.Sight, p.research.complete, e.still >= 2*Hz,
+			e.Build >= 1 && !e.Moving && tick >= 0 && tick%(8*Hz) < 2*Hz)
+	} else {
+		if e.Kind == "lab" && e.Build >= 1 && !e.Moving && p.Faction == "drift" && tick >= 0 && tick%(8*Hz) < 2*Hz {
+			r = 11
+		}
+		if e.Kind == "observer" && e.still >= 2*Hz {
+			r = 11
+			if p.research.complete {
+				r = 13
+			}
+		}
+	}
+	if e.Build < 1 {
+		r = min(2, r)
+	}
+	return r
+}
+
 func (g *Game) reveal() {
 	g.refreshSight()
+	g.retryIrisGrants()
+	if g.standard {
+		g.rememberPlacementBlocks()
+	}
 	// Only completed visible frames update active and queued intent.
 	for _, e := range g.actors {
 		if e.ord.kind != "attack" && len(e.nextOrders) == 0 {
@@ -44,8 +103,14 @@ func (g *Game) reveal() {
 		}
 		p := g.byPlayer[e.Owner]
 		if e.ord.kind == "attack" {
-			if t := g.alive(e.ord.target); g.canSee(p, t) && (e.Kind != "tower" || g.canFireAt(e, t)) {
-				e.ord.goal = pos(t)
+			if t := g.alive(e.ord.target); g.canSee(p, t) {
+				if g.standard && !canTargetActor(e, t) {
+					g.finishField(e, false)
+				} else if e.Kind != "tower" || g.canFireAt(e, t) {
+					e.ord.goal = pos(t)
+				} else {
+					g.loseFocus(e)
+				}
 			} else {
 				g.loseFocus(e)
 			}
@@ -54,10 +119,17 @@ func (g *Game) reveal() {
 		for _, n := range e.nextOrders {
 			if n.op == "attack" {
 				if g.sawDeath(p.ID, n.target) {
-					continue
+					if !g.standard {
+						continue
+					}
+					n.target = 0
 				}
 				if t := g.alive(n.target); g.canSee(p, t) {
-					n.goal = pos(t)
+					if g.standard && !canTargetActor(e, t) {
+						n.target = 0
+					} else {
+						n.goal = pos(t)
+					}
 				}
 			}
 			e.nextOrders[keep] = n
@@ -83,6 +155,10 @@ func (g *Game) sawDeath(observer, target int) bool {
 }
 
 func (g *Game) loseFocus(e *actor) {
+	if g.standard && g.sawDeath(e.Owner, e.ord.target) {
+		g.finishField(e, true)
+		return
+	}
 	if e.Kind == "tower" || g.sawDeath(e.Owner, e.ord.target) || e.Kind == "suppressor" {
 		setOrder(e, "", vec{}, 0)
 	} else {
@@ -182,7 +258,7 @@ func wireProgress(x float64) float64 { return math.Round(x*1000) / 1000 }
 
 func (g *Game) View(id int) State {
 	s := State{Tick: g.tick, EndTick: g.end, W: g.world.width(), H: g.world.width(),
-		Objective: g.objective, Deposits: append([]Objective(nil), g.deposits...), Stations: make([]Station, 0, len(g.stations)),
+		Objective: g.objective, Elevation: g.world.elevation, Deposits: append([]Objective(nil), g.deposits...), BaseSites: append([]Objective(nil), g.baseSites...), Stations: make([]Station, 0, len(g.stations)),
 		Entities: []Entity{}, Scores: []Score{}, Events: []Event{},
 		Over: g.over, Winner: g.winner, Reason: g.reason}
 	if g.objective == "control" {
@@ -196,6 +272,12 @@ func (g *Game) View(id int) State {
 	}
 	p := g.byPlayer[id]
 	s.Ore = p.ore
+	if g.irisRace(p) && !p.out {
+		s.IrisConstruction = &IrisConstructionState{}
+	}
+	if g.standard {
+		s.PlacementBlocks = g.hiddenKnownBlocks(p)
+	}
 	s.Technologies = g.technologyView(p)
 	s.Pop, s.Cap = g.used(id)
 	// Reserve slices for this player's visible objects only. Growing a
@@ -213,7 +295,7 @@ func (g *Game) View(id int) State {
 		}
 	}
 	s.Entities = make([]Entity, 0, visible)
-	s.Events = make([]Event, 0, len(p.events))
+	s.Events = make([]Event, 0, len(p.events)+len(p.supportEvents))
 	s.Scores = make([]Score, 0, len(g.players))
 	fog := make([]byte, g.world.width()*g.world.width())
 	terrain := make([]byte, len(fog))
@@ -232,6 +314,7 @@ func (g *Game) View(id int) State {
 	}
 
 	s.Field = g.fieldView(p)
+	s.ForbiddenBuild = g.forbiddenSlimeView(p)
 
 	for _, e := range g.actors {
 		if !g.canSee(p, e) {
@@ -246,8 +329,22 @@ func (g *Game) View(id int) State {
 			}
 		}
 		v := e.Entity
+		if g.standard && e.Morph > 0 {
+			v.MorphTotal = standardEvolutionSeconds
+		}
+		if g.standard {
+			v.MaxShield = e.spec.Shield
+		}
 		v.X, v.Y = wirePos(v.X), wirePos(v.Y)
 		v.Build = wireProgress(v.Build)
+		// A nearly complete support building still has no active field.
+		// Keep the last fractional tick distinct from completion for all
+		// visible clients, including observers of a stalled Iris node.
+		if g.standard && e.Kind == "node" && e.Build < 1 && v.Build == 1 {
+			if owner := g.byPlayer[e.Owner]; owner != nil && nodeSupportRadius(owner.Faction) > 0 {
+				v.Build = .999
+			}
+		}
 		switch e.Kind {
 		case "relay":
 			n := captureTicks
@@ -257,6 +354,31 @@ func (g *Game) View(id int) State {
 			v.Progress = float64(e.claim) / float64(n)
 		default:
 			if e.Owner == id {
+				// Count exact live own state before relying on rounded wire Build.
+				if s.IrisConstruction != nil {
+					if irisConstructionWorker(e) {
+						s.IrisConstruction.Workers++
+					}
+					if g.irisConstructionSite(e) {
+						s.IrisConstruction.Sites++
+						// Rounding an unfinished, potentially frozen foundation
+						// to .999 or 1 would enable ready-only owner UI and hide
+						// cancellation. Preserve the existing .999 boundary.
+						v.Build = min(v.Build, .998)
+					}
+				}
+				if g.broodRace(p) && e.Morph > 0 {
+					v.MorphOrderID = e.morphID
+				}
+				if g.broodRace(p) && (e.Kind == "borer" && p.fleshActive || e.Morph == 0 && (e.Mod == "queen" || e.Mod == "stinger")) {
+					v.AttackRangeOverride, v.AttackDamageOverride = e.spec.Range, e.spec.Damage
+				}
+				if g.standard && p.Faction == "forge" && e.dismantleWork > 0 {
+					v.DismantleProgress = wireProgress(float64(e.dismantleWork) / martenDismantleTicks)
+				}
+				if g.standard && p.Faction == "forge" {
+					v.Dismantling = e.dismantler != 0
+				}
 				if !p.out && e.partner > 0 {
 					v.Cover = g.bastionCoverState(e)
 				}
@@ -264,11 +386,13 @@ func (g *Game) View(id int) State {
 				v.Action = e.ord.kind
 				if e.Kind == "worker" {
 					v.Cargo = e.cargo
-					v.Extracting = e.ord.kind == "mine" && e.work > 0 && e.cargo == 0
+					v.Extracting = (e.ord.kind == "mine" || e.ord.kind == "mine-once") && e.work > 0 && e.cargo == 0
 					v.Delivered = e.delivered
 					if e.receiver != 0 && g.canSee(p, g.alive(e.receiver)) {
 						v.Receiver = e.receiver
 					}
+				} else if g.irisRace(p) && e.Kind == siphonKind {
+					g.writeSiphonActivity(e, &v)
 				}
 				if e.cooldown > 0 && e.spec.Damage > 0 && (v.Action == "" || v.Action == "attack" || v.Action == "assault") {
 					v.Action = "engage"
@@ -297,14 +421,17 @@ func (g *Game) View(id int) State {
 					a, b := o.patrol.a, o.patrol.b
 					v.Patrol = &PatrolRoute{AX: wirePos(a.x), AY: wirePos(a.y), BX: wirePos(b.x), BY: wirePos(b.y)}
 				}
-				if e.ord.kind == "move" || e.ord.kind == "assault" || e.ord.kind == "patrol" {
+				if e.ord.kind == "move" || e.ord.kind == "assault" || e.ord.kind == "patrol" || e.ord.kind == "build-plan" || e.ord.kind == "mine-once" || e.ord.kind == "deliver" {
 					v.DX = wirePos(e.ord.goal.x)
 					v.DY = wirePos(e.ord.goal.y)
 				}
-				if t := g.alive(e.ord.target); g.canSee(p, t) {
-					v.Target = t.ID
+				if e.ord.kind != "build-plan" {
+					if t := g.alive(e.ord.target); g.canSee(p, t) {
+						v.Target = t.ID
+					}
 				}
 				g.writeProductionView(p, e, &v)
+				g.writeBroodView(p, e, &v)
 			}
 		}
 		v.Progress = wireProgress(v.Progress)
@@ -329,6 +456,55 @@ func (g *Game) View(id int) State {
 		}
 		s.Events = append(s.Events, e)
 	}
+	for _, e := range p.supportEvents {
+		if e.ID > 0 && g.currentSupport(p, e) {
+			e.X, e.Y = wirePos(e.X), wirePos(e.Y)
+			s.Events = append(s.Events, e)
+		}
+	}
+	if len(p.supportEvents) > 0 {
+		sort.Slice(s.Events, func(i, j int) bool { return s.Events[i].ID < s.Events[j].ID })
+	}
 	s.Fog, s.Terrain = string(fog), string(terrain)
 	return s
+}
+
+func (g *Game) rememberPlacementBlocks() {
+	for _, p := range g.players {
+		for id, m := range p.placementMemory {
+			i := g.world.cell(vec{m.X, m.Y})
+			if i >= 0 && g.teamSight[p.Team][i] == 2 {
+				delete(p.placementMemory, id)
+			}
+		}
+		for _, e := range g.solids {
+			if e.Owner == p.ID || e.HP <= 0 || e.Kind == "relay" || !g.canSee(p, e) {
+				continue
+			}
+			if p.placementMemory == nil {
+				p.placementMemory = make(map[int]KnownBlock)
+			}
+			p.placementMemory[e.ID] = KnownBlock{X: e.X, Y: e.Y, Radius: e.spec.Radius}
+		}
+	}
+}
+func (g *Game) hiddenKnownBlocks(p *playerState) []KnownBlock {
+	var out []KnownBlock
+	for _, m := range p.placementMemory {
+		i := g.world.cell(vec{m.X, m.Y})
+		if i >= 0 && g.teamSight[p.Team][i] != 2 {
+			out = append(out, m)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.X != b.X {
+			return a.X < b.X
+		}
+		if a.Y != b.Y {
+			return a.Y < b.Y
+		}
+		return a.Radius < b.Radius
+	})
+	return out
 }

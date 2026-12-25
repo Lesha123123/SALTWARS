@@ -17,35 +17,8 @@ func cmdWithRound(n netTest, token string, round uint64, jsonBody string, status
 	n.check(r, status, nil)
 }
 
-func TestSkirmishArenaAdmissionAndExactRestore(t *testing.T) {
-	n := newNetTest(t, false)
-	a := n.enter("Первый", "")
-	b := n.enter("Второй", a.Snapshot.Code)
-	n.cmd(a.Token, `{"op":"settings","map":"dams","mode":"teams","objective":"elimination"}`, 200)
-	n.cmd(a.Token, `{"op":"swap","ids":[1,2]}`, 200)
-	n.cmd(a.Token, `{"op":"self","faction":"bastion","team":2}`, 200)
-	n.cmd(b.Token, `{"op":"self","faction":"drift","team":1}`, 200)
-	before := n.get(a.Token)
-	n.cmd(a.Token, `{"op":"settings","map":"dams","mode":"ffa","objective":"skirmish"}`, 400)
-	n.cmd(a.Token, `{"op":"settings","map":"arena","mode":"ffa","objective":"skirmish"}`, 200)
-	n.cmd(a.Token, `{"op":"bot","kind":"add"}`, 409)
-	n.cmd(b.Token, `{"op":"self","faction":"prism"}`, 409)
-	n.check(n.req("POST", "/api/session", "", fmt.Sprintf(`{"name":"Третий","code":%q}`, before.Code)), 409, nil)
-	n.cmd(a.Token, `{"op":"settings"}`, 200)
-	after := n.get(a.Token)
-	if before.Config != after.Config || after.Config.Minutes != 0 || after.Skirmish != nil {
-		t.Fatal("previous map/format/timer not restored", before.Config, after.Config)
-	}
-	for i, p := range after.Players {
-		if p.Team != before.Players[i].Team || p.Faction != before.Players[i].Faction {
-			t.Fatal("seat mutation", p)
-		}
-	}
-	n.cmd(a.Token, `{"op":"start"}`, 200)
-	if o := n.get(a.Token); o.Game == nil || o.Game.W != 130 || o.Skirmish != nil || o.Game.EndTick != 0 {
-		t.Fatal("original Dams start affected")
-	}
-}
+// The previous arena admission/restore test is intentionally superseded
+// by TestRecoveryRemovedSkirmishAndOrdinaryModes in net_stage4_recovery_test.go.
 
 func arenaHTTP(t *testing.T) (netTest, sessionReply, sessionReply, time.Time) {
 	t.Helper()
@@ -64,6 +37,7 @@ func arenaHTTP(t *testing.T) (netTest, sessionReply, sessionReply, time.Time) {
 }
 
 func TestSkirmishDraftClockPrivacyAndThreeDraws(t *testing.T) {
+	retiredArenaLaunchTest(t)
 	n, a, b, at := arenaHTTP(t)
 	start := n.get(a.Token)
 	v := start.Skirmish
@@ -163,6 +137,7 @@ func TestSkirmishDraftClockPrivacyAndThreeDraws(t *testing.T) {
 }
 
 func TestSkirmishResignationAndLeaveDifferentFromReconnect(t *testing.T) {
+	retiredArenaLaunchTest(t)
 	for _, leaves := range []bool{false, true} {
 		n, a, b, at := arenaHTTP(t)
 		s := n.get(a.Token)
@@ -193,6 +168,7 @@ func TestSkirmishResignationAndLeaveDifferentFromReconnect(t *testing.T) {
 }
 
 func TestSkirmishRealGzipOwnerPickFrames(t *testing.T) {
+	retiredArenaLaunchTest(t)
 	n, a, b, at := arenaHTTP(t)
 	owner := fixedZipFeed(t, n, a.Token)
 	peer := fixedZipFeed(t, n, b.Token)
@@ -245,6 +221,7 @@ func TestSkirmishRealGzipOwnerPickFrames(t *testing.T) {
 }
 
 func TestSkirmishTwoLegitimateExposuresFinishSeriesEarly(t *testing.T) {
+	retiredArenaLaunchTest(t)
 	n, a, b, at := arenaHTTP(t)
 	for battle := 1; battle <= 2; battle++ {
 		mine, foe := n.get(a.Token), n.get(b.Token)

@@ -21,6 +21,24 @@ func RadialMaps() []Option {
 // MapStartProblem governs fixed boards. Old rooms and their
 // arbitrary engine fixtures keep the legacy roster contract.
 func MapStartProblem(id, mode, objective string, total, team1, team2 int) string {
+	if id == ringMap {
+		return ringStandardStartProblem(mode, total, team1, team2)
+	}
+	if id == damsMap {
+		return damsStandardStartProblem(mode, total, team1, team2)
+	}
+	if id == quarryMap {
+		return quarryStandardStartProblem(mode, total, team1, team2)
+	}
+	if id == reservoirMap {
+		return reservoirStandardStartProblem(mode, total, team1, team2)
+	}
+	if id == "delta" {
+		return deltaStandardStartProblem(mode, total, team1, team2)
+	}
+	return classicMapStartProblem(id, mode, objective, total, team1, team2)
+}
+func classicMapStartProblem(id, mode, objective string, total, team1, team2 int) string {
 	if !fixedBoard(id) {
 		return ""
 	}

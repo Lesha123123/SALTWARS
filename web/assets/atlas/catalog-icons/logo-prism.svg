@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img"><title>Ирис</title><desc>Кристалл Ириса и три отделённых осколка, удерживаемых невидимым потоком.</desc><defs><linearGradient id="face" x1="0" y1="0" x2=".28" y2="1" gradientUnits="objectBoundingBox"><stop offset="0" stop-color="#F5E0FF"/><stop offset=".43" stop-color="#CE9EF4"/><stop offset="1" stop-color="#8E64BD"/></linearGradient><linearGradient id="facet" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#DBBBFF"/><stop offset=".61" stop-color="#CE9EF4"/><stop offset="1" stop-color="#8E64BD"/></linearGradient><linearGradient id="dark" x1="0" y1="0" x2=".55" y2="1"><stop stop-color="#8E64BD"/><stop offset="1" stop-color="#503B79"/></linearGradient></defs><g transform="translate(128 128) scale(1.08 1.0) translate(-128 -128)"><!-- Tall crystalline centre with separated angular orbit fragments. -->
+<path fill="url(#dark)" d="M128 17 172 85 165 161 128 211 91 161 84 85Z"/>
+<path fill="url(#face)" d="M128 18 168 86 158 158 128 207 98 158 88 86Z"/>
+<path fill="#F4E6FF" d="M128 18 128 101 88 86Z"/>
+<path fill="#A278D0" d="M128 18 168 86 128 101Z"/>
+<path fill="#E5C5FF" d="M88 86 128 101 117 151 98 158Z"/>
+<path fill="#AC7CD9" d="M168 86 128 101 139 151 158 158Z"/>
+<path fill="#DAB3F6" d="M117 151 128 207 98 158Z"/>
+<path fill="#805AA9" d="M139 151 128 207 158 158Z"/>
+<path fill="#FFF1FF" d="M128 101 141 127 128 152 115 127Z"/>
+<!-- Non-circular split orbital faces, negative space around central mineral. -->
+<path fill="url(#dark)" d="M76 53 41 82 25 133 42 177 89 210 76 178 59 152 57 111Z M180 53 215 82 231 133 214 177 167 210 180 178 197 152 199 111Z"/>
+<path fill="url(#facet)" d="M73 55 43 83 28 130 45 172 84 204 72 176 56 150 54 109Z"/>
+<path fill="url(#facet)" d="M183 55 213 83 228 130 211 172 172 204 184 176 200 150 202 109Z"/>
+<path fill="#F9DFFF" d="M73 55 43 83 28 130 39 126 53 88Z M183 55 213 83 228 130 217 126 203 88Z"/>
+<path fill="#8763B4" d="M28 130 45 172 84 204 74 190 53 166 39 126Z M228 130 211 172 172 204 182 190 203 166 217 126Z"/>
+<path fill="url(#face)" d="M128 217 140 231 128 245 116 231Z"/>
+</g></svg>

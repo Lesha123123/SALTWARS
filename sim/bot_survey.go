@@ -146,7 +146,7 @@ func (g *Game) enterTrialMine(p *playerState, w, ore *actor, a *oreSurvey) bool 
 // Returns the one worker temporarily excluded from ordinary idle assignment.
 // Assume only observations available to the player, issue only normal orders.
 func (g *Game) botOreSurvey(p *playerState, workers []*actor, combat, queued int) int {
-	if !p.Bot || p.bot.training {
+	if g.irisRace(p) || !p.Bot || p.bot.training {
 		return 0
 	}
 	a := &p.bot.survey
@@ -238,7 +238,7 @@ func (g *Game) botOreSurvey(p *playerState, workers []*actor, combat, queued int
 		seen = g.oreSurveyEnemies(p)
 	}
 	for _, w := range workers {
-		if w.ord.kind == "mine" || w.ord.kind == "move" || w.cargo > 0 {
+		if w.ord.kind == "mine" || w.ord.kind == "mine-once" || w.ord.kind == "move" || w.ord.kind == "build-plan" || w.cargo > 0 {
 			return 0
 		}
 		if w.ord.kind == "" {

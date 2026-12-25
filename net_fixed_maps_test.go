@@ -22,10 +22,22 @@ func TestRouteMapStartHTTP(t *testing.T) {
 		n, status           int
 		why                 string
 	}{
-		{"quarry", "ffa", "control", 2, 409, "«Нижний карьер»: нужны команды 1×1 или 2×2."},
-		{"dams", "ffa", "elimination", 2, 409, "«Две дамбы»: нужны команды 1×1 или 2×2."},
-		{"quarry", "teams", "elimination", 3, 409, "«Нижний карьер»: нужны команды 1×1 или 2×2."},
-		{"dams", "teams", "elimination", 8, 409, "«Две дамбы»: нужны команды 1×1 или 2×2."},
+		{"quarry", "ffa", "control", 2, 200, ""},
+		{"quarry", "ffa", "elimination", 3, 200, ""},
+		{"quarry", "ffa", "control", 5, 200, ""},
+		{"quarry", "ffa", "elimination", 7, 200, ""},
+		{"quarry", "ffa", "elimination", 8, 200, ""},
+		{"quarry", "teams", "control", 6, 200, ""},
+		{"quarry", "teams", "elimination", 8, 200, ""},
+		{"dams", "ffa", "elimination", 2, 200, ""},
+		{"dams", "ffa", "elimination", 3, 200, ""},
+		{"dams", "ffa", "control", 5, 200, ""},
+		{"dams", "ffa", "control", 7, 200, ""},
+		{"dams", "ffa", "elimination", 8, 200, ""},
+		{"dams", "teams", "elimination", 3, 409, "«Две дамбы»: нужны две равные команды от 1×1 до 4×4."},
+		{"dams", "teams", "elimination", 6, 200, ""},
+		{"quarry", "teams", "elimination", 3, 409, "«Нижний карьер»: нужны две равные команды от 1×1 до 4×4."},
+		{"dams", "teams", "elimination", 8, 200, ""},
 		{"dams", "teams", "control", 4, 200, ""},
 		{"dams", "teams", "control", 2, 200, ""},
 		{"quarry", "teams", "control", 2, 200, ""},
@@ -34,7 +46,18 @@ func TestRouteMapStartHTTP(t *testing.T) {
 		{"quarry", "teams", "elimination", 4, 200, ""},
 		{"dams", "teams", "elimination", 2, 200, ""},
 		{"dams", "teams", "elimination", 4, 200, ""},
+		{"ring", "ffa", "control", 2, 200, ""},
+		{"ring", "ffa", "elimination", 3, 200, ""},
+		{"ring", "ffa", "control", 4, 200, ""},
+		{"ring", "ffa", "elimination", 5, 200, ""},
+		{"ring", "ffa", "control", 6, 200, ""},
+		{"ring", "ffa", "elimination", 7, 200, ""},
 		{"ring", "ffa", "control", 8, 200, ""},
+		{"ring", "teams", "control", 2, 200, ""},
+		{"ring", "teams", "elimination", 3, 409, "«Перевал»: нужны две равные команды от 1×1 до 4×4."},
+		{"ring", "teams", "control", 4, 200, ""},
+		{"ring", "teams", "elimination", 6, 200, ""},
+		{"ring", "teams", "control", 8, 200, ""},
 		{"delta", "ffa", "elimination", 8, 200, ""},
 	} {
 		t.Run(fmt.Sprintf("%s/%d/%s/%s", tc.id, tc.n, tc.mode, tc.objective), func(t *testing.T) {
@@ -61,7 +84,7 @@ func TestRouteMapStartHTTP(t *testing.T) {
 			if s.Phase != "game" || s.Game == nil || s.Config != before.Config || s.Round != before.Round+1 {
 				t.Fatal("start changed requested map/objective")
 			}
-			if (tc.id == "quarry" || tc.id == "dams") && s.Game.W != map[int]int{2: 130, 4: 154}[tc.n] {
+			if (tc.id == "quarry" && (s.Game.W != 154 || len(s.Game.BaseSites) != 16 || len(s.Game.Deposits) != 59)) || (tc.id == "dams" && (s.Game.W != 154 || len(s.Game.BaseSites) != 16 || len(s.Game.Deposits) != 58)) || (tc.id == "ring" && (s.Game.W != 154 || len(s.Game.BaseSites) != 16 || len(s.Game.Deposits) != 60 || len(s.Game.Stations) != 3)) {
 				t.Fatal("wrong live map size")
 			}
 		})
@@ -169,7 +192,15 @@ func TestRouteMapsActualCompressedSSE(t *testing.T) {
 				if !f.readDelta(&revs[i]).full || revs[i].snap.Game.Tick != 106 {
 					t.Fatal("did not sample the same initial live tick")
 				}
-				feeds[i], before[i] = f, f.raw.n
+				feeds[i] = f
+				for j := 0; j < i; j++ {
+					requirePresenceNotification(t, n, seats[j].Token, feeds[j], &revs[j], s.Snapshot.You, i+1, false)
+				}
+			}
+			// Start measuring the ordinary moving-tick frames only after the
+			// verified presence notifications, before issuing any moves.
+			for i, s := range seats {
+				before[i] = feeds[i].raw.n
 				v := revs[i].snap
 				k := slices.IndexFunc(v.Game.Entities, func(e sim.Entity) bool { return e.Owner == v.You && e.Kind == "scout" })
 				if k < 0 {

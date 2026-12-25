@@ -21,9 +21,29 @@ func TestMineAgainstBots(t *testing.T) {
 					t.Errorf("%s %s seat %d: mined %d", id, f, p.ID, p.mined)
 				}
 			}
-			for _, u := range g.actors {
-				if u.Kind == "worker" && u.Owner == 1 && u.delivered == 0 {
-					t.Errorf("%s %s stuck %v %v", id, f, pos(u), u.ord)
+			if f == "prism" {
+				// Standard Iris works with a real Siphon; Tkach workers must
+				// never mine or deliver even when their opponent is a bot.
+				var credited bool
+				for _, u := range g.actors {
+					if u.Owner != 1 {
+						continue
+					}
+					if u.Kind == siphonKind && u.delivered > 0 {
+						credited = true
+					}
+					if u.Kind == "worker" && (u.delivered != 0 || u.cargo != 0 || u.ord.kind == "mine" || u.ord.kind == "mine-once" || u.ord.kind == "deliver") {
+						t.Errorf("%s Iris worker used retired mining route", id)
+					}
+				}
+				if !credited {
+					t.Errorf("%s Iris did not credit salt from a Siphon", id)
+				}
+			} else {
+				for _, u := range g.actors {
+					if u.Kind == "worker" && u.Owner == 1 && u.delivered == 0 {
+						t.Errorf("%s %s stuck %v %v", id, f, pos(u), u.ord)
+					}
 				}
 			}
 		}
@@ -37,9 +57,22 @@ func TestNewHQ(t *testing.T) {
 	if err := g.Command(1, cmd); err != nil {
 		t.Fatal(err)
 	}
-	b := g.actors[len(g.actors)-1]
-	if p.ore != 725 {
+	// Standard pays 300 once but creates no physical building until
+	// an actual worker reaches the selected cell. Preserve the test of
+	// surviving an HQ loss while its replacement is only a foundation.
+	if p.ore != 700 {
 		t.Fatal(p.ore)
+	}
+	q := g.world.center(g.world.cell(vec{cmd.X, cmd.Y}))
+	if findOwnedSite(g, p.ID, "hq", q) != nil {
+		t.Fatal("instant foundation")
+	}
+	if !fieldAdvance(g, 240, func() bool { return findOwnedSite(g, p.ID, "hq", q) != nil }) {
+		t.Fatal("replacement never became a real foundation")
+	}
+	b := findOwnedSite(g, p.ID, "hq", q)
+	if b.Build >= 1 || b.paidBuildCost != 300 {
+		t.Fatal("not a paid unfinished replacement", b.Build, b.paidBuildCost)
 	}
 	g.alive(p.hq).HP = 0
 	g.Step()

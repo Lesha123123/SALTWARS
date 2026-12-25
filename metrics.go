@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -24,11 +25,14 @@ type frameMetric struct {
 	Tick, Width, Height, Objects    int
 	Frames, MS, Slow, Stalls, Worst int
 	Draw, MaxDraw, RTT              int
+	DPRMilli                        int `json:",omitempty"`
+	Run                             int `json:",omitempty"` // transient LAN segment, stripped before storage
 }
 type pcReport struct {
 	Slot, Team int
 	Faction    string
 	Windows    []frameMetric
+	lastRun    int
 }
 type matchReport struct {
 	ID, Version, Map, Mode, Objective                 string
@@ -36,7 +40,56 @@ type matchReport struct {
 	Finished                                          bool
 	PCs                                               map[int]*pcReport
 	Scores                                            []sim.Score
+	Timing                                            *matchTiming `json:",omitempty"`
+	profile                                           *liveMetricTiming
 }
+type timingWindow struct {
+	Samples, TotalUS, MaxUS uint64
+}
+
+type stageTiming struct {
+	mu sync.Mutex
+	s  timingWindow
+}
+
+func (s *stageTiming) observe(start time.Time) {
+	us := uint64(time.Since(start).Microseconds())
+	s.mu.Lock()
+	s.s.Samples++
+	s.s.TotalUS += us
+	s.s.MaxUS = max(s.s.MaxUS, us)
+	s.mu.Unlock()
+}
+
+func (s *stageTiming) read() timingWindow {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.s
+}
+
+// These are room totals, not profiles of a tracked PC or of a match's hidden
+// state. They start at the first accepted metric and are frozen at finish.
+// The stream stages cover feeds of currently reporting seats only.
+type matchTiming struct {
+	Publish, QueueWait, DeltaBuild, EncodeWrite timingWindow
+	Replaced, ClockOnlyHeld, FailedWrites       uint64
+}
+
+type liveMetricTiming struct {
+	publish, queueWait, deltaBuild, encodeWrite stageTiming
+	replaced, clockOnlyHeld, failedWrites       atomic.Uint64
+}
+
+func (p *liveMetricTiming) read() *matchTiming {
+	return &matchTiming{
+		Publish: p.publish.read(), QueueWait: p.queueWait.read(), DeltaBuild: p.deltaBuild.read(),
+		EncodeWrite: p.encodeWrite.read(), Replaced: p.replaced.Load(),
+		ClockOnlyHeld: p.clockOnlyHeld.Load(), FailedWrites: p.failedWrites.Load(),
+	}
+}
+
+const maxMetricSegments = 8
+
 type reportStore struct {
 	transport     http.RoundTripper
 	dir, endpoint string
@@ -66,19 +119,59 @@ func (r *room) startReport() {
 	r.report = m
 }
 func (r *room) measure(p *seat, x frameMetric, now time.Time) {
+	r.measureBatch(p, nil, []frameMetric{x}, now)
+}
+
+func (r *room) measureBatch(p *seat, f *feed, batch []frameMetric, now time.Time) {
 	m := r.report
-	if m == nil || p.player.Bot || r.phase != "game" || x.Round != r.round || x.Tick < 0 || x.Tick > r.stepCount+10 || now.Sub(p.lastMetric) < 2*time.Second {
+	if m == nil || p.player.Bot || r.phase != "game" || len(batch) == 0 || len(batch) > maxMetricSegments || now.Sub(p.lastMetric) < 2*time.Second {
 		return
+	}
+	total := 0
+	for _, x := range batch {
+		if x.MS < 0 || x.MS > 30000 {
+			return
+		}
+		total += x.MS
+	}
+	if total > 30000 {
+		return
+	}
+	first := true
+	for _, x := range batch {
+		if !r.validMetric(x) {
+			continue
+		}
+		separate := first && p.metricFeed != f
+		if first {
+			p.lastMetric, p.metricFeed = now, f
+			if m.profile == nil {
+				m.profile = &liveMetricTiming{}
+			}
+			first = false
+		}
+		r.addMetric(m, p, x, separate)
+	}
+}
+
+func (r *room) validMetric(x frameMetric) bool {
+	if x.Round != r.round || x.Tick < 0 || x.Tick > r.stepCount+10 || x.DPRMilli < 0 || x.DPRMilli > 8000 || x.Run < 0 || x.Run > 1<<31-1 {
+		return false
 	}
 	switch x.Quality {
 	case "minimal", "light", "normal", "ultra":
 	default:
-		return
+		return false
 	}
-	if x.MS < 200 || x.MS > 30000 || x.Frames < 1 || x.Frames > 30000 || x.Slow < 0 || x.Slow > x.Frames || x.Stalls < 0 || x.Stalls > x.Slow || x.Width < 1 || x.Width > 16384 || x.Height < 1 || x.Height > 16384 || x.Draw < 0 || x.Draw > 60000 || x.MaxDraw < 0 || x.MaxDraw > x.Draw || x.Worst < 0 || x.Worst > x.MS || x.Objects < 0 || x.Objects > 50000 || x.RTT < 0 || x.RTT > 30000 {
-		return
-	}
-	p.lastMetric = now
+	return x.MS >= 200 && x.MS <= 30000 && x.Frames >= 1 && x.Frames <= 30000 &&
+		x.Slow >= 0 && x.Slow <= x.Frames && x.Stalls >= 0 && x.Stalls <= x.Slow &&
+		x.Width >= 1 && x.Width <= 16384 && x.Height >= 1 && x.Height <= 16384 &&
+		x.Draw >= 0 && x.Draw <= 60000 && x.MaxDraw >= 0 && x.MaxDraw <= x.Draw &&
+		x.Worst >= 0 && x.Worst <= x.MS && x.Objects >= 0 && x.Objects <= 50000 &&
+		x.RTT >= 0 && x.RTT <= 30000
+}
+
+func (r *room) addMetric(m *matchReport, p *seat, x frameMetric, separate bool) {
 	id := p.player.ID
 	pc := m.PCs[id]
 	if pc == nil {
@@ -89,11 +182,14 @@ func (r *room) measure(p *seat, x frameMetric, now time.Time) {
 		pc = &pcReport{Slot: id, Team: p.player.Team, Faction: faction}
 		m.PCs[id] = pc
 	}
-	// Combine same-preset readings into 15 second windows. Bound memory in unlimited games.
-	n := len(pc.Windows)
-	if n > 0 {
+	// Combine only adjacent slices of the same continuous backing geometry.
+	// Store no ephemeral client run ID or feed identity in the report.
+	n, run := len(pc.Windows), x.Run
+	x.Run = 0
+	if n > 0 && !separate && pc.lastRun == run {
 		a := &pc.Windows[n-1]
-		if a.Tick/150 == x.Tick/150 && a.Quality == x.Quality && a.Lite == x.Lite && a.MS < 30000 {
+		if a.Tick/150 == x.Tick/150 && a.Quality == x.Quality && a.Lite == x.Lite &&
+			a.Width == x.Width && a.Height == x.Height && a.DPRMilli == x.DPRMilli && a.MS+x.MS <= 30000 {
 			a.Frames += x.Frames
 			a.MS += x.MS
 			a.Slow += x.Slow
@@ -103,8 +199,6 @@ func (r *room) measure(p *seat, x frameMetric, now time.Time) {
 			a.MaxDraw = max(a.MaxDraw, x.MaxDraw)
 			a.Objects = max(a.Objects, x.Objects)
 			a.RTT = max(a.RTT, x.RTT)
-			a.Width = x.Width
-			a.Height = x.Height
 			a.Tick = x.Tick
 			return
 		}
@@ -112,6 +206,7 @@ func (r *room) measure(p *seat, x frameMetric, now time.Time) {
 	if n >= 480 {
 		pc.Windows = pc.Windows[1:]
 	}
+	pc.lastRun = run
 	pc.Windows = append(pc.Windows, x)
 }
 func (r *room) finishReport(finished bool) {
@@ -122,6 +217,10 @@ func (r *room) finishReport(finished bool) {
 	}
 	m.Ticks = r.stepCount
 	m.Finished = finished
+	if m.profile != nil {
+		m.Timing = m.profile.read()
+		m.profile = nil
+	}
 	if finished && r.game != nil {
 		for id := range m.PCs {
 			v := r.game.View(id)
@@ -140,6 +239,7 @@ func (r *room) finishReport(finished bool) {
 		fmt.Println("SALTWARS: очередь отчётов заполнена")
 	}
 }
+
 const reportURL = "https://ikcpoinymnnmrkfetooa.supabase.co/functions/v1/match-report"
 const reportPublicKey = "sb_publishable_ELkVB_MKBkNrpNS2KJ6sdg_BRHBBvxz"
 

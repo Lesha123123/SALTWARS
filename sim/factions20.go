@@ -2,9 +2,11 @@ package sim
 
 import "errors"
 
+const standardDeepSightDescription = "Око видит на 11 м в движении и на 15 м после 2 секунд стоянки вместо 10 и 13."
+
 var technologyCatalog = [...]Technology{
 	{ID: "field_repair", Faction: "forge", Name: "Полевая инженерия", Desc: "Открывает «Залп» в сборочном цехе. Сварщики восстанавливают до 7 вместо 4 здоровья за 1 ед. соли в секунду.", Building: "yard", Upgrade: "repairer", Unlock: "suppressor", Cost: 105, Seconds: 20},
-	{ID: "interception", Faction: "drift", Name: "Скоростная рама", Desc: "Скорость всех «Соколов» растёт с 4,03 до 4,25 клетки в секунду.", Building: "yard", Upgrade: "interceptor", Cost: 95, Seconds: 20},
+	{ID: "interception", Faction: "drift", Name: "Скоростная рама", Desc: "Скорость всех «Соколов» растёт с 4,03 до 4,25 м/с.", Building: "yard", Upgrade: "interceptor", Cost: 95, Seconds: 20},
 	{ID: "deep_sight", Faction: "prism", Name: "Дальний дозор", Desc: "У разведывательных машин «Око» обзор 9 в движении и 13 после 2 секунд стоянки вместо 8 и 11.", Building: "yard", Upgrade: "observer", Cost: 95, Seconds: 20},
 }
 
@@ -25,7 +27,12 @@ func factionTech(faction string) (Technology, bool) {
 func (g *Game) spec(p *playerState, kind string) Spec {
 	s := g.unitSpec(p, kind)
 	if g.standard {
-		return standardSpec(kind, s)
+		faction := ""
+		if p != nil {
+			faction = p.Faction
+		}
+		s = standardDurability(faction, kind, standardSpec(faction, kind, s))
+		return s
 	}
 	return s
 }
@@ -37,11 +44,34 @@ func (g *Game) unitSpec(p *playerState, kind string) Spec {
 		switch kind {
 		case bastionPair:
 			return bastionPairSpec()
+		case larvaKind:
+			if g.standard {
+				return larvaSpec
+			}
+		case cocoonKind:
+			if g.standard {
+				return cocoonSpec
+			}
+		case tumorKind:
+			if g.standard {
+				return tumorSpec
+			}
+		case carrierKind:
+			if g.standard {
+				return carrierSpec
+			}
+		case spiderPair:
+			if g.standard {
+				return spiderPairSpec
+			}
 		case bastionShield:
 			return bastionShieldSpec()
 		}
 	}
 	s := specFor(p.Faction, kind)
+	if g.broodRace(p) && kind == "borer" && p.fleshActive {
+		s.Range = fleshRange
+	}
 	if p.research.complete {
 		switch kind {
 		case "interceptor":
@@ -86,6 +116,14 @@ func (g *Game) factionTraining(p *playerState, producerKind string) string {
 }
 
 func (g *Game) canTrain(p *playerState, producerKind, kind string) bool {
+	if defs, ok := g.ordinaryGates(p, producerKind); ok {
+		for _, r := range defs {
+			if r.Kind == kind {
+				return g.gateAllowed(p, r)
+			}
+		}
+		return false
+	}
 	if producerKind == "yard" && p != nil {
 		for _, k := range recruits[p.Faction] {
 			if k == kind {
@@ -116,6 +154,15 @@ func (g *Game) factionUnlock(p *playerState, producerKind string) string {
 }
 
 func (g *Game) produces(p *playerState, producerKind string) []string {
+	if defs, ok := g.ordinaryGates(p, producerKind); ok {
+		var out []string
+		for _, r := range defs {
+			if g.gateAllowed(p, r) {
+				out = append(out, r.Kind)
+			}
+		}
+		return out
+	}
 	if isBastion(p) && producerKind == "yard" {
 		return []string{"heavy", "borer", "nurse"}
 	}
@@ -136,10 +183,10 @@ func (g *Game) produces(p *playerState, producerKind string) []string {
 	return res
 }
 
-func (g *Game) tech(p *playerState, kind string) error {
+func (g *Game) tech(p *playerState, kind string, selected ...int) error {
 	t, ok := g.techFor(p.Faction)
 	if !ok || kind != t.ID {
-		return errors.New("Эта технология недоступна вашей фракции")
+		return errors.New("Эта технология недоступна вашей расы")
 	}
 	if p.research.complete || p.research.source != 0 {
 		return errors.New("Технология уже заказана")
@@ -148,8 +195,21 @@ func (g *Game) tech(p *playerState, kind string) error {
 		return errors.New("Не хватает соли на исследование")
 	}
 	var source *actor
+	if g.broodRace(p) {
+		if len(selected) != 1 {
+			return errors.New("Выберите один свой готовый Яйцеклад")
+		}
+		e := g.alive(selected[0])
+		if !g.owns(p, e) || e.Kind != t.Building || e.Build < 1 || e.Moving {
+			return errors.New("Выберите один свой готовый Яйцеклад")
+		}
+		source = e
+	}
 	for _, e := range g.solids {
-		if g.owns(p, e) && e.Kind == t.Building && e.HP > 0 && e.Build >= 1 {
+		if g.broodRace(p) {
+			break
+		}
+		if g.owns(p, e) && e.Kind == t.Building && e.HP > 0 && e.Build >= 1 && (!g.standard || e.dismantler == 0) {
 			source = e
 			break
 		}
@@ -236,7 +296,11 @@ func (g *Game) stepRepairs() {
 			if p.research.complete {
 				repair = 7
 			}
+			before := best.HP
 			best.HP = min(best.MaxHP, best.HP+repair)
+			if best.HP > before {
+				g.emitSupport("support-repair", e, best)
+			}
 			p.ore--
 			p.spent++
 		}

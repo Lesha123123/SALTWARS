@@ -13,6 +13,10 @@ func (g *Game) Command(id int, c Command) error {
 		return fmt.Errorf("Матч завершён")
 	}
 	p := g.byPlayer[id]
+	if g.standard {
+		defer g.sweepBuildPlans()
+		defer g.sweepDismantles()
+	}
 	if g.objective == SkirmishObjective {
 		switch c.Op {
 		case "move", "assault", "attack", "hold", "stop", "undo-step", "patrol":
@@ -30,14 +34,22 @@ func (g *Game) Command(id int, c Command) error {
 		return fmt.Errorf("Серия доступна только в производстве")
 	}
 	if c.Append {
-		switch c.Op {
-		case "move", "assault", "attack", "hold":
-		default:
-			return fmt.Errorf("Этот приказ нельзя добавлять в очередь маршрута")
+		if g.standard {
+			switch c.Op {
+			case "move", "assault", "attack", "mine", "deliver", "build", "dismantle":
+			default:
+				return fmt.Errorf("Этот приказ нельзя добавлять в очередь")
+			}
+		} else {
+			switch c.Op {
+			case "move", "assault", "attack", "hold":
+			default:
+				return fmt.Errorf("Этот приказ не добавляется в маршрут. Отпустите Shift.")
+			}
 		}
 	}
 	if c.Op == "tech" {
-		return g.tech(p, c.Kind)
+		return g.tech(p, c.Kind, c.IDs...)
 	}
 	if c.Op == "resign" {
 		g.eliminate(p)
@@ -53,7 +65,7 @@ func (g *Game) Command(id int, c Command) error {
 	switch c.Op {
 	case "relocate", "move", "assault", "build", "ping", "rally", "patrol":
 		if (c.Op != "rally" || c.Kind != "clear") && (math.IsNaN(q.x) || math.IsNaN(q.y) || g.world.cell(q) < 0 || q.x < 1 || q.y < 1 || q.x >= float64(g.world.width())-1 || q.y >= float64(g.world.width())-1) {
-			return fmt.Errorf("Укажите клетку внутри игрового поля")
+			return fmt.Errorf("Выберите клетку на карте.")
 		}
 	}
 	if c.Op == "ping" {
@@ -91,7 +103,7 @@ func (g *Game) Command(id int, c Command) error {
 	for _, entityID := range c.IDs {
 		e := g.alive(entityID)
 		if !g.owns(p, e) {
-			return fmt.Errorf("Объект не найден среди ваших")
+			return fmt.Errorf("Выберите свой юнит или здание.")
 		}
 		dup := false
 		for i := 0; i < n; i++ {
@@ -106,21 +118,64 @@ func (g *Game) Command(id int, c Command) error {
 		}
 	}
 	sel := selected[:n]
-	if c.Append {
+	if g.standard {
+		// Inspecting the hull is allowed, but until ready it follows only the
+		// paid job. Ignore it in mixed selections, as for ineligible units.
+		k := 0
 		for _, e := range sel {
-			if e.spec.Speed <= 0 || (c.Op == "attack" && e.spec.Damage <= 0) {
-				continue
-			}
-			if e.ord.kind == "patrol" {
-				return fmt.Errorf("Патруль повторяется. Задайте новый приказ без Shift")
-			}
-			if len(e.nextOrders) >= maxPlannedOrders {
-				return fmt.Errorf("Очередь движения заполнена: до %d приказов", maxPlannedOrders)
-			}
-			if len(e.nextOrders) > 0 && e.nextOrders[len(e.nextOrders)-1].op == "hold" {
-				return fmt.Errorf("Удержание завершает очередь. Задайте новый приказ без Shift")
+			if e.assemblyYard == 0 {
+				sel[k] = e
+				k++
 			}
 		}
+		if k == 0 {
+			return fmt.Errorf("Корпус ещё собирается. Заказ можно отменить в Сборщике")
+		}
+		sel = sel[:k]
+	}
+	if g.standard {
+		for _, e := range sel {
+			if e.spec.Speed <= 0 || !fieldOrder(c.Op) {
+				continue
+			}
+			a := g.appendField(e, c)
+			if !a {
+				continue
+			}
+			if c.Op == "dismantle" && e.Kind != "worker" || c.Op == "build" && e.Kind != "worker" || c.Op == "mine" && e.Kind != "worker" || c.Op == "deliver" && e.Kind != "worker" || c.Op == "attack" && e.spec.Damage <= 0 {
+				continue
+			}
+			if c.Op == "hold" || c.Op == "patrol" || c.Op == "support" || c.Op == "force-fire" {
+				return fmt.Errorf("Приказ нельзя добавить во время стройки")
+			}
+			if e.ord.kind == "patrol" {
+				return fmt.Errorf("Патруль повторяется. Задайте обычный приказ")
+			}
+			if g.terminalBastionPlan(e) {
+				return fmt.Errorf("Стройка Остова завершает очередь")
+			}
+			if len(e.nextOrders) >= standardTailLimit {
+				return fmt.Errorf("Очередь заполнена: до 10 следующих приказов")
+			}
+		}
+	} else {
+		if c.Append {
+			for _, e := range sel {
+				if e.spec.Speed <= 0 || (c.Op == "attack" && e.spec.Damage <= 0) {
+					continue
+				}
+				if e.ord.kind == "patrol" {
+					return fmt.Errorf("Патруль повторяется. Задайте новый приказ без Shift")
+				}
+				if len(e.nextOrders) >= maxPlannedOrders {
+					return fmt.Errorf("Очередь движения заполнена: до %d приказов", maxPlannedOrders)
+				}
+				if len(e.nextOrders) > 0 && e.nextOrders[len(e.nextOrders)-1].op == "hold" {
+					return fmt.Errorf("Удержание завершает очередь. Задайте новый приказ без Shift")
+				}
+			}
+		}
+
 	}
 
 	switch c.Op {
@@ -148,6 +203,11 @@ func (g *Game) Command(id int, c Command) error {
 				continue
 			}
 			goal := g.formationGoal(p, e, q, n)
+			if airborne(e) {
+				g.applyManual(e, c.Append, "move", goal, 0)
+				n++
+				continue
+			}
 			goal = g.spaceFormationSlot(p, e, goal, slots[:n])
 			slots[n] = formationSlot{goal, e.spec.Radius}
 			op := c.Op
@@ -157,12 +217,16 @@ func (g *Game) Command(id int, c Command) error {
 					lead = g.leader(e, g.actors)
 				}
 				if lead != nil && (e.spec.Damage == 0 || (!frontline(e) && frontline(lead) && e.Kind != "worker")) {
-					applyManual(e, c.Append, op, goal, lead.ID)
+					g.applyManual(e, c.Append, op, goal, lead.ID)
 					n++
 					continue
 				}
 				if e.spec.Damage == 0 {
-					applyManual(e, c.Append, "hold", vec{}, 0)
+					if g.standard && c.Append {
+						g.applyManual(e, true, "move", goal, 0)
+					} else {
+						g.applyManual(e, c.Append, "hold", vec{}, 0)
+					}
 					n++
 					continue
 				}
@@ -170,7 +234,7 @@ func (g *Game) Command(id int, c Command) error {
 			if e.spec.Damage == 0 && op == "assault" {
 				op = "move"
 			}
-			applyManual(e, c.Append, op, goal, 0)
+			g.applyManual(e, c.Append, op, goal, 0)
 			n++
 		}
 		if n == 0 {
@@ -183,35 +247,58 @@ func (g *Game) Command(id int, c Command) error {
 		}
 		n := 0
 		for _, e := range sel {
-			if e == t || e.Build < 1 {
+			if e == t || e.Build < 1 || !canTargetActor(e, t) {
 				continue
 			}
 			if e.Kind == "tower" && g.canFireAt(e, t) && !c.Append {
-				applyManual(e, false, "attack", pos(t), t.ID)
+				g.applyManual(e, false, "attack", pos(t), t.ID)
 				n++
 				continue
 			}
 			if e.spec.Speed <= 0 || e.spec.Damage <= 0 {
 				continue
 			}
-			applyManual(e, c.Append, "attack", pos(t), t.ID)
+			g.applyManual(e, c.Append, "attack", pos(t), t.ID)
 			n++
 		}
 		if n > 0 && c.Op == "attack" && !c.Append && g.standard {
 			for _, u := range sel {
-				if u.spec.Damage == 0 && u.spec.Speed > 0 {
+				if u.spec.Damage == 0 && u.spec.Speed > 0 && !airborne(u) {
 					if lead := g.leader(u, sel); lead != nil {
-						applyManual(u, false, "assault", pos(t), lead.ID)
+						g.applyManual(u, false, "assault", pos(t), lead.ID)
 					}
 				}
 			}
 		}
 		if n == 0 {
-			return fmt.Errorf("Нет бойцов или цель вне досягаемости вышки")
+			return fmt.Errorf("Выберите бойца или цель в пределах дальности вышки.")
 		}
+	case "dismantle":
+		return g.commandDismantle(p, sel, c)
 	case "support":
 		return g.commandSupport(p, sel, c.Target)
 	case "deliver":
+		if g.irisRace(p) {
+			return fmt.Errorf("Ткачи не перевозят соль. Её добывают Сифоны")
+		}
+		if g.standard {
+			d := g.alive(c.Target)
+			if d == nil || d.Owner != id || d.Kind != "hq" || d.Build < 1 {
+				return fmt.Errorf("Выберите своё готовое главное здание")
+			}
+			sent := 0
+			for _, e := range sel {
+				if e.Kind != "worker" || e.cargo <= 0 && !g.appendField(e, c) {
+					continue
+				}
+				g.applyManual(e, g.appendField(e, c), "deliver", pos(d), d.ID)
+				sent++
+			}
+			if sent == 0 {
+				return fmt.Errorf("У рабочих нет соли")
+			}
+			return nil
+		}
 		d := g.alive(c.Target)
 		if d == nil || d.Owner != id || (d.Kind != "hq" && d.Kind != "depot") || d.Build < 1 {
 			return fmt.Errorf("Выберите готовый штаб или склад")
@@ -225,7 +312,7 @@ func (g *Game) Command(id int, c Command) error {
 			if e.ord.kind == "mine" {
 				target = e.ord.target
 			}
-			applyManual(e, false, "mine", vec{}, target)
+			g.applyManual(e, false, "mine", vec{}, target)
 			loadCargoReceiver(e, d)
 			sent++
 		}
@@ -233,6 +320,35 @@ func (g *Game) Command(id int, c Command) error {
 			return fmt.Errorf("У рабочих нет соли")
 		}
 	case "mine":
+		if g.irisRace(p) {
+			return fmt.Errorf("У Ириса соль добывают Сифоны")
+		}
+		if g.standard {
+			t := g.alive(c.Target)
+			if !g.canSee(p, t) || t.Kind != "ore" {
+				return fmt.Errorf("Укажите видимую жилу соли")
+			}
+			sent := 0
+			for _, e := range sel {
+				if e.Kind != "worker" {
+					continue
+				}
+				appendOrder := g.appendField(e, c)
+				op := "mine"
+				goal := vec{}
+				if appendOrder {
+					op = "mine-once"
+					goal = pos(t)
+				}
+				g.applyManual(e, appendOrder, op, goal, t.ID)
+				e.blocked, e.blockedUntil = 0, 0
+				sent++
+			}
+			if sent == 0 {
+				return fmt.Errorf("Для добычи нужны рабочие")
+			}
+			return nil
+		}
 		t := g.alive(c.Target)
 		if !g.canSee(p, t) || t.Kind != "ore" {
 			return fmt.Errorf("Укажите видимую жилу соли")
@@ -242,7 +358,7 @@ func (g *Game) Command(id int, c Command) error {
 			if e.Kind == "worker" {
 				e.blocked, e.blockedUntil = 0, 0
 				if e.ord.kind != "mine" || e.ord.target != t.ID || e.cargo > 0 {
-					applyManual(e, false, "mine", vec{}, t.ID)
+					g.applyManual(e, false, "mine", vec{}, t.ID)
 				} else {
 					e.nextOrders = nil
 					resetRoute(&e.ord)
@@ -254,6 +370,9 @@ func (g *Game) Command(id int, c Command) error {
 			return fmt.Errorf("Для добычи нужны рабочие")
 		}
 	case "build":
+		if g.standard {
+			return g.reserveBuild(p, sel, c, q)
+		}
 		n := 0
 		for _, e := range sel {
 			if e.Kind == "worker" {
@@ -275,7 +394,7 @@ func (g *Game) Command(id int, c Command) error {
 			}
 			for _, e := range sel {
 				if e.Kind == "worker" {
-					applyManual(e, false, "build", q, b.ID)
+					g.applyManual(e, false, "build", q, b.ID)
 				}
 			}
 			return nil
@@ -306,12 +425,15 @@ func (g *Game) Command(id int, c Command) error {
 		b := g.createAt(id, c.Kind, q, false)
 		for _, e := range sel {
 			if e.Kind == "worker" {
-				applyManual(e, false, "build", q, b.ID)
+				g.applyManual(e, false, "build", q, b.ID)
 			}
 		}
 	case "special", "relocate":
 		return g.specialize(p, sel, c, q)
 	case "train":
+		if c.Kind == siphonKind {
+			return g.orderSiphon(p, sel, c.Target, c.Count)
+		}
 		return g.enqueueProduction(p, sel, c.Kind, c.Count)
 	case "rally":
 		return g.assignRally(p, sel, c, q)
@@ -319,27 +441,38 @@ func (g *Game) Command(id int, c Command) error {
 		n := 0
 		for _, e := range sel {
 			if e.spec.Speed > 0 {
-				applyManual(e, c.Append, "hold", vec{}, 0)
+				g.applyManual(e, c.Append, "hold", vec{}, 0)
 				n++
 			}
 		}
 		if n == 0 {
-			return fmt.Errorf("Для удержания позиции нужны подвижные юниты")
+			return fmt.Errorf("Чтобы удерживать позицию, выберите подвижный юнит.")
 		}
 	case "stop":
 		n := 0
 		for _, e := range sel {
 			if e.spec.Speed > 0 || e.Kind == "tower" {
-				applyManual(e, false, "", vec{}, 0)
+				if g.martenWorking(e) {
+					e.nextOrders = nil
+					e.fieldFailures = 0
+				} else {
+					g.applyManual(e, false, "", vec{}, 0)
+				}
 				n++
 			}
 		}
 		if n == 0 {
-			return fmt.Errorf("Нет подвижных юнитов для остановки")
+			return fmt.Errorf("Чтобы остановиться, выберите подвижный юнит.")
 		}
 	case "cancel":
 		if len(sel) != 1 {
 			return fmt.Errorf("Для отмены выберите одно здание")
+		}
+		if c.Kind == "morph" {
+			return g.cancelBroodMorph(p, sel[0], c.Target)
+		}
+		if c.Kind != "" {
+			return fmt.Errorf("Неизвестная отмена")
 		}
 		return g.cancelProduction(p, sel[0], c.Target)
 	default:
@@ -413,6 +546,9 @@ func (g *Game) formationGoal(p *playerState, e *actor, q vec, k int) vec {
 	}
 	s.x = max(1.5, min(float64(g.world.width())-1.5, s.x))
 	s.y = max(1.5, min(float64(g.world.width())-1.5, s.y))
+	if airborne(e) {
+		return s
+	}
 	if i := g.world.cell(s); i >= 0 && g.teamSight[p.Team][i] == 2 && !g.knownFormationFit(p, s, e.spec.Radius, e.ID) {
 		if k == 0 {
 			heading = g.formationHeading(p)
@@ -471,15 +607,21 @@ func (g *Game) knownFormationFit(p *playerState, q vec, r float64, ignore int) b
 	if g.world.cell(q) < 0 || q.x-r < 0 || q.y-r < 0 || q.x+r >= float64(g.world.width()) || q.y+r >= float64(g.world.width()) {
 		return false
 	}
-	for y := int(q.y - r); y <= int(q.y+r); y++ {
-		for x := int(q.x - r); x <= int(q.x+r); x++ {
-			i := g.world.idx(x, y)
-			if g.terrainKnown(p, i) != '#' {
-				continue
-			}
-			edge := vec{max(float64(x), min(float64(x+1), q.x)), max(float64(y), min(float64(y+1), q.y))}
-			if q.sub(edge).len2() < r*r {
-				return false
+	if g.world.contact != nil {
+		if !g.world.contactFits(q, r, func(i int) bool { return g.terrainKnown(p, i) == '#' }) {
+			return false
+		}
+	} else {
+		for y := int(q.y - r); y <= int(q.y+r); y++ {
+			for x := int(q.x - r); x <= int(q.x+r); x++ {
+				i := g.world.idx(x, y)
+				if g.terrainKnown(p, i) != '#' {
+					continue
+				}
+				edge := vec{max(float64(x), min(float64(x+1), q.x)), max(float64(y), min(float64(y+1), q.y))}
+				if q.sub(edge).len2() < r*r {
+					return false
+				}
 			}
 		}
 	}

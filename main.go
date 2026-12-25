@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"embed"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -25,13 +26,22 @@ import (
 var embedded embed.FS
 
 const homeAddr = "0.0.0.0:3000"
-const appVersion = "3.10.0"
+const appVersion = "4.0.0"
+const appDisplayName = "Кальд"
 
 func main() {
 	address := flag.String("addr", homeAddr, "IP:порт (по умолчанию весь локальный IPv4, 3000/8080)")
 	autoOpen := flag.Bool("open", runtime.GOOS == "windows", "открыть стартовую страницу на компьютере ведущего")
 	showVersion := flag.Bool("version", false, "показать версию и выйти без запуска сервера")
+	showEncyclopedia := flag.Bool("encyclopedia-json", false, "вывести данные энциклопедии в JSON и выйти без запуска сервера")
 	flag.Parse()
+	if *showEncyclopedia {
+		if err := json.NewEncoder(os.Stdout).Encode(encyclopediaData()); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if *showVersion {
 		fmt.Println("SALTWARS " + appVersion)
 		return
@@ -76,7 +86,7 @@ func main() {
 		dir := filepath.Join(home, "SALTWARS", "reports")
 		game.store = newReportStore(dir, reportEndpoint())
 		if game.store != nil {
-			fmt.Println("SALTWARS: отчёты", dir)
+			fmt.Println(appDisplayName+": отчёты", dir)
 			defer func() { close(game.store.queue); game.store.done.Wait() }()
 		}
 	}
@@ -103,7 +113,7 @@ func main() {
 		}
 	}()
 	url := "http://" + net.JoinHostPort(local, port)
-	fmt.Println("SALTWARS " + appVersion + " • локальная стратегия")
+	fmt.Println(appDisplayName + " " + appVersion + " • локальная стратегия")
 	fmt.Printf("На этом компьютере: %s\n", url)
 	var found bool
 	if !bind.IP.IsUnspecified() && !bind.IP.IsLoopback() {

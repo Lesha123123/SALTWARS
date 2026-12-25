@@ -26,7 +26,7 @@ func (g *Game) movementSpeed(e *actor) float64 {
 	if g.tick < e.slowUntil {
 		speed *= .88
 	}
-	if e.Kind == "guide" || !(e.ord.kind == "move" || e.Kind == "worker" && e.ord.kind == "mine" && e.cargo > 0) {
+	if e.Kind == "guide" || !(e.ord.kind == "move" || e.Kind == "worker" && (e.ord.kind == "mine" || e.ord.kind == "deliver") && e.cargo > 0) {
 		return speed
 	}
 	q := pos(e)

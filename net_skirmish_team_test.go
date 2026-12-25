@@ -62,6 +62,7 @@ func teamLeave(n netTest, token string, round uint64) {
 }
 
 func TestTeamArenaHTTPPrivateDraftAndExactRestore(t *testing.T) {
+	retiredArenaLaunchTest(t)
 	n, p, at := teamArenaHTTP(t)
 	base := n.get(p[0].Token)
 	armTeams(t, n, p, at)
@@ -142,6 +143,7 @@ func TestTeamArenaHTTPPrivateDraftAndExactRestore(t *testing.T) {
 }
 
 func TestTeamArenaOneDepartureStaysAbsentAndHostCanContinue(t *testing.T) {
+	retiredArenaLaunchTest(t)
 	n, p, at := teamArenaHTTP(t)
 	armTeams(t, n, p, at)
 	s := n.get(p[0].Token)

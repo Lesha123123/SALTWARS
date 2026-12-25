@@ -38,6 +38,9 @@ func (g *Game) SpectatorView(id int) (State, bool) {
 		}
 		v := Entity{Mod: e.Mod, Moving: e.Moving, Morph: e.Morph, Linked: e.Linked, ID: e.ID, Owner: e.Owner, Kind: e.Kind, X: wirePos(e.X), Y: wirePos(e.Y),
 			Shield: e.Shield, HP: e.HP, MaxHP: e.MaxHP, Build: wireProgress(e.Build)}
+		if g.standard {
+			v.MaxShield = e.spec.Shield
+		}
 		if e.Kind == "relay" {
 			n := captureTicks
 			if e.Owner != 0 {

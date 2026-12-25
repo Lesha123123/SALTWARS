@@ -13,18 +13,18 @@ func (g *Game) validSupportTarget(p *playerState, target *actor) bool {
 func (g *Game) commandSupport(p *playerState, selected []*actor, id int) error {
 	target := g.alive(id)
 	if !g.validSupportTarget(p, target) {
-		return errors.New("Укажите готовую свою постройку или своего дрона, кроме ремонтника")
+		return errors.New("Выберите своё готовое здание или свой готовый юнит, кроме Сварщика.")
 	}
 	n := 0
 	for _, e := range selected {
 		if !g.owns(p, e) || e.HP <= 0 || e.Kind != "repairer" || e.Build < 1 {
 			continue
 		}
-		applyManual(e, false, "support", pos(target), target.ID)
+		g.applyManual(e, false, "support", pos(target), target.ID)
 		n++
 	}
 	if n == 0 {
-		return errors.New("Для сопровождения нужен ремонтник")
+		return errors.New("Для сопровождения выберите Сварщика.")
 	}
 	return nil
 }

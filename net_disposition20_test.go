@@ -316,7 +316,12 @@ func TestDisposition20FFAPublicHistoryAtOver(t *testing.T) {
 	if i < 0 {
 		t.Fatal("no producer for the earned ledger fixture")
 	}
-	n.cmd(peer, fmt.Sprintf(`{"op":"train","kind":"scout","ids":[%d]}`, alive.Game.Entities[i].ID), 200)
+	// The scoreboard tests earned mining and production, not scout access.
+	// Standard Marten HQ produces workers; scouts now require a ready Roddom.
+	n.cmd(peer, fmt.Sprintf(`{"op":"train","kind":"worker","ids":[%d]}`, alive.Game.Entities[i].ID), 200)
+	if got := n.get(peer); got.Game.Ore != alive.Game.Ore-sim.StandardRules().Rosters["forge"]["worker"].Cost || len(ownUnit(got, got.You, "hq").Orders) != 1 {
+		t.Fatal("earned ledger fixture did not pay for its worker")
+	}
 	for range 160 {
 		n.h.advance(time.Now())
 	}

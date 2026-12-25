@@ -42,7 +42,7 @@ func (s *webServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	putSecurity(w)
 	host := hostname(r.Host)
 	if !s.allowed[host] && !(host == "localhost" && (s.allowed["127.0.0.1"] || s.allowed["::1"])) {
-		writeProblem(w, issue(403, "Откройте лобби по IP-адресу из окна сервера."))
+		writeProblem(w, issue(403, "Откройте лобби по сетевому адресу из окна сервера."))
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/api/") {
@@ -81,21 +81,23 @@ func validOrigin(r *http.Request) bool {
 func (s *webServer) api(w http.ResponseWriter, r *http.Request) {
 	var method string
 	switch r.URL.Path {
-	case "/api/rules", "/api/resume", "/api/events", "/api/replay":
+	case "/api/rules", "/api/resume", "/api/events", "/api/replay", encyclopediaPath:
 		method = "GET"
 	case "/api/session", "/api/cmd", "/api/leave", "/api/pulse", "/api/disposition":
 		method = "POST"
 	default:
-		writeProblem(w, issue(404, "Неизвестный адрес команды."))
+		writeProblem(w, issue(404, "Сервер не распознал действие. Обновите страницу игры."))
 		return
 	}
 	if r.Method != method {
 		w.Header().Set("Allow", method)
-		writeProblem(w, issue(405, "Недопустимый способ запроса."))
+		writeProblem(w, issue(405, "Сервер не может выполнить это действие. Обновите страницу игры."))
 		return
 	}
 	now := time.Now()
 	switch r.URL.Path {
+	case encyclopediaPath:
+		writeJSON(w, http.StatusOK, encyclopediaData())
 	case "/api/rules":
 		writeJSON(w, 200, struct {
 			sim.Rules
@@ -138,18 +140,23 @@ func (s *webServer) api(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var payload struct {
-			Lease  string       `json:"lease"`
-			Metric *frameMetric `json:"metric,omitempty"`
+			Lease   string        `json:"lease"`
+			Metric  *frameMetric  `json:"metric,omitempty"`
+			Metrics []frameMetric `json:"metrics,omitempty"`
 		}
 		if err := decode(w, r, &payload); err != nil {
 			writeProblem(w, err)
 			return
 		}
 		if len(payload.Lease) != 43 {
-			writeProblem(w, issue(400, "Недействительный идентификатор потока."))
+			writeProblem(w, issue(400, "Не удалось подключиться к матчу. Обновите страницу игры."))
 			return
 		}
-		if err := s.game.pulse(token, payload.Lease, now, payload.Metric); err != nil {
+		batch := payload.Metrics
+		if batch == nil && payload.Metric != nil {
+			batch = []frameMetric{*payload.Metric}
+		}
+		if err := s.game.pulseBatch(token, payload.Lease, now, batch); err != nil {
 			writeProblem(w, err)
 			return
 		}
@@ -195,7 +202,7 @@ func (s *webServer) api(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if payload.Round == nil || (headerRound != nil && *headerRound != *payload.Round) {
-			writeProblem(w, issue(400, "Укажите актуальный номер раунда."))
+			writeProblem(w, issue(400, "Данные матча устарели. Дождитесь их обновления."))
 			return
 		}
 		reply, err := s.game.disposition(token, *payload.Round, payload.Choice, now)
@@ -235,7 +242,7 @@ func requestRound(r *http.Request) (*uint64, error) {
 	}
 	number, err := strconv.ParseUint(values[0], 10, 64)
 	if err != nil || len(values) != 1 {
-		return nil, issue(400, "Некорректный номер раунда.")
+		return nil, issue(400, "Данные матча не распознаны. Обновите страницу игры.")
 	}
 	return &number, nil
 }
@@ -344,7 +351,7 @@ const maxPayload = 8192
 func decode(w http.ResponseWriter, r *http.Request, dest any) error {
 	media, _, e := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if e != nil || media != "application/json" {
-		return issue(415, "Запрос должен быть отправлен в формате JSON.")
+		return issue(415, "Не удалось прочитать команду. Обновите страницу игры.")
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPayload))
 	if err != nil {
@@ -356,15 +363,15 @@ func decode(w http.ResponseWriter, r *http.Request, dest any) error {
 	}
 	body = bytes.TrimSpace(body)
 	if len(body) == 0 || body[0] != '{' {
-		return issue(400, "Ожидается JSON-объект.")
+		return issue(400, "Не удалось прочитать команду. Обновите страницу игры.")
 	}
 	d := json.NewDecoder(bytes.NewReader(body))
 	d.DisallowUnknownFields()
 	if err := d.Decode(dest); err != nil {
-		return issue(400, "В команде неверные поля или формат.")
+		return issue(400, "Не удалось прочитать команду. Обновите страницу игры.")
 	}
 	if err := d.Decode(new(any)); err != io.EOF {
-		return issue(400, "После команды не должно быть других данных.")
+		return issue(400, "Не удалось прочитать команду. Обновите страницу игры.")
 	}
 	return nil
 }
@@ -421,6 +428,7 @@ func (s *webServer) events(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Vary", "Accept-Encoding, X-Contour-Delta, "+motionHeader+", "+packedMotionHeader+", "+packedCellsHeader)
 	if f.lease != "" {
 		w.Header().Set("X-Contour-Lease", f.lease)
+		w.Header().Set("X-Contour-Metric-Batch", "1")
 	}
 	allowDelta := r.Header.Get("X-Contour-Delta") == "1"
 	allowMotion := allowDelta && r.Header.Get(motionHeader) == "1"
@@ -488,6 +496,19 @@ func (s *webServer) events(w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	}
+	writeFrame := func(snap *snapshot, prefix string, body any) error {
+		p := snap.metricTiming
+		if p == nil {
+			return write(prefix, body)
+		}
+		start := time.Now()
+		err := write(prefix, body)
+		p.encodeWrite.observe(start)
+		if err != nil {
+			p.failedWrites.Add(1)
+		}
+		return err
+	}
 	defer func() {
 		if compressed != nil && r.Context().Err() == nil {
 			_ = ctrl.SetWriteDeadline(time.Now().Add(streamWrite))
@@ -522,14 +543,29 @@ func (s *webServer) events(w http.ResponseWriter, r *http.Request) {
 				snap.Config == baseline.Config && slices.Equal(snap.Players, baseline.Players) {
 				continue
 			}
+			profile := snap.metricTiming
+			if profile != nil {
+				profile.queueWait.observe(snap.metricQueued)
+			}
 			if allowDelta {
-				if delta, ok := diff.build(baseline, snap, seq); ok {
+				var start time.Time
+				if profile != nil {
+					start = time.Now()
+				}
+				delta, ok := diff.build(baseline, snap, seq)
+				if profile != nil {
+					profile.deltaBuild.observe(start)
+				}
+				if ok {
 					if delta.canHoldClock(baseline.Game) {
 						held++
+						if profile != nil {
+							profile.clockOnlyHeld.Add(1)
+						}
 						continue
 					}
 					delta.Coalesced = held
-					if write("event: delta\ndata: ", delta) != nil {
+					if writeFrame(&snap, "event: delta\ndata: ", delta) != nil {
 						return
 					}
 					baseline, seq, held = snap, delta.Seq, 0
@@ -537,7 +573,7 @@ func (s *webServer) events(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 			}
-			if write("event: snapshot\ndata: ", &snap) != nil {
+			if writeFrame(&snap, "event: snapshot\ndata: ", &snap) != nil {
 				return
 			}
 			baseline = snap

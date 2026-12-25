@@ -13,39 +13,45 @@ import (
 )
 
 type deltaFrame struct {
-	Field          *string          `json:"fld,omitempty"`
-	Base           uint64           `json:"base"`
-	Seq            uint64           `json:"seq"`
-	Coalesced      int              `json:"c,omitempty"`
-	Tick           int              `json:"t"`
-	ViewRev        uint64           `json:"v,omitempty"`
-	Host           *int             `json:"h,omitempty"`
-	Players        []publicSeat     `json:"p,omitempty"`
-	Resources      *[3]int          `json:"r,omitempty"`
-	Fog            [][2]any         `json:"f,omitempty"`
-	Terrain        [][2]any         `json:"a,omitempty"`
-	PackedFog      string           `json:"fg,omitempty"`
-	PackedTerrain  string           `json:"tr,omitempty"`
-	Entities       []sim.Entity     `json:"u,omitempty"`
-	Motion         [][3]int         `json:"m,omitempty"`
-	PackedMotion   []byte           `json:"q,omitempty"`
-	RemoveEntities []int            `json:"x,omitempty"`
-	EntityOrder    []int            `json:"o,omitempty"`
-	Events         []sim.Event      `json:"e,omitempty"`
-	RemoveEvents   []int            `json:"z,omitempty"`
-	Scores         *[]sim.Score     `json:"s,omitempty"`
-	Stations       *[]sim.Station   `json:"st,omitempty"`
-	Technologies   *[]sim.TechState `json:"te,omitempty"`
+	ForbiddenBuild  *string           `json:"fb,omitempty"`
+	Pause           *pauseView        `json:"pv,omitempty"`
+	Field           *string           `json:"fld,omitempty"`
+	Base            uint64            `json:"base"`
+	Seq             uint64            `json:"seq"`
+	Coalesced       int               `json:"c,omitempty"`
+	Tick            int               `json:"t"`
+	ViewRev         uint64            `json:"v,omitempty"`
+	Host            *int              `json:"h,omitempty"`
+	Players         []publicSeat      `json:"p,omitempty"`
+	Resources       *[3]int           `json:"r,omitempty"`
+	Fog             [][2]any          `json:"f,omitempty"`
+	Terrain         [][2]any          `json:"a,omitempty"`
+	PackedFog       string            `json:"fg,omitempty"`
+	PackedTerrain   string            `json:"tr,omitempty"`
+	Entities        []sim.Entity      `json:"u,omitempty"`
+	Motion          [][3]int          `json:"m,omitempty"`
+	PackedMotion    []byte            `json:"q,omitempty"`
+	RemoveEntities  []int             `json:"x,omitempty"`
+	EntityOrder     []int             `json:"o,omitempty"`
+	Events          []sim.Event       `json:"e,omitempty"`
+	RemoveEvents    []int             `json:"z,omitempty"`
+	Scores          *[]sim.Score      `json:"s,omitempty"`
+	Stations        *[]sim.Station    `json:"st,omitempty"`
+	Technologies    *[]sim.TechState  `json:"te,omitempty"`
+	PlacementBlocks *[]sim.KnownBlock `json:"pb,omitempty"`
+
+	// Outer nil means no change; inner nil explicitly removes private status.
+	IrisConstruction **sim.IrisConstructionState `json:"ic,omitempty"`
 }
 
 // A clock-only update has no change to rendering or logic except the
 // integer countdown. Keep its one-second boundary, but never postpone a
 // changed entity, event, map cell, resource, score, or public player field.
 func (d *deltaFrame) clockOnly() bool {
-	return d.Field == nil && d.Host == nil && len(d.Players) == 0 && d.Resources == nil &&
+	return d.IrisConstruction == nil && d.ForbiddenBuild == nil && d.Pause == nil && d.Field == nil && d.Host == nil && len(d.Players) == 0 && d.Resources == nil &&
 		len(d.Fog) == 0 && len(d.Terrain) == 0 && d.PackedFog == "" && d.PackedTerrain == "" && len(d.Entities) == 0 && len(d.Motion) == 0 && len(d.PackedMotion) == 0 && len(d.RemoveEntities) == 0 &&
 		len(d.EntityOrder) == 0 && len(d.Events) == 0 && len(d.RemoveEvents) == 0 &&
-		d.Scores == nil && d.Stations == nil && d.Technologies == nil
+		d.Scores == nil && d.Stations == nil && d.Technologies == nil && d.PlacementBlocks == nil
 }
 func (d *deltaFrame) canHoldClock(old *sim.State) bool {
 	if old.EndTick == 0 {
@@ -74,14 +80,14 @@ func (d *deltaScratch) build(old, cur snapshot, base uint64) (*deltaFrame, bool)
 	if base == 0 || old.Phase != "game" || cur.Phase != "game" ||
 		old.Round != cur.Round || old.Code != cur.Code || old.You != cur.You || old.Config != cur.Config ||
 		old.ViewRev != cur.ViewRev || old.Disposition != cur.Disposition ||
-		old.Game == nil || cur.Game == nil {
+		old.Game == nil || cur.Game == nil || (old.Pause == nil) != (cur.Pause == nil) {
 		return nil, false
 	}
 	a, b := old.Game, cur.Game
 	if a.W != b.W || a.H != b.H || a.EndTick != b.EndTick || a.Over != b.Over ||
 		a.Winner != b.Winner || a.Reason != b.Reason || b.Tick < a.Tick ||
-		a.Objective != b.Objective || a.Goal != b.Goal || !slices.Equal(a.Deposits, b.Deposits) ||
-		len(a.Fog) != len(b.Fog) || len(a.Terrain) != len(b.Terrain) {
+		a.Objective != b.Objective || a.Goal != b.Goal || !slices.Equal(a.Deposits, b.Deposits) || !slices.Equal(a.BaseSites, b.BaseSites) ||
+		len(a.Fog) != len(b.Fog) || len(a.Terrain) != len(b.Terrain) || a.Elevation != b.Elevation {
 		return nil, false
 	}
 	// Only the stream goroutine owns this scratch. Encode/flush (or suppress
@@ -98,6 +104,9 @@ func (d *deltaScratch) build(old, cur snapshot, base uint64) (*deltaFrame, bool)
 		Entities: next.Entities[:0], Motion: next.Motion[:0], PackedMotion: next.PackedMotion[:0], RemoveEntities: next.RemoveEntities[:0], EntityOrder: next.EntityOrder[:0],
 		Events: next.Events[:0], RemoveEvents: next.RemoveEvents[:0],
 		Fog: next.Fog[:0], Terrain: next.Terrain[:0],
+	}
+	if old.Pause != nil && *old.Pause != *cur.Pause {
+		next.Pause = cur.Pause
 	}
 	if old.Host != cur.Host {
 		d.host = cur.Host
@@ -116,8 +125,15 @@ func (d *deltaScratch) build(old, cur snapshot, base uint64) (*deltaFrame, bool)
 	if !slices.Equal(a.Stations, b.Stations) {
 		next.Stations = &b.Stations
 	}
+	if a.ForbiddenBuild != b.ForbiddenBuild {
+		next.ForbiddenBuild = &b.ForbiddenBuild
+	}
 	if a.Field != b.Field {
 		next.Field = &b.Field
+	}
+	if (a.IrisConstruction == nil) != (b.IrisConstruction == nil) ||
+		(b.IrisConstruction != nil && *a.IrisConstruction != *b.IrisConstruction) {
+		next.IrisConstruction = &b.IrisConstruction
 	}
 	d.technologies = nil
 	if !slices.Equal(a.Technologies, b.Technologies) {
@@ -126,6 +142,13 @@ func (d *deltaScratch) build(old, cur snapshot, base uint64) (*deltaFrame, bool)
 			d.technologies = []sim.TechState{} // Explicit removal rather than no patch.
 		}
 		next.Technologies = &d.technologies
+	}
+	if !slices.Equal(a.PlacementBlocks, b.PlacementBlocks) {
+		blocks := b.PlacementBlocks
+		if len(blocks) == 0 {
+			blocks = []sim.KnownBlock{}
+		}
+		next.PlacementBlocks = &blocks
 	}
 	next.Fog = diffCells(next.Fog, a.Fog, b.Fog)
 	next.Terrain = diffCells(next.Terrain, a.Terrain, b.Terrain)
@@ -270,13 +293,13 @@ func equalEntity(a, b *sim.Entity) bool {
 }
 
 func equalEntityNonPosition(a, b *sim.Entity) bool {
-	return a.ID == b.ID && a.Owner == b.Owner && a.Kind == b.Kind && a.Shield == b.Shield && a.HP == b.HP && a.MaxHP == b.MaxHP &&
+	return a.ID == b.ID && a.Owner == b.Owner && a.Kind == b.Kind && a.Shield == b.Shield && a.MaxShield == b.MaxShield && a.HP == b.HP && a.MaxHP == b.MaxHP &&
 		a.Cargo == b.Cargo && a.Extracting == b.Extracting && a.Delivered == b.Delivered && a.Receiver == b.Receiver &&
-		a.Build == b.Build && a.Progress == b.Progress && slices.Equal(a.Queue, b.Queue) &&
+		a.AttackRangeOverride == b.AttackRangeOverride && a.AttackDamageOverride == b.AttackDamageOverride && a.BroodParent == b.BroodParent && a.BroodOrderID == b.BroodOrderID && a.BroodKind == b.BroodKind && a.OrphanSec == b.OrphanSec && a.Larvae == b.Larvae && a.LarvaCapacity == b.LarvaCapacity && a.LarvaProgress == b.LarvaProgress && a.Dismantling == b.Dismantling && a.DismantleProgress == b.DismantleProgress && a.Build == b.Build && a.Progress == b.Progress && slices.Equal(a.Queue, b.Queue) &&
 		slices.Equal(a.Produces, b.Produces) && slices.Equal(a.Orders, b.Orders) &&
-		slices.Equal(a.NextOrders, b.NextOrders) && equalValue(a.Rally, b.Rally) && equalValue(a.Patrol, b.Patrol) &&
+		slices.Equal(a.NextOrders, b.NextOrders) && equalValue(a.Plan, b.Plan) && equalValue(a.Rally, b.Rally) && equalValue(a.Patrol, b.Patrol) &&
 		a.Target == b.Target && a.Action == b.Action && a.DX == b.DX && a.DY == b.DY &&
-		a.Mod == b.Mod && a.Morph == b.Morph && a.Linked == b.Linked && a.Moving == b.Moving && a.Cover == b.Cover && a.Holding == b.Holding && a.Reserve == b.Reserve && a.ReserveSec == b.ReserveSec
+		a.Mod == b.Mod && a.Morph == b.Morph && a.MorphTotal == b.MorphTotal && a.MorphOrderID == b.MorphOrderID && a.Linked == b.Linked && a.Moving == b.Moving && a.Cover == b.Cover && a.Holding == b.Holding && a.Reserve == b.Reserve && a.ReserveSec == b.ReserveSec
 }
 
 // X and Y in sim.View already have centicell precision. Compact only when

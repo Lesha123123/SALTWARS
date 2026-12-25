@@ -25,13 +25,16 @@ var starts = [8]vec{
 const maxWorldSize = 178
 
 type world struct {
-	size        int
-	terrain     []byte
-	sightCache  map[int][]uint16
-	starts      [8]vec
-	fixedStarts int
-	passCells   []int
-	passOpen    bool
+	size                      int
+	terrain                   []byte
+	sightCache                map[int][]uint16
+	elevation                 string // optional static, public height/ramp geometry
+	elevLowOpen, elevHighOpen []bool
+	starts                    [8]vec
+	fixedStarts               int
+	passCells                 []int
+	passOpen                  bool
+	contact                   *contactProfile
 }
 
 // These helpers keep the fixed 65-cell coordinates for legacy fixtures.
@@ -225,7 +228,11 @@ func (w *world) openPasses() bool {
 	for _, i := range w.passCells {
 		w.terrain[i] = '.'
 	}
-	clear(w.sightCache)
+	if len(w.elevation) > 0 {
+		w.setElevation(w.elevation)
+	} else {
+		clear(w.sightCache)
+	}
 	return true
 }
 func absInt(x int) int {
@@ -290,12 +297,26 @@ func (w *world) visibleFrom(from, r int) []uint16 {
 	}
 	x, y := w.xy(from)
 	cells := make([]uint16, 0, r*r*2)
-	for cy := max(0, y-r); cy <= min(w.width()-1, y+r); cy++ {
-		for cx := max(0, x-r); cx <= min(w.width()-1, x+r); cx++ {
-			dx, dy := cx-x, cy-y
-			i := w.idx(cx, cy)
-			if dx*dx+dy*dy <= r*r && w.clearRay(from, i) {
-				cells = append(cells, uint16(i))
+	if len(w.elevation) > 0 {
+		ray := w.sightFrom(from)
+		for cy := max(0, y-r); cy <= min(w.width()-1, y+r); cy++ {
+			for cx := max(0, x-r); cx <= min(w.width()-1, x+r); cx++ {
+				dx, dy := cx-x, cy-y
+				i := w.idx(cx, cy)
+				if dx*dx+dy*dy <= r*r && ray(i) {
+					cells = append(cells, uint16(i))
+				}
+			}
+		}
+	} else {
+		// The old flat-map loop remains exact.
+		for cy := max(0, y-r); cy <= min(w.width()-1, y+r); cy++ {
+			for cx := max(0, x-r); cx <= min(w.width()-1, x+r); cx++ {
+				dx, dy := cx-x, cy-y
+				i := w.idx(cx, cy)
+				if dx*dx+dy*dy <= r*r && w.clearRay(from, i) {
+					cells = append(cells, uint16(i))
+				}
 			}
 		}
 	}
@@ -304,6 +325,15 @@ func (w *world) visibleFrom(from, r int) []uint16 {
 }
 
 func (w *world) terrainFits(p vec, r float64) bool {
+	if w.contact != nil {
+		return w.contactFits(p, r, nil)
+	}
+	return w.buildTerrainFits(p, r)
+}
+
+// Construction/fog keep the conservative closed-cell mask. Movement alone
+// may fit into partially occupied cells when its real disk misses rock.
+func (w *world) buildTerrainFits(p vec, r float64) bool {
 	if w.cell(p) < 0 || p.x-r < 0 || p.y-r < 0 || p.x+r >= float64(w.width()) || p.y+r >= float64(w.width()) {
 		return false
 	}

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img"><title>Мартен</title><desc>Клеймо ремонтной бригады: два стальных плеча образуют плавильный зев над янтарным слитком.</desc><defs><linearGradient id="face" x1="0" y1="0" x2=".28" y2="1" gradientUnits="objectBoundingBox"><stop offset="0" stop-color="#FFE2AC"/><stop offset=".43" stop-color="#E6AB62"/><stop offset="1" stop-color="#A56336"/></linearGradient><linearGradient id="facet" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#FFCD83"/><stop offset=".61" stop-color="#E6AB62"/><stop offset="1" stop-color="#A56336"/></linearGradient><linearGradient id="dark" x1="0" y1="0" x2=".55" y2="1"><stop stop-color="#A56336"/><stop offset="1" stop-color="#553622"/></linearGradient></defs><g transform="translate(128 128) scale(0.92 0.92) translate(-128 -128)"><!-- Broad forged M with inward-facing furnace shoulders and a heavy plinth; no borrowed heraldic crest. -->
+<path fill="url(#dark)" d="M27 67 83 35 128 94 173 35 229 67 229 186 182 218 182 126 128 187 74 126 74 218 27 186Z"/>
+<path fill="url(#face)" d="M30 64 79 38 128 106 177 38 226 64 226 174 185 207 185 111 128 176 71 111 71 207 30 174Z"/>
+<path fill="#FFE3A6" opacity=".8" d="M30 64 79 38 84 47 43 70 43 167 30 174Z M177 38 226 64 213 71 172 48Z"/>
+<path fill="#86512F" opacity=".78" d="M226 64v110l-41 33v-19l26-23V72Z M79 38l49 68-13 9-44-57Z M185 111l-57 65v-19l44-51Z"/>
+<!-- The free inner wedge recalls a hot ingot, not an attached star or machinery. -->
+<path fill="#A56535" d="M89 183 128 207 167 183 167 201 128 231 89 201Z"/>
+<path fill="url(#facet)" d="M95 179 128 200 161 179 161 195 128 219 95 195Z"/>
+<path fill="#FFE6B5" d="M95 179 128 200 161 179 161 186 128 207 95 186Z"/>
+<path fill="#FFF2D0" d="M119 130h18l-9 12Z"/>
+</g></svg>

@@ -19,7 +19,19 @@ export function crest(faction,size=24){
  if(!id)return '';
  return `<svg class="fc-crest" data-house="${id}" aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="${crests[id]}"/></svg>`;
 }
-export function hullPortrait(kind,faction,mod){
+// Live Standard boards use the same public width discriminator as the match
+// HUD. Classic is 65/77/89; current fixed Standard boards are 154/178.
+// Historic Expanded frames have no independent ruleset bit in the wire.
+const standardEvolutionSlots={uterus:['depot',0],ridge:['tower',1],stinger:['tower',2],overgrowth:['node',3],queen:['hq',4],hatch:['yard',5],flesh:['yard',6]};
+export const standardVisualBoard=width=>Number.isSafeInteger(width)&&width>89;
+export function standardEvolutionSlot(faction,kind,mod,width){
+ if(faction!=='bastion'||!standardVisualBoard(width)||!Object.hasOwn(standardEvolutionSlots,mod))return -1;
+ const [parent,cell]=standardEvolutionSlots[mod];return kind===parent?cell:-1;
+}
+export function hullPortrait(kind,faction,mod,boardWidth){
+ const modern=standardEvolutionSlot(faction,kind,mod,boardWidth);
+ if(modern>=0)return `<span aria-hidden="true" class="fc-portrait fc-standard-evolution" style="background-position:${modern%4*100/3}% ${Math.floor(modern/4)*100}%"></span>`;
+ if(standardVisualBoard(boardWidth)&&faction==='bastion'&&kind==='bastion_carrier')return '<span aria-hidden="true" class="fc-portrait fc-ostov-carrier"></span>';
  const stage=['mother','queen','hatch','flesh','glut','stomach','acid','spike','fungus','nerve'].indexOf(mod);
  if(stage>=0)return `<span class="fc-portrait fc-growth" style="background-position:${stage%4*100/3}% ${Math.floor(stage/4)*100/3}%"></span>`;
  const k=['hq','yard','depot','tower','node','lab'].indexOf(kind),f=['forge','drift','prism','bastion'].indexOf(faction),u=['rocket','star','borer','nurse'].indexOf(kind);

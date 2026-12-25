@@ -33,7 +33,7 @@ func (g *Game) commandPatrol(p *playerState, selected []*actor, requested vec) e
 		}
 		slots[n] = formationSlot{b, e.spec.Radius}
 		n++
-		applyManual(e, false, "patrol", b, 0)
+		g.applyManual(e, false, "patrol", b, 0)
 		e.ord.patrol = patrolPlan{a: a, b: b, until: g.tick + 180*Hz}
 	}
 	if n == 0 {

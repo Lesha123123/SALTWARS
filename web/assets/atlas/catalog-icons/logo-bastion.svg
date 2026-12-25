@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img"><title>Остов</title><desc>Три сросшихся хитиновых сегмента колонии вокруг зародыша; асимметричный живой знак.</desc><defs><linearGradient id="face" x1="0" y1="0" x2=".28" y2="1" gradientUnits="objectBoundingBox"><stop offset="0" stop-color="#F4EDB8"/><stop offset=".43" stop-color="#B9D47D"/><stop offset="1" stop-color="#769A50"/></linearGradient><linearGradient id="facet" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#DCE7A2"/><stop offset=".61" stop-color="#B9D47D"/><stop offset="1" stop-color="#769A50"/></linearGradient><linearGradient id="dark" x1="0" y1="0" x2=".55" y2="1"><stop stop-color="#769A50"/><stop offset="1" stop-color="#344E2D"/></linearGradient></defs><g transform="translate(128 128) scale(0.87 0.87) translate(-128 -128)"><!-- Compact asymmetric three-plate living knot, no centred crystal or embracing wings. -->
+<path fill="url(#dark)" d="M37 78C41 49 69 25 100 19c29-6 55 4 72 24 28-2 47 14 58 37 14 30 3 65-19 83 2 28-15 53-40 67-30 17-70 7-88-18-28 1-52-14-63-38C7 146 16 111 37 95Z"/>
+<!-- Upper foremost carapace, broad organic bend rather than a bilateral shield. -->
+<path fill="url(#face)" d="M40 77C45 49 72 27 102 23c27-4 53 6 68 25 11 15 13 29 9 44-18-10-37-15-58-9-18 5-30 15-42 28-21-6-38-17-39-34Z"/>
+<path fill="#E4E9A5" d="M40 77C45 49 72 27 102 23c27-4 53 6 68 25-16-13-41-19-64-15C77 39 52 57 40 77Z"/>
+<path fill="#6F9550" d="M79 111c12-13 24-23 42-28 21-6 40-1 58 9l-7 9c-21-10-35-9-49-5-17 5-26 13-34 25Z"/>
+<!-- The right shell flows downwards around the colony and ends in a short hook. -->
+<path fill="url(#facet)" d="M173 49C194 45 216 59 227 81c13 28 3 60-18 78-15 12-36 19-58 11 15-16 30-35 33-55 3-24-1-45-11-66Z"/>
+<path fill="#D9E49A" d="M173 49C194 45 216 59 227 81c8 17 7 36 2 48-1-17-5-32-14-44-11-14-26-26-42-36Z"/>
+<path fill="#547944" d="M209 159c-15 12-36 19-58 11l8-10c20 4 36-4 50-16l7-9c2 6 0 15-7 24Z"/>
+<!-- Bigger lower-left plate sits asymmetrically across both; return curl leaves a
+   strong visible three-way dark interruption. Two small ridges show chitin. -->
+<path fill="url(#face)" d="M78 119C56 112 39 119 28 138c-13 23 4 52 25 64 10 5 22 8 34 6 16 24 52 32 80 17 25-13 40-35 38-54-18 13-37 18-56 10-18-8-33-23-44-40-8-11-15-18-27-22Z"/>
+<path fill="#E4E9A5" d="M78 119C56 112 39 119 28 138c-13 23 4 52 25 64-15-13-22-29-18-45 5-19 21-31 43-38Z"/>
+<path fill="#638747" d="M87 208c16 24 52 32 80 17 22-12 37-30 38-47-10 18-29 31-49 37-28 7-51 3-69-7Z"/>
+<path fill="#6F9653" d="M53 145Q64 157 83 157l9 15Q64 172 49 158Z M100 189Q115 202 142 201l-5 9q-24 0-40-13Z"/>
+<!-- An organic germinal node in the three-way intersection, a distinct
+   asymmetric warm center rather than a separate diamond/sign. -->
+<path fill="#E8EDB0" d="M112 110C124 99 142 97 154 105c11 9 11 25-1 39-12 14-28 14-40 3-13-12-13-25-1-37Z"/>
+<path fill="#86A65C" d="M112 110C124 99 142 97 154 105c10 8 11 19 6 29-8-16-28-25-48-24Z"/>
+<path fill="#D3E5A0" d="M122 114Q134 111 145 121l-3 15-14 3-10-12Z"/>
+</g></svg>

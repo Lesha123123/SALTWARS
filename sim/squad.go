@@ -4,7 +4,7 @@ import "math"
 
 func frontline(u *actor) bool { return u.Kind == "bulwark" || u.Kind == "heavy" }
 func fighter(u *actor) bool {
-	return u != nil && u.HP > 0 && u.spec.Speed > 0 && u.spec.Damage > 0 && u.Kind != "worker"
+	return u != nil && u.assemblyYard == 0 && u.HP > 0 && u.spec.Speed > 0 && u.spec.Damage > 0 && u.Kind != "worker"
 }
 func (g *Game) leader(u *actor, units []*actor) *actor {
 	var best *actor
@@ -86,22 +86,35 @@ func (g *Game) followLine(u *actor) bool {
 // Short idle pursuit is bounded by the initial guard position. Explicit hold,
 // mining, construction and queued orders always take precedence.
 func (g *Game) guardStep(u *actor) {
-	if !fighter(u) || u.Kind == "suppressor" || !g.standard {
+	if !g.standard || g.autoPursuitRadius(u) == 0 || len(u.nextOrders) > 0 {
 		return
 	}
 	o := &u.ord
-	if o.watch == 0 {
-		o.anchor = pos(u)
-	}
-	t := g.bestEnemy(u, u.spec.Range+2.25)
-	if t == nil || g.canFireAt(u, t) || distance(pos(u), o.anchor) >= 2.5 {
-		if t == nil && o.watch != 0 {
-			if g.walk(u, o.anchor) || o.failed >= maxPlanRetries {
-				u.ord = order{}
-			}
+	if o.guardReturning {
+		if g.walk(u, o.anchor) || o.failed >= maxPlanRetries {
+			u.ord = order{}
 		}
 		return
 	}
-	o.watch = t.ID
-	g.walkTo(u, pos(t), fireDistance(u, t, u.spec.Range))
+	valid := u.guardTarget != 0
+	if o.watch != 0 && (!valid || distance(pos(u), o.anchor) >= g.autoLeash(u) && !u.guardCanFire || o.chaseTicks >= 36 && !u.guardCanFire) {
+		o.guardReturning = true
+		resetRoute(o)
+		return
+	}
+	if !valid || u.guardCanFire {
+		if u.guardCanFire {
+			o.chaseTicks = 0
+		}
+		return
+	}
+	if o.watch == 0 {
+		o.anchor = pos(u)
+	}
+	if o.watch != u.guardTarget {
+		resetRoute(o)
+	}
+	o.watch = u.guardTarget
+	o.chaseTicks++
+	g.walkTo(u, u.guardPoint, u.guardFireRange)
 }

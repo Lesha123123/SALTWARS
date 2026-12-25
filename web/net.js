@@ -1,4 +1,4 @@
-import {takeMetric,delay} from './metrics.js';
+import {takeMetric,takeMetrics,delay,observeLocalSnapshot,observeLocalPulse,observeLocalRTT} from './metrics.js';
 const key = 'contour-session-v1';
 const recoveryKey = 'contour-recovery-v2';
 const validToken = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);
@@ -84,6 +84,10 @@ function saveToken(value) {
   }
 }
 
+export function validElevation(g){
+ const e=g?.elevation;
+ return e===undefined || typeof e==='string'&&Number.isSafeInteger(g.w)&&Number.isSafeInteger(g.h)&&g.w>0&&g.w<=178&&g.h===g.w&&e.length===g.w*g.h&&!/[^lhrc]/.test(e);
+}
 function revision(snap) {
   const view = snap?.viewRev ?? 0;
   if (!Number.isSafeInteger(view) || view < 0) corrupt();
@@ -130,11 +134,11 @@ async function parseResponse(res) {
   try {
     payload = await res.json();
   } catch {
-    throw new NetError('Сервер вернул непонятный ответ. Проверьте адрес и повторите.', res.status);
+    throw new NetError('Ответ сервера не удалось прочитать. Проверьте адрес и повторите попытку.', res.status);
   }
   if (!res.ok) {
     const problem = typeof payload?.error === 'string' && payload.error;
-    const error = new NetError(problem || 'Локальный сервер отклонил запрос.', res.status);
+    const error = new NetError(problem || 'Сервер игры отклонил действие.', res.status);
     if (problem && rejectedStatuses.has(res.status) &&
         /^application\/json(?:\s*;|\s*$)/i.test(res.headers.get('Content-Type') || '')) {
       error.serverRejected = true;
@@ -162,7 +166,7 @@ async function request(path, { auth = '', body, round, signal } = {}) {
   } catch (error) {
     if (error instanceof NetError) throw error;
     if (ctrl.signal.aborted) {
-      throw new NetError('Сервер слишком долго не отвечает. Проверьте соединение и повторите.');
+      throw new NetError('Сервер долго не отвечает. Проверьте соединение и попробуйте снова.');
     }
     throw new NetError('Нет связи с сервером игры. Проверьте адрес и локальную сеть.');
   } finally {
@@ -181,8 +185,9 @@ export async function enter({ name, code = '' }) {
   if (!validToken(reply?.token) || !validCode(reply.snapshot?.code)) {
     throw new NetError('Не удалось получить место в комнате.');
   }
-  if (attempt !== latestLogin) throw new NetError('Уже начат другой вход в комнату.');
+  if (attempt !== latestLogin) throw new NetError('Вход в комнату уже выполняется.');
   stopWatch?.();
+  if(!validElevation(reply.snapshot.game))corrupt();
   saveToken(reply.token);
   observeRound(reply.snapshot);
   rememberRecovery(reply.token, reply.snapshot);
@@ -224,9 +229,10 @@ export async function recover(inviteCode = '') {
   if (snapshot?.code !== saved.code || !Array.isArray(snapshot.players) ||
       !Number.isSafeInteger(snapshot.round) || snapshot.round < 0 ||
       !Number.isSafeInteger(snapshot.you) || !snapshot.players.some(p => p?.id === snapshot.you)) {
-    throw new NetError('Не удалось подтвердить место в сохранённой комнате.');
+    throw new NetError('Не удалось восстановить участие в сохранённой комнате.');
   }
   revision(snapshot);
+  if(!validElevation(snapshot.game))corrupt();
   saveToken(saved.token);
   observeRound(snapshot);
   return snapshot;
@@ -239,6 +245,7 @@ export async function resume() {
     const snapshot = await request('/api/resume', { auth: own });
     if (token !== own) return null;
     if (olderView(snapshot)) return observed?.snap ?? null;
+    if(!validElevation(snapshot.game))corrupt();
     observeRound(snapshot);
     return snapshot;
   } catch (error) {
@@ -262,9 +269,9 @@ export async function send(cmd, expectedRound = seenRound) {
 export async function disposition(choice) {
   const own = token;
   const round = seenRound;
-  if (!own || !Number.isSafeInteger(round)) throw new NetError('Дождитесь снимка текущего раунда.');
+  if (!own || !Number.isSafeInteger(round)) throw new NetError('Дождитесь обновления матча.');
   if (choice !== 'watch' && choice !== 'lobby' && choice !== 'leave') {
-    throw new NetError('Неизвестный выбор после поражения.');
+    throw new NetError('Не удалось выполнить выбранное действие после поражения.');
   }
   let reply;
   try {
@@ -313,7 +320,7 @@ export async function leave() {
 }
 
 function corrupt() {
-  throw new NetError('Не совпала база снимка. Переподключаемся…');
+  throw new NetError('Данные матча устарели. Восстанавливаем соединение…');
 }
 
 function patchedText(previous, patches, alphabet) {
@@ -471,6 +478,17 @@ function unpackMotion(old, packed) {
   return motion;
 }
 
+function validBaseSites(game){
+  const sites=game?.baseSites;
+  return sites===undefined||Array.isArray(sites)&&sites.length<=32&&sites.every(p=>p&&Object.keys(p).length===2&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.x>=0&&p.x<game.w&&p.y>=0&&p.y<game.h);
+}
+
+function validPause(p) {
+  return !!p && typeof p.paused==='boolean' && typeof p.eligible==='boolean' && typeof p.voted==='boolean' &&
+    Number.isSafeInteger(p.rev)&&p.rev>0 && Number.isSafeInteger(p.votes)&&p.votes>=0&&p.votes<=8 &&
+    Number.isSafeInteger(p.required)&&p.required>=0&&p.required<=6 && (!p.voted||p.eligible) && (p.required>0||p.votes===0&&!p.eligible);
+}
+
 function applyDelta(previous, seq, d, motion, packedMotion, packedCells) {
   if (!previous || previous.phase !== 'game' || !previous.game || !d ||
       (!motion && d.m !== undefined) || (d.q !== undefined && (!packedMotion || d.m !== undefined)) ||
@@ -479,6 +497,7 @@ function applyDelta(previous, seq, d, motion, packedMotion, packedCells) {
       !Number.isSafeInteger(d.base) || d.base !== seq || d.seq !== seq+1 ||
       (d.v ?? 0) !== revision(previous) ||
       !Number.isSafeInteger(d.t) || d.t < previous.game.tick) corrupt();
+  if(d.pv!==undefined&&(!validPause(d.pv)||!previous.pause||d.pv.rev<previous.pause.rev))corrupt();
   if (d.h !== undefined && (!Number.isSafeInteger(d.h) || d.h < 0 || d.h > 8)) corrupt();
   if ((d.p !== undefined && (!Array.isArray(d.p) || d.p.length > 8)) ||
       (d.s !== undefined && (!Array.isArray(d.s) || d.s.length > 8))) corrupt();
@@ -497,6 +516,29 @@ function applyDelta(previous, seq, d, motion, packedMotion, packedCells) {
     game.stations = d.st;
   }
   if(d.fld!==undefined){if(typeof d.fld!=='string')corrupt();if(d.fld)game.field=d.fld;else delete game.field;}
+  if(d.ic!==undefined){
+    // Omitted is unchanged, null explicitly removes prior private status. A
+    // count may only be introduced/changed in the active owner’s Iris view.
+    if(d.ic===null){
+      if(!old.irisConstruction)corrupt();
+      delete game.irisConstruction;
+    }else{
+      const seat=(d.p??previous.players)?.find(p=>p?.id===previous.you);
+      const score=game.scores?.find(p=>p?.id===previous.you);
+      if(seat?.faction!=='prism'||score?.out!==false||previous.disposition==='watching'||!d.ic||!Number.isSafeInteger(d.ic.workers)||!Number.isSafeInteger(d.ic.sites)||d.ic.workers<0||d.ic.sites<0||d.ic.workers>old.w*old.h||d.ic.sites>old.w*old.h)corrupt();
+      game.irisConstruction={workers:d.ic.workers,sites:d.ic.sites};
+    }
+  }
+  if(d.fb!==undefined){
+   if(typeof d.fb!=='string'||!/^([0-9]+,[0-9]+;)*$/.test(d.fb))corrupt();
+   let end=0;
+   for(const run of d.fb.split(';')){if(!run)continue;const [start,len]=run.split(',').map(Number);if(!Number.isSafeInteger(start)||!Number.isSafeInteger(len)||start<end||len<=0||start+len>old.w*old.h)corrupt();end=start+len;}
+   if(d.fb)game.forbiddenBuild=d.fb;else delete game.forbiddenBuild;
+  }
+  if(d.pb!==undefined){
+   if(!Array.isArray(d.pb)||!d.pb.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)&&Number.isFinite(p.radius)&&p.radius>0))corrupt();
+   if(d.pb.length)game.placementBlocks=d.pb;else delete game.placementBlocks;
+  }
   if (d.te !== undefined) {
     if (!Array.isArray(d.te) || d.te.length > 32) corrupt();
     if (d.te.length) game.technologies = d.te;
@@ -507,7 +549,7 @@ function applyDelta(previous, seq, d, motion, packedMotion, packedCells) {
         !d.r.every(v => Number.isSafeInteger(v) && v >= 0)) corrupt();
     [game.ore,game.pop,game.cap] = d.r;
   }
-  return { ...previous, players: d.p ?? previous.players, host: d.h ?? previous.host, game };
+  return { ...previous, ...(d.pv===undefined?{}:{pause:d.pv}), players: d.p ?? previous.players, host: d.h ?? previous.host, game };
 }
 
 // The replay player receives one authorised offline block, never the live
@@ -530,7 +572,7 @@ export async function replayBlock(manifest,part,signal) {
     if(!i&&!f.full || final&&!f.full) corrupt();
     const frame=f.full??applyDelta(last,i,f.delta,true,true,true);
     const g=frame?.game;
-    if(!g||frame.code!==''||frame.you!==manifest.you||frame.round!==manifest.round||
+    if(!g||!validBaseSites(g)||frame.code!==''||frame.you!==manifest.you||frame.round!==manifest.round||
        frame.config?.map!==manifest.config.map||frame.phase!==(final?'over':'game')||!!g.over!==final||
        !Array.isArray(frame.players)||frame.players.length<2||frame.players.length>8||
        !Number.isSafeInteger(g.tick)||g.tick<0||g.tick>manifest.ticks||
@@ -538,6 +580,7 @@ export async function replayBlock(manifest,part,signal) {
        typeof g.fog!=='string'||g.fog.length!==g.w*g.h||/[^012]/.test(g.fog)||
        typeof g.terrain!=='string'||g.terrain.length!==g.w*g.h||/[^.#?]/.test(g.terrain)||
        !Array.isArray(g.entities)||!Array.isArray(g.events)||!Array.isArray(g.scores)||
+       (f.full&&!validElevation(g))||(last&&last.game.elevation!==g.elevation)||
        (last&&(!final?g.tick!==last.game.tick+2:g.tick<last.game.tick||g.tick>last.game.tick+2))||
        (!final&&g.tick!==(block.first+i)*2)||(final&&g.tick!==manifest.ticks)) corrupt();
     last=frame;
@@ -569,7 +612,7 @@ export function decodeArenaReplayBlock(manifest,block,body){
          frame.config?.objective!=='skirmish'||frame.config?.map!==manifest.config.map||frame.phase!==(g.over?'over':'game')||
          !!g.over!==(mark?.kind==='finish')||!Array.isArray(frame.players)||frame.players.length!==expectedSeats||
          !Number.isSafeInteger(g.tick)||g.tick<0||g.tick>500||at!==times[chapter.frame]+100*g.tick||
-         g.w!==size||g.h!==size||typeof g.fog!=='string'||g.fog.length!==size*size||/[^012]/.test(g.fog)||
+         g.w!==size||g.h!==size||g.elevation!==undefined||typeof g.fog!=='string'||g.fog.length!==size*size||/[^012]/.test(g.fog)||
          typeof g.terrain!=='string'||g.terrain.length!==size*size||/[^.#?]/.test(g.terrain)||
          !Array.isArray(g.entities)||!Array.isArray(g.events)||!Array.isArray(g.scores)||
          (last&&was===chapter.fight&&(!mark?g.tick!==last.game.tick+2:g.tick<last.game.tick||g.tick>last.game.tick+2)))corrupt();
@@ -641,10 +684,11 @@ export function watch(onSnapshot, onStatus = () => {}) {
       const response = await fetch('/api/events', params);
       if (!response.ok) await parseResponse(response);
       if (!response.body || !response.headers.get('Content-Type')?.startsWith('text/event-stream')) {
-        throw new NetError('Снимки игры не поступают с сервера.');
+        throw new NetError('Сервер перестал присылать данные матча.');
       }
 
       const lease = response.headers.get('X-Contour-Lease');
+      const metricBatch = response.headers.get('X-Contour-Metric-Batch') === '1';
       const deltas = response.headers.get('X-Contour-Delta') === '1';
       const motion = deltas && response.headers.get('X-Contour-Motion') === '1';
       const packedMotion = motion && response.headers.get('X-Contour-Packed-Motion') === '1';
@@ -661,9 +705,10 @@ export function watch(onSnapshot, onStatus = () => {}) {
         const pulseParams = options(own, ctrl.signal);
         pulseParams.method = 'POST';
         pulseParams.headers['Content-Type'] = 'application/json';
-        pulseParams.body = JSON.stringify({ lease, metric:takeMetric(now) });
+        pulseParams.body = JSON.stringify(metricBatch ? { lease, metrics:takeMetrics(now) } : { lease, metric:takeMetric(now) });
+        const localReceipt = observeLocalPulse(previous,pulseParams.body);
         fetch('/api/pulse', pulseParams)
-          .then(reply => { if (reply.status !== 204) ctrl.abort(); else delay(performance.now()-now); })
+          .then(reply => { if (reply.status !== 204) ctrl.abort(); else {const elapsed=performance.now()-now;delay(elapsed);observeLocalRTT(localReceipt,elapsed);} })
           .catch(() => ctrl.abort())
           .finally(() => { pulseBusy = false; });
       }
@@ -681,27 +726,30 @@ export function watch(onSnapshot, onStatus = () => {}) {
         let divider;
         while ((divider = pending.indexOf('\n\n')) !== -1) {
           if (stopped || own !== token || attempt !== ctrl || ctrl.signal.aborted) break;
-          if (divider > maxFrame) throw new NetError('Повреждён снимок игры.');
+          if (divider > maxFrame) throw new NetError('Не удалось прочитать данные матча.');
           const frame = pending.slice(0, divider);
           pending = pending.slice(divider + 2);
           const fullPrefix = 'event: snapshot\ndata: ';
           const diffPrefix = 'event: delta\ndata: ';
           const full = frame.startsWith(fullPrefix);
-          let snap;
+          let snap,payloadJSON;
           if (full) {
-            snap = JSON.parse(frame.slice(fullPrefix.length));
+            payloadJSON=frame.slice(fullPrefix.length);
+            snap = JSON.parse(payloadJSON);
             if (!snap || typeof snap.code !== 'string' || !Array.isArray(snap.players) ||
                 !Number.isSafeInteger(snap.round) || snap.round < 0) {
-              throw new NetError('Повреждён снимок игры.');
+              throw new NetError('Не удалось прочитать данные матча.');
             }
             revision(snap);
+            if((snap.pause!==undefined&&!validPause(snap.pause))||!validBaseSites(snap.game)||!validElevation(snap.game))corrupt();
             if (olderView(snap) && previous && !olderView(previous)) continue;
             if (previous && snap.round === previous.round && revision(snap) === revision(previous) &&
                 snap.game && previous.game && snap.game.tick < previous.game.tick) corrupt();
             seq = 1;
           } else if (frame.startsWith(diffPrefix)) {
             if (!deltas) corrupt();
-            const patch = JSON.parse(frame.slice(diffPrefix.length));
+            payloadJSON=frame.slice(diffPrefix.length);
+            const patch = JSON.parse(payloadJSON);
             const version = patch?.v ?? 0;
             if (previous && Number.isSafeInteger(version) && version < revision(previous)) continue;
             snap = applyDelta(previous, seq, patch, motion, packedMotion, packedCells);
@@ -716,11 +764,12 @@ export function watch(onSnapshot, onStatus = () => {}) {
           backoff = 250;
           report(true, '', 'connected');
           if (!stopped) {
+            observeLocalSnapshot(snap,payloadJSON);
             reportSnapshot(snap, full, seq);
             onSnapshot(snap);
           }
         }
-        if (pending.length > maxFrame) throw new NetError('Повреждён поток игры.');
+        if (pending.length > maxFrame) throw new NetError('Не удалось прочитать данные соединения с матчем.');
         if (stopped) return;
       }
     } catch (error) {

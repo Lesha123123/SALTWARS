@@ -44,18 +44,21 @@ type publicSeat struct {
 }
 
 type snapshot struct {
-	Code        string        `json:"code"`
-	Host        int           `json:"host"`
-	You         int           `json:"you"`
-	Round       uint64        `json:"round"`
-	ReadyRev    uint64        `json:"readyRev,omitempty"`
-	ViewRev     uint64        `json:"viewRev,omitempty"`
-	Disposition string        `json:"disposition,omitempty"`
-	Phase       string        `json:"phase"`
-	Config      lobbyConfig   `json:"config"`
-	Players     []publicSeat  `json:"players"`
-	Game        *sim.State    `json:"game,omitempty"`
-	Skirmish    *skirmishView `json:"skirmish,omitempty"`
+	Code         string            `json:"code"`
+	Host         int               `json:"host"`
+	You          int               `json:"you"`
+	Round        uint64            `json:"round"`
+	ReadyRev     uint64            `json:"readyRev,omitempty"`
+	ViewRev      uint64            `json:"viewRev,omitempty"`
+	Disposition  string            `json:"disposition,omitempty"`
+	Phase        string            `json:"phase"`
+	Config       lobbyConfig       `json:"config"`
+	Players      []publicSeat      `json:"players"`
+	Game         *sim.State        `json:"game,omitempty"`
+	Pause        *pauseView        `json:"pause,omitempty"`
+	Skirmish     *skirmishView     `json:"skirmish,omitempty"`
+	metricTiming *liveMetricTiming // private delivery metadata; never encoded
+	metricQueued time.Time
 }
 
 type feed struct {
@@ -67,6 +70,7 @@ type feed struct {
 
 type seat struct {
 	lastMetric                 time.Time
+	metricFeed                 *feed
 	matchFaction               string
 	identified                 uint16
 	player                     sim.Player
@@ -104,6 +108,7 @@ type room struct {
 	abandonedAt time.Time
 	idleMatchAt time.Time
 	idlePaused  bool
+	pause       lanPause
 	replay      *replayStore
 	replayLast  int
 }
@@ -178,6 +183,12 @@ func (h *hub) advance(now time.Time) {
 		case skirmishPickPhase:
 			dirty = r.advanceArenaPick(now) || dirty
 		case "game":
+			if r.pause.paused {
+				// Presence/leases and publication stay live; no simulation tick,
+				// timers, production, commands, bots or replay samples advance.
+				dirty = r.syncPausePresence() || dirty
+				break
+			}
 			if r.config.Objective == "elimination" && !r.hasOnlineHuman() {
 				if r.idleMatchAt.IsZero() {
 					r.idleMatchAt = now
@@ -387,7 +398,7 @@ func (r *room) privateRoster(s *snapshot, p *seat) {
 func (r *room) forPlayer(id int, players []publicSeat) (s snapshot) {
 	s = snapshot{
 		Code: r.code, Host: r.host, You: id, Round: r.round, Phase: r.phase, Config: r.config, Players: players,
-		Skirmish: r.skirmishView(id),
+		Skirmish: r.skirmishView(id), Pause: r.pauseFor(id),
 	}
 	p := r.at(id)
 	defer r.privateRoster(&s, p)
@@ -401,6 +412,7 @@ func (r *room) forPlayer(id int, players []publicSeat) (s snapshot) {
 				s.Disposition = "defeated"
 			}
 			if s.Disposition == "waiting" {
+				s.Pause = nil
 				s.Phase = "lobby"
 				return s
 			}
@@ -440,6 +452,7 @@ func (r *room) updateGameStatus() bool {
 	if r.game.Ended() {
 		r.finishReport(true)
 		r.phase = "over"
+		r.pause = lanPause{}
 		r.resetPerspectives(false)
 		return true
 	}
@@ -455,6 +468,12 @@ func (r *room) updateGameStatus() bool {
 }
 
 func (r *room) publish() {
+	r.syncPausePresence()
+	var profile *liveMetricTiming
+	var started time.Time
+	if r.report != nil && r.report.profile != nil && r.phase == "game" {
+		profile, started = r.report.profile, time.Now()
+	}
 	var players []publicSeat
 	capture, final := r.replayFrame()
 	arenaCapture := r.recordArenaSample()
@@ -469,7 +488,13 @@ func (r *room) publish() {
 			}
 			s = r.forPlayer(p.player.ID, players)
 			for f := range p.feeds {
-				putLatest(f, s)
+				if profile != nil && s.Game != nil && f == p.metricFeed && started.Sub(p.lastMetric) < 7*time.Second {
+					delivery := s
+					delivery.metricTiming, delivery.metricQueued = profile, time.Now()
+					putLatest(f, delivery)
+				} else {
+					putLatest(f, s)
+				}
 			}
 		}
 		if capture && p.replayOpen != nil {
@@ -477,6 +502,9 @@ func (r *room) publish() {
 		} else if arenaCapture && p.replayOpen != nil {
 			r.recordArenaView(p, s, "")
 		}
+	}
+	if profile != nil {
+		profile.publish.observe(started)
 	}
 }
 
@@ -487,7 +515,10 @@ func putLatest(f *feed, s snapshot) {
 	default:
 	}
 	select {
-	case <-f.snapshots:
+	case old := <-f.snapshots:
+		if old.metricTiming != nil {
+			old.metricTiming.replaced.Add(1)
+		}
 	default:
 	}
 	select {
@@ -531,7 +562,8 @@ func (h *hub) watch(token string, now time.Time, withLease bool) (*feed, error) 
 	// awaken an abandoned no-timer match. It sees the frozen tick first.
 	p.room.idleMatchAt = time.Time{}
 	p.room.idlePaused = false
-	if p.room.electHost(now) || !wasOnline {
+	pauseChanged := p.room.syncPausePresence()
+	if p.room.electHost(now) || !wasOnline || pauseChanged {
 		p.room.publish()
 	} else {
 		putLatest(f, p.room.forPlayer(p.player.ID, p.room.players()))
@@ -557,6 +589,9 @@ func (h *hub) unwatch(token string, f *feed, now time.Time) {
 func (h *hub) removeFeed(p *seat, f *feed, now time.Time) bool {
 	close(f.done)
 	delete(p.feeds, f)
+	if p.metricFeed == f {
+		p.metricFeed = nil
+	}
 	h.feeds--
 	if len(p.feeds) == 0 {
 		p.online = false
@@ -568,6 +603,14 @@ func (h *hub) removeFeed(p *seat, f *feed, now time.Time) bool {
 }
 
 func (h *hub) pulse(token, lease string, now time.Time, metrics ...*frameMetric) error {
+	var batch []frameMetric
+	if len(metrics) > 0 && metrics[0] != nil {
+		batch = []frameMetric{*metrics[0]}
+	}
+	return h.pulseBatch(token, lease, now, batch)
+}
+
+func (h *hub) pulseBatch(token, lease string, now time.Time, batch []frameMetric) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	p := h.sessions[token]
@@ -576,9 +619,7 @@ func (h *hub) pulse(token, lease string, now time.Time, metrics ...*frameMetric)
 	}
 	for f := range p.feeds {
 		if f.lease != "" && f.lease == lease && now.Before(f.expires) {
-			if len(metrics) > 0 && metrics[0] != nil {
-				p.room.measure(p, *metrics[0], now)
-			}
+			p.room.measureBatch(p, f, batch, now)
 			e := now.Add(leasePeriod)
 			if e.After(f.expires) {
 				f.expires = e
@@ -586,7 +627,7 @@ func (h *hub) pulse(token, lease string, now time.Time, metrics ...*frameMetric)
 			return nil
 		}
 	}
-	return issue(409, "Поток нужно переподключить.")
+	return issue(409, "Необходимо восстановить соединение с матчем.")
 }
 
 type sessionReply struct {
@@ -718,7 +759,7 @@ func (h *hub) enter(name, code string, now time.Time) (sessionReply, error) {
 	}
 	for _, existing := range r.seats {
 		if existing != nil && strings.EqualFold(existing.player.Name, name) {
-			return sessionReply{}, issue(409, "В комнате уже занято это имя. Чтобы вернуться на своё место, откройте исходную вкладку.")
+			return sessionReply{}, issue(409, "Игрок с таким именем уже в комнате. Если это вы, откройте исходную вкладку.")
 		}
 	}
 	token := randomToken()
@@ -727,7 +768,7 @@ func (h *hub) enter(name, code string, now time.Time) (sessionReply, error) {
 	}
 	p := &seat{
 		player: sim.Player{
-			ID: id, Name: name, Faction: defaultOption(h.rules.Factions, "forge"), Team: r.newTeam(id),
+			ID: id, Name: name, Faction: defaultOption(h.rules.Factions, "forge"), Team: r.newTeam(id), Color: r.nextPlayerColor(id),
 		},
 		room: r, token: token, feeds: make(map[*feed]struct{}), online: true, warmUntil: now.Add(warmPeriod),
 	}
@@ -775,6 +816,9 @@ func (h *hub) leave(token string, now time.Time, clientRound *uint64) error {
 	}
 	if (p.room.skirmish != nil && clientRound == nil) || (clientRound != nil && *clientRound != p.room.round) {
 		return issue(409, "За это время начался новый раунд. Подтвердите выход ещё раз.")
+	}
+	if p.room.pause.paused && p.room.game != nil && !p.room.game.IsOut(p.player.ID) {
+		return issue(409, "Матч на паузе. Чтобы сохранить место, закройте вкладку; для выхода сначала продолжите матч.")
 	}
 	h.leaveSeat(p, now)
 	return nil
@@ -833,10 +877,10 @@ func (h *hub) disposition(token string, round uint64, choice string, now time.Ti
 	}
 	r := p.room
 	if r.round != round || r.phase != "game" || r.game == nil || r.game.Ended() {
-		return dispositionReply{}, issue(409, "Раунд уже изменился. Дождитесь актуального снимка.")
+		return dispositionReply{}, issue(409, "Начался другой раунд. Дождитесь обновления матча.")
 	}
 	if !r.game.IsOut(p.player.ID) {
-		return dispositionReply{}, issue(409, "Выбор доступен после подтверждённого поражения.")
+		return dispositionReply{}, issue(409, "Вы сможете выбрать следующее действие, когда ваше поражение будет подтверждено.")
 	}
 	var next string
 	switch choice {
@@ -862,6 +906,8 @@ func (h *hub) disposition(token string, round uint64, choice string, now time.Ti
 }
 
 type wireCommand struct {
+	Color       string          `json:"color,omitempty"`
+	PauseRev    *uint64         `json:"pauseRev,omitempty"`
 	SignalTick  *int            `json:"signalTick,omitempty"`
 	Count       json.RawMessage `json:"count,omitempty"`
 	Op          string          `json:"op"`
@@ -890,21 +936,30 @@ func (h *hub) command(token string, cmd wireCommand, now time.Time, clientRound 
 	if p == nil {
 		return noSession()
 	}
+	if cmd.Color != "" && cmd.Op != "color" {
+		return issue(400, "Цвет выбирается в лобби.")
+	}
+	if cmd.PauseRev != nil && cmd.Op != "pause-vote" {
+		return issue(400, "Номер голосования нужен только для паузы.")
+	}
 	if cmd.SignalTick != nil && cmd.Op != "ping-ack" {
-		return issue(400, "Время метки нужно только для подтверждения.")
+		return issue(400, "Не удалось прочитать команду подтверждения метки. Повторите действие.")
 	}
 	if cmd.Op == "ping-ack" && clientRound == nil {
-		return issue(400, "Не указан раунд метки.")
+		return issue(400, "Не удалось подтвердить командную метку. Дождитесь обновления матча и повторите действие.")
 	}
 	if len(cmd.Count) > 0 && cmd.Op != "train" {
-		return issue(400, "Серия доступна только в производстве.")
+		return issue(400, "Серийный заказ возможен только при производстве юнитов.")
 	}
 	if !p.cmdRate.allow(now, 24, 15) {
 		return issue(429, "Слишком много команд подряд. Подождите немного.")
 	}
 	r := p.room
 	if clientRound != nil && *clientRound != r.round {
-		return issue(409, "Эта команда относится к другому раунду. Дождитесь нового состояния игры.")
+		return issue(409, "Эта команда относится к другому матчу. Дождитесь обновления данных.")
+	}
+	if cmd.Op == "pause-vote" {
+		return h.pauseVote(p, cmd, now, clientRound)
 	}
 	if r.skirmish != nil && (r.phase == "game" || r.phase == skirmishPickPhase) {
 		return h.arenaCommand(p, cmd, now, clientRound)
@@ -915,7 +970,7 @@ func (h *hub) command(token string, cmd wireCommand, now time.Time, clientRound 
 	switch r.phase {
 	case "lobby":
 		if !p.online {
-			return issue(409, "Нет активного соединения с комнатой. Подождите переподключения.")
+			return issue(409, "Связь с комнатой потеряна. Дождитесь восстановления соединения.")
 		}
 		if cmd.Op == "ready" {
 			if cmd.ReadyRev != nil && *cmd.ReadyRev != p.readyRev {
@@ -930,12 +985,28 @@ func (h *hub) command(token string, cmd wireCommand, now time.Time, clientRound 
 			}
 			return nil
 		}
+		if cmd.Op == "color" {
+			if r.config.Objective == sim.SkirmishObjective || len(cmd.IDs) != 0 || cmd.Target != 0 {
+				return issue(400, "Выберите цвет для своего места в лобби.")
+			}
+			if !sim.PlayerColorValid(cmd.Color) {
+				return issue(400, "Выберите цвет из палитры.")
+			}
+			if r.colorTaken(cmd.Color, p.player.ID) {
+				return issue(409, "Этот цвет уже занят.")
+			}
+			if p.player.Color != cmd.Color {
+				p.player.Color = cmd.Color
+				r.publish()
+			}
+			return nil
+		}
 		if cmd.Op == "self" {
 			if r.config.Objective == sim.SkirmishObjective {
-				return issue(409, "На арене нет командной рассадки или бонусов фракций.")
+				return issue(409, "На арене нет командной рассадки или бонусов рас.")
 			}
 			if cmd.Faction != "random" && !hasOption(h.rules.Factions, cmd.Faction) {
-				return issue(400, "Выберите существующую фракцию.")
+				return issue(400, "Выберите доступную расу.")
 			}
 			if r.config.Mode == "teams" && cmd.Team != 0 && cmd.Team != p.player.Team {
 				if cmd.Team != 1 && cmd.Team != 2 {
@@ -965,36 +1036,7 @@ func (h *hub) command(token string, cmd wireCommand, now time.Time, clientRound 
 		switch cmd.Op {
 		case "settings":
 			if cmd.Objective == sim.SkirmishObjective {
-				teamArena := cmd.Map == sim.SkirmishTeamArena && cmd.Mode == "teams"
-				duel := cmd.Map == sim.SkirmishArena && cmd.Mode == "ffa"
-				if (!teamArena && !duel) || cmd.Minutes != 0 {
-					return issue(400, "Выберите арену Стычки 1×1 или 2×2.")
-				}
-				if r.config.Objective != sim.SkirmishObjective {
-					if teamArena {
-						if len(r.players()) > 4 {
-							return issue(409, "На командной арене четыре места.")
-						}
-						var n int
-						clear(r.arenaTeams[:])
-						for _, p := range r.seats {
-							if p == nil {
-								continue
-							}
-							if p.player.Bot {
-								return issue(409, "Уберите обычных ботов перед переходом на командную арену.")
-							}
-							r.arenaTeams[p.player.ID] = 1 + n%2
-							n++
-						}
-					}
-					r.normalSaved = r.config
-					r.config = lobbyConfig{Map: cmd.Map, Mode: cmd.Mode, Objective: sim.SkirmishObjective}
-					r.clearReady()
-				} else if r.config.Map != cmd.Map {
-					return issue(409, "Сначала вернитесь к обычным настройкам, затем выберите другую арену.")
-				}
-				break
+				return issue(400, "Этот режим больше не доступен для новых матчей.")
 			}
 			restoring := r.config.Objective == sim.SkirmishObjective
 			if restoring && cmd.Map == "" && cmd.Mode == "" {
@@ -1040,7 +1082,7 @@ func (h *hub) command(token string, cmd wireCommand, now time.Time, clientRound 
 			}
 			a, b := r.at(cmd.IDs[0]), r.at(cmd.IDs[1])
 			if a == nil || b == nil {
-				return issue(409, "Для обмена нужны два участника из разных команд.")
+				return issue(409, "Выберите двух игроков из разных команд.")
 			}
 			if r.isTeamArena() {
 				if err := r.swapArenaTeams(a, b); err != nil {
@@ -1049,7 +1091,7 @@ func (h *hub) command(token string, cmd wireCommand, now time.Time, clientRound 
 				break
 			}
 			if a.player.Team == b.player.Team {
-				return issue(409, "Для обмена нужны два участника из разных команд.")
+				return issue(409, "Выберите двух игроков из разных команд.")
 			}
 			a.player.Team, b.player.Team = b.player.Team, a.player.Team
 			a.clearReady()
@@ -1066,8 +1108,14 @@ func (h *hub) command(token string, cmd wireCommand, now time.Time, clientRound 
 		r.publish()
 		return nil
 	case "game":
+		if cmd.Op == "color" {
+			return issue(409, "Цвет нельзя менять во время матча.")
+		}
+		if r.pause.paused {
+			return issue(409, "Матч на паузе. Сначала проголосуйте за продолжение.")
+		}
 		if r.idlePaused {
-			return issue(409, "Нет активного соединения с матчем. Подождите переподключения.")
+			return issue(409, "Связь с матчем потеряна. Дождитесь восстановления соединения.")
 		}
 		if r.game == nil || r.game.IsOut(p.player.ID) {
 			return issue(409, "Вы выбыли из текущего раунда.")
@@ -1088,7 +1136,7 @@ func (h *hub) command(token string, cmd wireCommand, now time.Time, clientRound 
 			return issue(409, "Матч завершён. Начните новый раунд из лобби.")
 		}
 		if p.player.ID != r.host {
-			return issue(403, "Новое лобби открывает ведущий комнаты.")
+			return issue(403, "Вернуть игроков в лобби может только ведущий.")
 		}
 		r.game = nil
 		r.skirmish = nil
@@ -1099,6 +1147,7 @@ func (h *hub) command(token string, cmd wireCommand, now time.Time, clientRound 
 		r.abandonedAt = time.Time{}
 		r.idleMatchAt = time.Time{}
 		r.idlePaused = false
+		r.pause = lanPause{}
 		h.presence(r, now)
 		r.publish()
 		return nil
@@ -1138,7 +1187,7 @@ func assignTeams(r *room, mode string) {
 func (h *hub) botCommand(r *room, cmd wireCommand) error {
 	switch cmd.Kind {
 	case "fill-arena":
-		return r.fillArenaBots()
+		return issue(409, "Этот режим больше не доступен для новых матчей.")
 	case "add":
 		if r.isTeamArena() {
 			return issue(409, "В командной Стычке нажмите «Заполнить ботами».")
@@ -1180,13 +1229,13 @@ func (h *hub) botCommand(r *room, cmd wireCommand) error {
 			name += "_"
 		}
 		r.seats[id-1] = &seat{
-			player: sim.Player{ID: id, Name: name, Faction: faction, Team: r.newTeam(id), Bot: true},
+			player: sim.Player{ID: id, Name: name, Faction: faction, Team: r.newTeam(id), Bot: true, Color: r.nextPlayerColor(id)},
 			room:   r, online: true,
 		}
 	case "remove":
 		p := r.at(cmd.Target)
 		if p == nil || !p.player.Bot {
-			return issue(400, "Выберите бота для удаления.")
+			return issue(400, "Выберите бота, которого хотите убрать.")
 		}
 		r.seats[cmd.Target-1] = nil
 		if p.arenaBot {
@@ -1199,6 +1248,12 @@ func (h *hub) botCommand(r *room, cmd wireCommand) error {
 }
 
 func (h *hub) start(r *room) error {
+	if r.config.Objective != "control" && r.config.Objective != "elimination" {
+		return issue(400, "Выберите удержание точек или игру на выбывание.")
+	}
+	if !hasOption(h.rules.Maps, r.config.Map) {
+		return issue(400, "Выберите доступную карту.")
+	}
 	players := make([]sim.Player, 0, maxPlayers)
 	for _, p := range r.seats {
 		if p != nil {
@@ -1207,9 +1262,6 @@ func (h *hub) start(r *room) error {
 			}
 			players = append(players, p.player)
 		}
-	}
-	if r.config.Objective == sim.SkirmishObjective {
-		return h.startSkirmish(r, players)
 	}
 	if problem := sim.MapStartProblem(r.config.Map, r.config.Mode, r.config.Objective,
 		len(players), r.teamCount(1), r.teamCount(2)); problem != "" {
@@ -1237,7 +1289,7 @@ func (h *hub) start(r *room) error {
 	}
 	game := sim.New(sim.Config{Expanded: true, Map: r.config.Map, Mode: r.config.Mode, Minutes: r.config.Minutes, Objective: r.config.Objective, Seed: seed, Players: players})
 	if game == nil {
-		return issue(409, "Эта карта не подходит для выбранного состава и цели.")
+		return issue(409, "Карта не поддерживает выбранное число игроков или режим матча.")
 	}
 	for _, v := range players {
 		p := r.at(v.ID)
@@ -1249,6 +1301,8 @@ func (h *hub) start(r *room) error {
 	r.clearReady()
 	r.resetPerspectives(true)
 	r.phase = "game"
+	r.pause = lanPause{rev: 1}
+	r.syncPausePresence()
 	r.stepCount = 0
 	r.startReport()
 	r.startReplay()
@@ -1261,31 +1315,31 @@ func gameCommand(in wireCommand) (sim.Command, error) {
 	}
 	for _, id := range in.IDs {
 		if id <= 0 {
-			return sim.Command{}, issue(400, "Некорректный номер юнита.")
+			return sim.Command{}, issue(400, "Не удалось распознать выбранный юнит. Выберите юнитов снова.")
 		}
 	}
-	if in.Append && in.Op != "move" && in.Op != "assault" && in.Op != "attack" && in.Op != "hold" {
+	if in.Append && in.Op != "move" && in.Op != "assault" && in.Op != "attack" && in.Op != "hold" && in.Op != "build" && in.Op != "mine" && in.Op != "deliver" && in.Op != "dismantle" {
 		return sim.Command{}, issue(400, "Эту команду нельзя поставить в очередь приказов.")
 	}
 	out := sim.Command{Op: in.Op, IDs: in.IDs, Target: in.Target, Kind: in.Kind, Append: in.Append}
 	if len(in.Count) > 0 && (in.Op != "train" || json.Unmarshal(in.Count, &out.Count) != nil || (out.Count != 1 && out.Count != 3)) {
-		return sim.Command{}, issue(400, "Заказать можно одного дрона или серию из трёх.")
+		return sim.Command{}, issue(400, "Можно заказать одного юнита или серию из трёх.")
 	}
 	switch in.Op {
 	case "rally":
 		if in.Kind == "clear" {
 			if in.X != nil || in.Y != nil || in.Target != 0 {
-				return sim.Command{}, issue(400, "Для сброса точки сбора не нужны координаты и цель.")
+				return sim.Command{}, issue(400, "Не удалось сбросить точку сбора. Повторите действие.")
 			}
 			break
 		}
 		fallthrough
 	case "relocate", "move", "assault", "build", "ping":
 		if in.X == nil || in.Y == nil || !validCoordinate(*in.X) || !validCoordinate(*in.Y) {
-			return sim.Command{}, issue(400, "Некорректные координаты команды.")
+			return sim.Command{}, issue(400, "Нельзя отдать приказ в эту точку. Выберите место на карте.")
 		}
 		if in.Op == "rally" && in.Target < 0 {
-			return sim.Command{}, issue(400, "Некорректная цель точки сбора.")
+			return sim.Command{}, issue(400, "Эта цель недоступна для точки сбора. Выберите другую.")
 		}
 		out.X, out.Y = *in.X, *in.Y
 	case "patrol":
@@ -1297,6 +1351,10 @@ func gameCommand(in wireCommand) (sim.Command, error) {
 		if len(in.IDs) == 0 || in.Target <= 0 || in.X != nil || in.Y != nil || in.Kind != "" {
 			return sim.Command{}, issue(400, "Для сопровождения выберите ремонтника и свою цель.")
 		}
+	case "dismantle":
+		if len(in.IDs) != 1 || in.Target <= 0 || in.Kind != "" || in.X != nil || in.Y != nil {
+			return sim.Command{}, issue(400, "Выберите одного Клепальщика и постройку для разбора.")
+		}
 	case "attack", "mine", "deliver", "force-fire":
 		if in.Target <= 0 {
 			return sim.Command{}, issue(400, "Не выбрана цель команды.")
@@ -1304,12 +1362,12 @@ func gameCommand(in wireCommand) (sim.Command, error) {
 	case "ping-ack":
 		if in.SignalTick == nil || *in.SignalTick < 0 || in.Target < 1 || in.Target > 8 ||
 			len(in.IDs) != 0 || in.X != nil || in.Y != nil || in.Kind != "" {
-			return sim.Command{}, issue(400, "Для подтверждения нужны автор и время командной метки.")
+			return sim.Command{}, issue(400, "Не удалось подтвердить эту метку. Выберите её снова.")
 		}
 		out.SignalTick = *in.SignalTick
 	case "undo-step":
 		if len(in.IDs) == 0 || in.X != nil || in.Y != nil || in.Target != 0 || in.Kind != "" {
-			return sim.Command{}, issue(400, "Для отмены последнего шага выберите свои дроны. Цель не нужна.")
+			return sim.Command{}, issue(400, "Для отмены последнего шага выберите свои юниты. Цель не нужна.")
 		}
 	case "hold":
 		if len(in.IDs) == 0 || in.X != nil || in.Y != nil || in.Target != 0 || in.Kind != "" {

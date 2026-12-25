@@ -59,7 +59,7 @@ func TestBastionExplicitFactionAndLegacyBotsHTTP(t *testing.T) {
 	if len(in.Players) != 8 || in.Game == nil || bastionSeat(in).Faction != "bastion" || in.Config.Mode != "ffa" {
 		t.Fatal("explicit selection changed the standard 8 seat game", in.Config)
 	}
-	if h := bastionEntity(in, in.You, "hq"); !slices.Equal(h.Produces, []string{"worker", "scout", "bastion_pair"}) {
+	if h := bastionEntity(in, in.You, "hq"); !slices.Equal(h.Produces, []string{"worker"}) {
 		t.Fatal("wrong private production", h.Produces)
 	}
 	for _, p := range in.Players[1:] {
@@ -84,16 +84,121 @@ func TestBastionCoverPersonalGzipDeltaAndReturn(t *testing.T) {
 	n.cmd(h.Token, `{"op":"start"}`, 200)
 	start := n.get(h.Token)
 	headquarters := bastionEntity(start, start.You, "hq")
-	n.cmd(h.Token, fmt.Sprintf(`{"op":"train","ids":[%d],"kind":"bastion_pair"}`, headquarters.ID), 200)
-	for range 204 {
+	// The approved Standard tech tree requires a real paid Yard and a
+	// completed Symbiosis research to unlock the pair in the Matka.
+	trainPair := fmt.Sprintf(`{"op":"train","ids":[%d],"kind":"bastion_pair"}`, headquarters.ID)
+	n.cmd(h.Token, trainPair, 409)
+	if blocked := n.get(h.Token); blocked.Game.Ore != start.Game.Ore || !slices.Equal(bastionEntity(blocked, start.You, "hq").Produces, []string{"worker"}) {
+		t.Fatal("locked pair changed the starting treasury or producer")
+	}
+	rules := sim.StandardRules()
+	siteSpec := rules.Sites["bastion"]["yard"]
+	var worker sim.Entity
+	for _, e := range start.Game.Entities {
+		if e.Owner == start.You && e.Kind == "worker" && (worker.ID == 0 || e.Cargo < worker.Cargo) {
+			worker = e
+		}
+	}
+	// Choose a visible free starting plot well away from the mineral lane.
+	// No injected assets, currency, research or units; the real path and
+	// footprint admission remain authoritative at the chosen site.
+	var bx, by float64
+	rowScore := -1.0
+	for dy := -6; dy <= 6; dy++ {
+		for dx := -6; dx <= 6; dx++ {
+			x, y := math.Floor(headquarters.X)+.5+float64(dx), math.Floor(headquarters.Y)+.5+float64(dy)
+			if math.Hypot(float64(dx), float64(dy)) > 6.5 {
+				continue
+			}
+			clear := true
+			for j := int(y) - 3; j <= int(y)+3; j++ {
+				for i := int(x) - 3; i <= int(x)+3; i++ {
+					if i < 1 || j < 1 || i >= start.Game.W-1 || j >= start.Game.H-1 || start.Game.Fog[i+j*start.Game.W] != '2' || start.Game.Terrain[i+j*start.Game.W] != '.' {
+						clear = false
+					}
+				}
+			}
+			score := 100.0
+			for _, e := range start.Game.Entities {
+				d := math.Hypot(x-e.X, y-e.Y)
+				if e.HP > 0 && d < siteSpec.Radius+.18+rules.Kinds[e.Kind].Radius+.4 {
+					clear = false
+				}
+				if e.Kind == "ore" {
+					score = min(score, d)
+				}
+			}
+			if clear && score > rowScore {
+				bx, by, rowScore = x, y, score
+			}
+		}
+	}
+	if worker.ID == 0 || rowScore < 0 {
+		t.Fatal("no real construction worker or legal plot")
+	}
+	n.cmd(h.Token, fmt.Sprintf(`{"op":"build","ids":[%d],"kind":"yard","x":%g,"y":%g}`, worker.ID, bx, by), 200)
+	if got := n.get(h.Token); got.Game.Ore != start.Game.Ore-siteSpec.Cost {
+		t.Fatal("Yard reservation did not debit the real price")
+	}
+	advanceUntil := func(maxTicks int, why string, ready func(snapshot) bool) snapshot {
+		t.Helper()
+		for i := 0; i < maxTicks; i++ {
+			if i%10 == 0 {
+				if s := n.get(h.Token); ready(s) {
+					return s
+				}
+			}
+			n.h.advance(time.Now())
+		}
+		if s := n.get(h.Token); ready(s) {
+			return s
+		}
+		t.Fatal("legal setup did not complete:", why)
+		return snapshot{}
+	}
+	techID := "bastion_symbiosis"
+	ti := slices.IndexFunc(rules.Technologies, func(q sim.Technology) bool { return q.ID == techID && q.Building == "yard" })
+	if ti < 0 {
+		t.Fatal("approved research missing from the rule source")
+	}
+	tech := rules.Technologies[ti]
+	ready := advanceUntil(450, "paid Yard and earned research funds", func(s snapshot) bool {
+		y := bastionEntity(s, start.You, "yard")
+		return y.ID != 0 && y.Build == 1 && y.X == bx && y.Y == by && s.Game.Ore >= tech.Cost
+	})
+	yard := bastionEntity(ready, start.You, "yard")
+	n.cmd(h.Token, fmt.Sprintf(`{"op":"tech","ids":[%d],"kind":%q}`, yard.ID, techID), 200)
+	if got := n.get(h.Token); got.Game.Ore != ready.Game.Ore-tech.Cost || slices.Contains(bastionEntity(got, start.You, "hq").Produces, "bastion_pair") {
+		t.Fatal("research debit missing or pair unlocked before completion")
+	}
+	for range tech.Seconds * sim.Hz {
 		n.h.advance(time.Now())
 	}
+	if s := n.get(h.Token); !slices.ContainsFunc(s.Game.Technologies, func(q sim.TechState) bool { return q.ID == techID && q.State == "complete" }) || !slices.Contains(bastionEntity(s, start.You, "hq").Produces, "bastion_pair") {
+		t.Fatal("completed Symbiosis did not permanently unlock the pair")
+	}
+	pair := rules.Rosters["bastion"]["bastion_pair"]
+	funded := advanceUntil(900, "earned pair funds and one free larva", func(s snapshot) bool {
+		return s.Game.Ore >= pair.Cost && bastionEntity(s, start.You, "hq").Larvae > 0
+	})
+	n.cmd(h.Token, trainPair, 200)
+	if got := n.get(h.Token); got.Game.Ore != funded.Game.Ore-pair.Cost || got.Game.Pop != funded.Game.Pop+pair.Pop || bastionEntity(got, start.You, "hq").Larvae != bastionEntity(funded, start.You, "hq").Larvae-1 {
+		t.Fatal("pair did not spend the real resources, supply and one larva")
+	}
+	for range int(pair.Seconds * sim.Hz) {
+		n.h.advance(time.Now())
+	}
+	t.Logf("real paid setup: Yard %g,%g; %d reserve; Symbiosis %d/%ds; pair %d/%gs", bx, by, siteSpec.Cost, tech.Cost, tech.Seconds, pair.Cost, pair.Seconds)
 	var feeds [4]streamReader
 	var prev [4]receivedFrame
 	for i, s := range seats {
 		feeds[i] = fixedZipFeed(t, n, s.Token)
+		defer feeds[i].close()
 		if !feeds[i].readDelta(&prev[i]).full {
 			t.Fatal("initial full missing")
+		}
+		for j := 0; j < i; j++ {
+			requirePresenceNotification(t, n, seats[j].Token, feeds[j], &prev[j], s.Snapshot.You, i+1, false)
 		}
 	}
 	guard := bastionEntity(prev[0].snap, start.You, "guard")
@@ -194,7 +299,7 @@ func TestBastionCoverPersonalGzipDeltaAndReturn(t *testing.T) {
 	}
 	n.cmd(h.Token, `{"op":"start"}`, 200)
 	if round := n.get(h.Token); round.Round != start.Round+1 || bastionSeat(round).Faction != "bastion" ||
-		!slices.Contains(bastionEntity(round, round.You, "hq").Produces, "bastion_pair") {
+		!slices.Equal(bastionEntity(round, round.You, "hq").Produces, []string{"worker"}) {
 		t.Fatal("same lobby retry did not preserve faction")
 	}
 }

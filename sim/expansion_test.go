@@ -15,7 +15,7 @@ func TestLiveBoards(t *testing.T) {
 			c := liveBoard(id, n)
 			g := New(c)
 			if g == nil {
-				if n == 8 && fixedBoard(id) {
+				if n == 8 && id == reservoirMap {
 					continue
 				}
 				t.Fatal(id, n)
@@ -23,7 +23,36 @@ func TestLiveBoards(t *testing.T) {
 			c.Expanded = false
 			old := New(c)
 			w := &g.world
-			if w.width() != 2*old.world.width() || len(g.deposits) != len(old.deposits)+len(w.publicStarts()) {
+			if id == damsMap || id == quarryMap {
+				wantDeposits := 58
+				if id == quarryMap {
+					wantDeposits = 59
+				}
+				if w.width() != 154 || len(g.deposits) != wantDeposits || len(g.baseSites) != 16 {
+					t.Fatal("static map geometry", id)
+				}
+				if n == 8 && old != nil {
+					t.Fatal("Classic admitted 8")
+				}
+			} else if id == reservoirMap {
+				if w.width() != 154 || len(g.deposits) != 60 || len(g.baseSites) != 16 {
+					t.Fatal("static Reservoir geometry")
+				}
+				if n == 8 && old != nil {
+					t.Fatal("Classic admitted 8")
+				}
+			} else if id == "delta" {
+				if w.width() != 178 || len(g.deposits) != 56 || len(g.baseSites) != 16 || old == nil || old.world.width() != worldSizeFor(n) {
+					t.Fatal("static Delta/Classic geometry")
+				}
+			} else if id == ringMap {
+				if w.width() != 154 || len(g.deposits) != 60 || len(g.baseSites) != 16 {
+					t.Fatal("static Ring geometry")
+				}
+				if old == nil || old.world.width() != worldSizeFor(n) || len(old.baseSites) != 0 {
+					t.Fatal("Classic Ring changed")
+				}
+			} else if w.width() != 2*old.world.width() || len(g.deposits) != len(old.deposits)+len(w.publicStarts()) {
 				t.Errorf("%s %d: size %d deposits %d vs %d", id, n, w.width(), len(g.deposits), len(old.deposits))
 			}
 			seen := make([]bool, len(w.terrain))
@@ -86,7 +115,8 @@ func TestBaseRevealAndDelivery(t *testing.T) {
 	b := g.createAt(1, "tower", pos(h), true)
 	h.HP = 0
 	g.Step()
-	if p.out || b.spec.Range < 6 || b.HP != 510 {
+	// The approved common durability changed the tower from 510 to 390.
+	if p.out || b.spec.Range != 6.4 || b.HP != 390 {
 		t.Fatal("premature loss or tower")
 	}
 	for i := 0; i < 60*Hz-1; i++ {

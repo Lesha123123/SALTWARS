@@ -10,6 +10,9 @@ const tint={forge:'#ffae55',drift:'#5adaff',prism:'#c493ff',bastion:'#b9e451'};
 export function shotTime(k){
  return k==='rocket'||k==='suppressor'?1030:k==='scout'||k==='bulwark'||k==='interceptor'||k==='borer'?455:700;
 }
+const supportKinds=new Set(['support-repair','support-shield','support-haste','support-shield-self','support-heal-self']);
+export const isSupportEffect=kind=>supportKinds.has(kind);
+export const supportLifetime=400;
 export function makeCombat(c){
 const pi=Math.PI,clamp=x=>Math.min(1,Math.max(0,x)),cyan='#008fd0',vio='#a138ee',lime='#7bb519';
 const glowCache=new Map();
@@ -167,8 +170,7 @@ function shots(world,effects,now,left,top,right,bottom,minimal){
   c.restore()
  }
 }
-function support(world,now,selected,minimal){
- let budget=minimal?8:cheap?18:48;
+function support(world,now,selected,minimal,effects=[],you=0){
  const actors=world.actors;
  for(const m of actors){
   const e=m.e,k=e.kind,x=m.rx,y=m.ry;
@@ -199,32 +201,42 @@ function support(world,now,selected,minimal){
   }
   if((e.cover==='near'||k==='shield')&&now-m.hitAt<280&&m.hitAt>0)ring(x,y,.48,lime,.05,1-(now-m.hitAt)/280,6);
   if(m.shieldHit&&now-m.shieldHit<260)ring(x,y,.50,vio,.05,1-(now-m.shieldHit)/260,8);
-  if(!m.gainAt||now-m.gainAt>480||budget<=0)continue;
-  const f=world.faction(e.owner),source=f==='forge'?'repairer':f==='bastion'?'nurse':f==='prism'?'star':'';
-  if(!source)continue;
-  // Resolve only during a visible HP/shield increase, once per update.
-  if(m.linkAt!==m.gainAt){
-   m.linkAt=m.gainAt;m.linkId=0;
-   let best=source==='repairer'?2.51:source==='star'?4:3.6;
-   for(const a of actors){
-    if(a===m||a.e.owner!==e.owner||a.e.kind!==source)continue;
-    if(source==='star'&&(!a.fire||now-a.fire.at>380))continue;
-    if(source==='repairer'&&(a.e.action==='move'||a.e.action==='support'&&a.e.target!==e.id))continue;
-    const d=Math.hypot(a.rx-x,a.ry-y);if(d<best){best=d;m.linkId=a.e.id}
+ }
+ let budget=minimal?8:cheap?18:24;
+ // The server provides the actual source and target. Do not recover a
+ // missing endpoint from nearby units, a previous frame, or an HP change.
+ const visible=m=>m&&m.rendered===world.renderEpoch&&m.e.hp>0&&
+  (m.e.owner===you||world.prevFog?.[Math.floor(m.e.y)*world.w+Math.floor(m.e.x)]==='2');
+ for(const fx of effects){
+  if(!isSupportEffect(fx.kind)||budget<=0)continue;
+  const age=now-fx.at;if(!Number.isFinite(age)||age<0||age>=supportLifetime)continue;
+  const target=world.displayed.get(fx.target);
+  if(!visible(target))continue;
+  const single=fx.kind==='support-shield-self'||fx.kind==='support-heal-self';
+  const src=single?null:world.displayed.get(fx.from);
+  if(single?fx.from>0:(!visible(src)||src.e.owner!==target.e.owner||src.e.moving||src===target))continue;
+  budget--;
+  const p=age/supportLifetime,x=target.rx,y=target.ry,
+   shield=fx.kind.includes('shield'),haste=fx.kind==='support-haste',
+   color=shield?'#ccb7ff':haste?'#8aeaff':src&&world.faction(src.e.owner)==='bastion'?'#bcdf79':'#ffd39a';
+  c.save();c.globalAlpha=.85*(1-p);
+  if(src){
+   const dx=x-src.rx,dy=y-src.ry;
+   // Light uses a single stroke and target glyph; Ultra adds short
+   // traveling motes along the actual connection and a soft result ring.
+   line(src.rx,src.ry,x,y,.045,color);
+   if(world.ultra&&!cheap){
+    line(src.rx,src.ry,x,y,.12,color+'32');
+    line(src.rx,src.ry,x,y,.026,'#fff6dc');
+    for(let i=0;i<3;i++){const t=clamp(p-i*.14);dot(src.rx+dx*t,src.ry+dy*t,.07-i*.012,color);}
    }
   }
-  let u=world.displayed.get(m.linkId);
-  if(u?.rendered!==world.renderEpoch)continue;
-  budget--;
-  let p=(now-m.gainAt)/480,dx=x-u.rx,dy=y-u.ry;
-  if(source==='repairer'){
-   c.save();c.translate(u.rx,u.ry);c.rotate(Math.atan2(dy,dx));c.scale(1/59,1/59);
-   const end=Math.max(15,Math.hypot(dx,dy)*59-18);arc(12,0,end,0,p,cyan);hit(end,0,p%.17,'#ffb04e',.51);c.restore()
-  }else{
-   const col=source==='star'?vio:lime;
-   dot(u.rx+dx*p,u.ry+dy*p,.088,col);ring(x,y,.35+p*.23,col,.04,1-p,source==='star'?6:0)
-  }
+  if(shield){ring(x,y,.37+.22*p,color,.045,1-p,6);if(world.ultra&&!cheap)ring(x,y,.48+.30*p,color,.024,.6*(1-p),6);}
+  else if(haste){for(const side of [-1,1])line(x+side*.21,y+.18,x+side*.21,y-.18,.055,color);}
+  else {line(x-.15,y,x+.15,y,.055,color);line(x,y-.15,x,y+.15,.055,color);if(world.ultra&&!cheap)ring(x,y,.40+.18*p,color,.025,1-p);}
+  c.restore();
  }
+
 }
 
 return {prepare,pose,shots,support}

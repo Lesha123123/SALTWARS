@@ -16,7 +16,7 @@ type cargoTrip struct {
 const depotPlansPerTick = 4
 
 func (g *Game) teamCargo(p *playerState) bool {
-	if p.Bot || g.mode != "teams" || g.objective == SkirmishObjective {
+	if g.standard || p.Bot || g.mode != "teams" || g.objective == SkirmishObjective {
 		return false
 	}
 	for _, q := range g.players {
@@ -42,7 +42,7 @@ type cargoRoute struct {
 var cargoDirections = [...][2]int{{0, -1}, {1, 0}, {0, 1}, {-1, 0}, {1, -1}, {1, 1}, {-1, 1}, {-1, -1}}
 
 func (g *Game) visibleAlliedDepot(p *playerState, a *actor) bool {
-	return a != nil && a.Kind == "depot" && a.Owner != p.ID && g.team(a.Owner) == p.Team && a.HP > 0 &&
+	return !g.standard && a != nil && a.Kind == "depot" && a.Owner != p.ID && g.team(a.Owner) == p.Team && a.HP > 0 &&
 		a.Build >= 1 && g.canSee(p, a)
 }
 
@@ -113,7 +113,7 @@ func (g *Game) knownCargoLeg(p *playerState, e *actor, a, b vec) bool {
 // drop-off stand in the same bounded search; an optimistic partial route or
 // unknown shortcut never justifies switching to an allied depot.
 func (g *Game) provenCargoRoute(e *actor, p *playerState) (cargoRoute, []vec) {
-	if g.depotPlans >= depotPlansPerTick || g.pathPlans >= pathPlansPerTick {
+	if g.standard || g.depotPlans >= depotPlansPerTick || g.pathPlans >= pathPlansPerTick {
 		return cargoRoute{}, nil
 	}
 	var sites []*actor
@@ -302,6 +302,12 @@ func (g *Game) beginTeamCargo(e *actor, p *playerState) {
 }
 
 func (g *Game) creditCargo(e *actor, p *playerState, receiver int) {
+	if g.standard {
+		b := g.alive(receiver)
+		if b == nil || b.Owner != p.ID || b.Build < 1 || b.Kind != "hq" {
+			return
+		}
+	}
 	if b := g.alive(receiver); b != nil && b.Mod == "glut" && b.Morph == 0 {
 		e.cargo += (e.cargo + 5) / 10
 	}

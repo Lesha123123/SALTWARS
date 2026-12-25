@@ -19,6 +19,11 @@ type pathGrid struct {
 	seq   uint32
 	dirty bool
 	q     routeHeap
+	// Only non-empty dynamic cells in a profiled route are memoized; no
+	// persistent cross-route observation cache. Low bit records blocked, high
+	// bits identify this invocation.
+	contactVis   []uint32
+	contactEpoch uint32
 }
 type routeItem struct {
 	i, s, d       int
@@ -93,7 +98,7 @@ func (g *Game) fillBuckets() {
 		g.spaceBuckets[i] = g.spaceBuckets[i][:0]
 	}
 	for _, a := range g.actors {
-		if a.HP > 0 && a.spec.Speed > 0 {
+		if a.HP > 0 && (a.spec.Speed > 0 || broodBody(a)) {
 			i := bucket(pos(a))
 			g.spaceBuckets[i] = append(g.spaceBuckets[i], a)
 		}
@@ -148,7 +153,7 @@ func (g *Game) clearAt(p vec, r float64, ignore int, crowd bool) bool {
 		list = g.actors
 	}
 	for _, e := range list {
-		if e.HP <= 0 || e.ID == ignore || e.Kind == "relay" || e.spec.Speed > 0 && !crowd {
+		if e.HP <= 0 || airborne(e) || e.ID == ignore || e.Kind == "relay" || e.spec.Speed > 0 && !crowd {
 			continue
 		}
 		dr := r + e.spec.Radius
@@ -210,16 +215,60 @@ func (g *Game) route(e *actor, goal vec, fireRange float64) []vec {
 		return nil
 	}
 	player := g.byPlayer[e.Owner]
-	chosen := func(i int) bool {
-		if g.terrainKnown(player, i) == '#' {
+	// Bind the immutable per-radius adjacency table ONCE. Unsupported radii
+	// use the old exact local physical oracle. Unprofiled maps keep their
+	// original known-terrain planner, including unobserved shutters.
+	var nav []uint16
+	grid := &g.grid
+	var contactTag uint32
+	if g.world.contact != nil {
+		nav = g.world.contact.nav[e.spec.Radius]
+		if len(grid.contactVis) != len(g.world.terrain) {
+			grid.contactVis = make([]uint32, len(g.world.terrain))
+		}
+		grid.contactEpoch = (grid.contactEpoch + 1) & 0x7fffffff
+		if grid.contactEpoch == 0 {
+			clear(grid.contactVis)
+			grid.contactEpoch = 1
+		}
+		contactTag = grid.contactEpoch << 1
+	}
+	visibleSolid := func(i int) bool {
+		blocks := grid.solid[i]
+		if blocks[0] == nil && blocks[1] == nil {
 			return false
 		}
-		for _, block := range g.grid.solid[i] {
+		if contactTag != 0 && grid.contactVis[i]&^uint32(1) == contactTag {
+			return grid.contactVis[i]&1 != 0
+		}
+		blocked := false
+		for _, block := range blocks {
 			if block != nil && block.HP > 0 && g.canSee(player, block) {
-				return false
+				blocked = true
+				break
 			}
 		}
-		return true
+		if contactTag != 0 {
+			grid.contactVis[i] = contactTag
+			if blocked {
+				grid.contactVis[i] |= 1
+			}
+		}
+		return blocked
+	}
+	chosen := func(i int) bool {
+		if nav != nil {
+			if nav[i]&contactCenterOK == 0 {
+				return false
+			}
+		} else if g.world.contact != nil {
+			if !g.world.terrainFits(g.world.center(i), e.spec.Radius) {
+				return false
+			}
+		} else if g.terrainKnown(player, i) == '#' {
+			return false
+		}
+		return !visibleSolid(i)
 	}
 	beg := from
 	if !chosen(from) {
@@ -247,10 +296,9 @@ func (g *Game) route(e *actor, goal vec, fireRange float64) []vec {
 			return i == to
 		}
 		return g.world.center(i).sub(goal).len2() <= fireRange*fireRange &&
-			g.knownRay(player, i, to)
+			g.knownFireRay(player, i, to)
 	}
 	hitStand := false
-	grid := &g.grid
 	grid.seq++
 	if grid.seq == 0 {
 		clear(grid.mark[:])
@@ -282,35 +330,55 @@ func (g *Game) route(e *actor, goal vec, fireRange float64) []vec {
 			break
 		}
 		x, y := g.world.xy(q.i)
+		// After the special first edge, an allowed adjacency already proves
+		// both centres and their swept disk. In particular a diagonal can
+		// graze an unusable neighbouring *centre*, provided neither side is
+		// blocked by an observed solid. This is the prior contour rule.
+		profiled := nav != nil && q.i != beg
+		var edges uint16
+		if profiled {
+			edges = nav[q.i]
+		}
 		for k, dir := range dirs {
 			ax, ay := x+dir[0], y+dir[1]
 			if ax <= 0 || ay <= 0 || ax >= g.world.width()-1 || ay >= g.world.width()-1 {
 				continue
 			}
 			j := g.world.idx(ax, ay)
-			if !chosen(j) {
+			if profiled {
+				if edges&(1<<k) == 0 || visibleSolid(j) {
+					continue
+				}
+			} else if !chosen(j) {
 				continue
 			}
 			w := 10
 			if k >= 4 {
 				xSide, ySide := g.world.idx(ax, y), g.world.idx(x, ay)
-				if !chosen(xSide) || !chosen(ySide) {
-					// Conservative solid padding can close all four
-					// neighbouring centres around a real exit between
-					// two round buildings. Only the physical first step
-					// may use this diagonal if it is in known open
-					// terrain and the entire short local move fits.
-					// Unknown geometry and rock corners retain the usual
-					// restriction; later edges still use grid adjacency.
-					sight := g.teamSight[player.Team]
-					dst := g.world.center(j)
-					if q.i != beg || beg != from || sight[j] != 2 ||
-						g.terrainKnown(player, xSide) != '.' || g.terrainKnown(player, ySide) != '.' ||
-						distance(pos(e), dst) > 1.80 || !g.knownLocalFit(player, e, dst) {
+				if profiled {
+					if visibleSolid(xSide) || visibleSolid(ySide) {
 						continue
+					}
+				} else if !chosen(xSide) || !chosen(ySide) {
+					if g.world.contact != nil && q.i != beg && !visibleSolid(xSide) && !visibleSolid(ySide) && g.world.contactEdgeFit(q.i, j, k, e.spec.Radius) {
+						// Uncached unusual radius: same exact contour diagonal exception.
+					} else {
+						// Conservative solid padding can close all four neighbouring
+						// centres. The exceptional first edge uses only observed local
+						// geometry and is still physically checked during actual movement.
+						sight := g.teamSight[player.Team]
+						dst := g.world.center(j)
+						if q.i != beg || beg != from || sight[j] != 2 ||
+							g.terrainKnown(player, xSide) != '.' || g.terrainKnown(player, ySide) != '.' ||
+							distance(pos(e), dst) > 1.80 || !g.knownLocalFit(player, e, dst) {
+							continue
+						}
 					}
 				}
 				w = 14
+			}
+			if !profiled && g.world.contact != nil && q.i != beg && !g.world.contactEdgeFit(q.i, j, k, e.spec.Radius) {
+				continue
 			}
 			d := q.d + w
 			if grid.mark[j] == s && grid.cost[j] <= d {
@@ -409,13 +477,16 @@ func (g *Game) observedAlternate(e *actor, goal vec) (vec, bool) {
 }
 
 func (g *Game) walkTo(e *actor, goal vec, fireRange float64) bool {
+	if airborne(e) {
+		return g.flyCarrier(e, goal)
+	}
 	p := pos(e)
 	reached := func(q vec) bool {
 		if fireRange == 0 {
 			return distance(q, goal) < .13
 		}
 		return q.sub(goal).len2() <= fireRange*fireRange &&
-			g.world.clearRay(g.world.cell(q), g.world.cell(goal))
+			g.world.fireRay(g.world.cell(q), g.world.cell(goal))
 	}
 	if reached(p) {
 		e.ord.failed = 0
@@ -436,7 +507,7 @@ func (g *Game) walkTo(e *actor, goal vec, fireRange float64) bool {
 		to = goal.add(p.sub(goal).unit().scale(fireRange - .23))
 	}
 	if distance(p, to) > 1.65 || !g.directFit(e, to) || (fireRange > 0 &&
-		!g.knownRay(g.byPlayer[e.Owner], g.world.cell(to), g.world.cell(goal))) {
+		!g.knownFireRay(g.byPlayer[e.Owner], g.world.cell(to), g.world.cell(goal))) {
 		replan := ord.at >= len(ord.path) || distance(ord.planned, goal) > .84
 		if replan && distance(ord.planned, goal) > .84 {
 			ord.at = len(ord.path)
@@ -496,7 +567,7 @@ func (g *Game) walkTo(e *actor, goal vec, fireRange float64) bool {
 	}
 	push := vec{}
 	g.neighbors(p, 1.35, func(f *actor) {
-		if f.ID == e.ID {
+		if f.ID == e.ID || airborne(f) {
 			return
 		}
 		delta := p.sub(pos(f))

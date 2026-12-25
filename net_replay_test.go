@@ -280,7 +280,8 @@ func TestReplayOverflowNeverSealsPartialAndKeepsPrevious(t *testing.T) {
 	n.cmd(a.Token, `{"op":"settings","map":"ring","mode":"ffa","objective":"elimination"}`, 200)
 	n.cmd(a.Token, `{"op":"start"}`, 200)
 	n.cmd(b.Token, `{"op":"resign"}`, 200)
-	waitReplay(n, a.Token, 1)
+	previous := waitReplay(n, a.Token, 1)
+	previousFrames := replayWhole(n, a.Token, previous)
 	n.cmd(a.Token, `{"op":"again"}`, 200)
 	n.cmd(a.Token, `{"op":"start"}`, 200)
 	at := time.Now()
@@ -288,11 +289,16 @@ func TestReplayOverflowNeverSealsPartialAndKeepsPrevious(t *testing.T) {
 	n.cmd(b.Token, `{"op":"resign"}`, 200)
 	var index replayIndex
 	n.check(n.req("GET", "/api/replay", a.Token, ""), 200, &index)
-	if index.Status != "unavailable" || len(index.Recent) != 1 || index.Recent[0].Round != 1 || !strings.Contains(index.Message, "предел") {
+	if index.Status != "unavailable" || index.Round != 2 || len(index.Recent) != 1 || index.Recent[0] != previous.replaySummary || index.Message != "Повтор не сохранён: превышен допустимый размер или длительность записи." {
 		t.Fatal(index)
 	}
+	n.check(n.req("GET", "/api/replay?round=2", a.Token, ""), 404, nil)
 	n.check(n.req("GET", "/api/replay?round=2&chunk=0", a.Token, ""), 404, nil)
-	n.check(n.req("GET", "/api/replay?round=1&chunk=0", a.Token, ""), 200, nil)
+	var retained replayManifest
+	n.check(n.req("GET", "/api/replay?round=1", a.Token, ""), 200, &retained)
+	if !reflect.DeepEqual(retained, previous) || !reflect.DeepEqual(replayWhole(n, a.Token, retained), previousFrames) {
+		t.Fatal("limit for round 2 changed the already sealed round 1")
+	}
 
 	r := &replayStore{jobs: make(chan replayJob, replayQueueSize), limits: standardReplayLimits}
 	tap := &replayTrack{store: r}

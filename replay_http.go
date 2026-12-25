@@ -21,7 +21,7 @@ func (s *webServer) replay(w http.ResponseWriter, r *http.Request) {
 		case store.serving <- struct{}{}:
 			defer func() { <-store.serving }()
 		default:
-			writeProblem(w, issue(429, "Повторы заняты. Попробуйте ещё раз."))
+			writeProblem(w, issue(429, "Сервер занят чтением повторов. Попробуйте ещё раз."))
 			return
 		}
 	}
@@ -52,7 +52,7 @@ func (s *webServer) replay(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !valid || round == 0 && chunk >= 0 {
-		writeProblem(w, issue(400, "Некорректный номер повтора или блока."))
+		writeProblem(w, issue(400, "Не удалось открыть выбранный повтор. Обновите список повторов."))
 		return
 	}
 	index, replay, err := s.game.lookupReplay(token, round)
@@ -69,7 +69,7 @@ func (s *webServer) replay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if chunk >= len(replay.packed) {
-		writeProblem(w, issue(404, "Блок повтора не найден."))
+		writeProblem(w, issue(404, "Часть записи матча недоступна. Обновите список повторов."))
 		return
 	}
 	// Seal and ownership were checked under the hub lock; compressed bytes

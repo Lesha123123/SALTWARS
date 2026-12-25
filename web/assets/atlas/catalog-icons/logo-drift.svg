@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img"><title>Вельты</title><desc>Автономный вычислительный узел Вельтов: разомкнутый маршрут и направленный вперёд контур.</desc><defs><linearGradient id="face" x1="0" y1="0" x2=".28" y2="1" gradientUnits="objectBoundingBox"><stop offset="0" stop-color="#D2F9F6"/><stop offset=".43" stop-color="#81CBD8"/><stop offset="1" stop-color="#2C859B"/></linearGradient><linearGradient id="facet" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#A6EAEE"/><stop offset=".61" stop-color="#81CBD8"/><stop offset="1" stop-color="#2C859B"/></linearGradient><linearGradient id="dark" x1="0" y1="0" x2=".55" y2="1"><stop stop-color="#2C859B"/><stop offset="1" stop-color="#18465B"/></linearGradient></defs><g transform="translate(128 128) scale(1.015 1.27) translate(-128 -128)"><!-- Horizontal open routing emblem with a central compute node. -->
+<path fill="url(#dark)" d="M18 127 66 64 135 64 115 98 82 98 58 127 82 156 115 156 135 191 66 191Z M143 51 241 128 143 205 143 165 190 128 143 91Z"/>
+<path fill="url(#face)" d="M22 124 69 67 130 67 112 102 83 102 64 124 83 147 112 147 130 182 69 182Z"/>
+<path fill="#C5F5F5" opacity=".82" d="M22 124 69 67 130 67 122 77 74 77 34 124 74 171 69 182Z"/>
+<path fill="#28788B" opacity=".77" d="M55 124 81 96h28l-6 10H86l-17 18 17 19h17l6 10H81Z"/>
+<path fill="url(#facet)" d="M143 55 237 128 143 201 143 174 181 128 143 82Z"/>
+<path fill="#D9FAFA" d="M143 55 237 128 223 128 143 66Z"/>
+<path fill="#236A85" opacity=".8" d="M237 128 143 201v-14l80-59Z"/>
+<!-- Isolated diamond compute core, a distinct negative-space path through it. -->
+<path fill="url(#face)" fill-rule="evenodd" d="M96 128 128 96 160 128 128 160Z M112 128 128 112 144 128 128 144Z"/>
+<path fill="#B2F6F4" d="M128 100 156 128 147 128 128 109 109 128 100 128Z"/>
+</g></svg>

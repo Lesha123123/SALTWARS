@@ -18,6 +18,8 @@ type botState struct {
 	lastBuild                        int
 	routeSide, routeCheck            int
 	survey                           oreSurvey
+	expansion                        botHQIntent
+	expansionRetry                   int
 }
 
 var botProfiles = [...]string{"balance", "rush", "expand", "fortify"}
@@ -68,9 +70,22 @@ func (g *Game) botStep(p *playerState) {
 			}
 			continue
 		}
+		if e.assemblyYard != 0 {
+			continue
+		} // already counted as the yard’s paid head, not a ready soldier
 		u[e.Kind] = append(u[e.Kind], e)
+		if e.Kind == cocoonKind && e.broodProject.id > 0 {
+			queued[e.broodProject.kind]++
+		}
 		for _, q := range e.queue {
 			queued[q.kind]++
+		}
+	}
+	if g.standard {
+		for _, plan := range g.buildPlans {
+			if plan.owner == p.ID && !plan.failed && plan.foundation == 0 && !plan.settled {
+				queued[plan.kind]++
+			}
 		}
 	}
 	surveyor := g.botOreSurvey(p, u["worker"], len(u["scout"])+len(u["guard"])+len(u["heavy"])+len(u["interceptor"])+len(u["bulwark"])+len(u["pulse"]),
@@ -80,7 +95,7 @@ func (g *Game) botStep(p *playerState) {
 		surveyThreats = g.oreSurveyEnemies(p)
 	}
 	for _, e := range u["worker"] {
-		if e.ID != surveyor && e.ord.kind == "" {
+		if !g.irisRace(p) && e.ID != surveyor && e.ord.kind == "" {
 			if t := g.surveyIdleOre(p, e, surveyThreats); t != nil {
 				_ = g.Command(p.ID, Command{Op: "mine", IDs: []int{e.ID}, Target: t.ID})
 			}
@@ -88,9 +103,13 @@ func (g *Game) botStep(p *playerState) {
 	}
 	// If a builder was lost, finish the original foundation. Reusing the
 	// public build command is free only for our own matching building.
-	for _, kind := range []string{"yard", "depot", "tower", "node", "lab"} {
+	resumeSites := []string{"yard", "depot", "tower", "node", "lab"}
+	if g.irisRace(p) || g.standard && p.Faction == "forge" {
+		resumeSites = append(resumeSites, "hq")
+	}
+	for _, kind := range resumeSites {
 		for _, site := range u[kind] {
-			if site.Build >= 1 || site.started {
+			if site.Build >= 1 || site.started && (!g.standard || p.Faction != "forge") {
 				continue
 			}
 			assigned := false
@@ -101,7 +120,7 @@ func (g *Game) botStep(p *playerState) {
 						assigned = true
 						break
 					}
-				} else if w.cargo == 0 && (spare == nil || distance(pos(w), pos(site)) < distance(pos(spare), pos(site))) {
+				} else if w.ord.kind != "build-plan" && w.cargo == 0 && (spare == nil || distance(pos(w), pos(site)) < distance(pos(spare), pos(site))) {
 					spare = w
 				}
 			}
@@ -132,7 +151,7 @@ func (g *Game) botStep(p *playerState) {
 		lowOre = remaining < 750 || forwardDepot != nil
 	}
 	mayExpand := false
-	if b.strategy == "expand" || lowOre {
+	if !g.standard && !g.irisRace(p) && (b.strategy == "expand" || lowOre) {
 		// Seven workers are not economical on two veins. Only staff a
 		// scouted third deposit after a nearby drop-off is actually in place.
 		best := 21. + float64(g.world.width()-65)*.34
@@ -171,7 +190,7 @@ func (g *Game) botStep(p *playerState) {
 					if n >= min(3, len(u["worker"])-2) {
 						break
 					}
-					if w.cargo > 0 || w.ord.kind == "build" || w.ord.target == expansion.ID {
+					if w.cargo > 0 || (w.ord.kind == "build" || w.ord.kind == "build-plan") || w.ord.target == expansion.ID {
 						continue
 					}
 					if g.Command(p.ID, Command{Op: "mine", IDs: []int{w.ID}, Target: expansion.ID}) == nil {
@@ -182,6 +201,14 @@ func (g *Game) botStep(p *playerState) {
 			}
 		}
 	}
+	if g.standard && !g.irisRace(p) {
+		var reserveHQ bool
+		wantWorkers, reserveHQ = g.botMiningExpansion(p, u, len(threats) != 0, wantWorkers)
+		if reserveHQ {
+			g.botManeuver(p, u, threats, forwardDepot)
+			return
+		}
+	}
 	if b.strategy == "rush" {
 		wantWorkers = 4
 	}
@@ -190,32 +217,63 @@ func (g *Game) botStep(p *playerState) {
 	}
 	pop, cap := g.used(p.ID)
 	hq := g.alive(p.hq)
+	welts := g.standard && p.Faction == "drift"
+	if welts && !weltsReadySource(hq, p.ID, "hq") {
+		hq, _ = g.weltsSource(p, "yard", p.home, nil)
+	}
+	if g.irisRace(p) {
+		wantWorkers = 3
+		// After expansion, the original home may no longer exist. Ordinary
+		// paid worker orders use an actually ready owned Исток instead.
+		if hq == nil || hq.Build < 1 {
+			for _, q := range u["hq"] {
+				if q.Build >= 1 {
+					hq = q
+					break
+				}
+			}
+		}
+		if g.botIrisEconomy(p, u["hq"], u[siphonKind], u["worker"], len(u["yard"]) > 0, len(threats) > 0) {
+			// Reserve the normal paid HQ cost while a depleted economy
+			// knows a candidate (or is observing a public deposit). Units
+			// can still defend/scout; no worker mining or resource grants.
+			g.botManeuver(p, u, threats, forwardDepot)
+			return
+		}
+	}
 	if hq != nil && len(u["worker"]) == 0 && queued["worker"] == 0 {
 		// In particular, a reserve is not restricted to players who still
 		// have a production yard. The normal supply and ore rules apply.
 		_ = g.Command(p.ID, Command{Op: "train", IDs: []int{hq.ID}, Kind: "worker"})
 	}
 	guardFirst := len(threats) > 0 && len(u["guard"]) == 0 && queued["guard"] == 0 && len(u["yard"]) > 0 && len(u["worker"]) > 0
-	if hq != nil && len(hq.queue) < 1 && !guardFirst {
-		if b.strategy == "rush" && len(g.players) == 2 && g.tick < 240 && len(u["scout"])+queued["scout"] < 2 {
+	if hq != nil && g.producerOrderCount(hq) < 1 && !guardFirst {
+		if g.canTrain(p, "hq", "scout") && b.strategy == "rush" && len(g.players) == 2 && g.tick < 240 && len(u["scout"])+queued["scout"] < 2 {
 			_ = g.Command(p.ID, Command{Op: "train", IDs: []int{hq.ID}, Kind: "scout"})
 		}
 		if len(u["worker"])+queued["worker"] < wantWorkers && (g.tick > 185 || p.ore >= 155) && len(u["yard"]) > 0 {
 			_ = g.Command(p.ID, Command{Op: "train", IDs: []int{hq.ID}, Kind: "worker"})
 		}
 		g.botHQChoice(p, hq, u, queued, threats)
-		if len(hq.queue) == 0 && len(u["scout"])+queued["scout"] < 1 && g.tick > 46 {
+		if g.canTrain(p, "hq", "scout") && g.producerOrderCount(hq) == 0 && len(u["scout"])+queued["scout"] < 1 && g.tick > 46 {
 			_ = g.Command(p.ID, Command{Op: "train", IDs: []int{hq.ID}, Kind: "scout"})
 		}
 	}
 
-	if isBastion(p) && hq != nil && len(hq.queue) == 0 && len(u["worker"]) > 0 && len(u["yard"]) > 0 && pop+3 <= cap {
+	if isBastion(p) && !g.broodRace(p) && hq != nil && g.producerOrderCount(hq) == 0 && len(u["worker"]) > 0 && len(u["yard"]) > 0 && pop+3 <= cap {
 		_ = g.Command(p.ID, Command{Op: "train", IDs: []int{hq.ID}, Kind: bastionPair})
 	}
 	var site string
 	anchor := p.home
 	towardCenter := g.world.middle().sub(p.home).unit()
-	if len(u["yard"]) == 0 && g.tick > 75 {
+	if welts && hq == nil {
+		// Rebuild the paid Brain instead of repeatedly ordering a kit
+		// that cannot be issued. An unfinished Brain already on the map
+		// must be allowed to finish; use the normal real build command.
+		if len(u["hq"]) == 0 && len(u["worker"]) > 0 && !g.pendingBuild(p.ID, "hq") {
+			site, anchor = "hq", pos(u["worker"][0])
+		}
+	} else if len(u["yard"]) == 0 && g.tick > 75 {
 		site = "yard"
 	} else if b.strategy == "expand" && len(u["depot"]) == 0 && g.tick > 300 && len(u["yard"]) > 0 && u["yard"][0].Build >= 1 {
 		site = "depot"
@@ -243,7 +301,7 @@ func (g *Game) botStep(p *playerState) {
 	} else if len(u["yard"]) < 2 && g.tick > 850 && p.ore > 275 && len(u["yard"]) > 0 && u["yard"][0].Build >= 1 {
 		site = "yard"
 	}
-	if !b.training && site == "" && g.tick > 100*Hz && p.ore > 205 && len(u["yard"]) > 0 {
+	if !b.training && (!welts || hq != nil) && site == "" && g.tick > 100*Hz && p.ore > 205 && len(u["yard"]) > 0 {
 		if len(u["node"]) == 0 {
 			site = "node"
 		} else if len(u["lab"]) == 0 {
@@ -261,14 +319,15 @@ func (g *Game) botStep(p *playerState) {
 			case "bastion":
 				for _, k := range []string{"tower", "node", "yard", "depot", "hq"} {
 					if len(u[k]) > 0 && u[k][0].Mod == "" {
-						_ = g.Command(p.ID, Command{Op: "special", Kind: choices[k][p.ID%2], IDs: []int{u[k][0].ID}})
+						opts, _ := g.evolutionChoices(k)
+						_ = g.Command(p.ID, Command{Op: "special", Kind: opts[p.ID%2], IDs: []int{u[k][0].ID}})
 						break
 					}
 				}
 			}
 		}
 	}
-	if guardFirst && pop+baseSpecs["guard"].Pop <= cap {
+	if guardFirst && site != "hq" && pop+baseSpecs["guard"].Pop <= cap {
 		site = ""
 	}
 	if site != "" && p.ore >= g.spec(p, site).Cost && g.tick-b.lastBuild >= 24 {
@@ -280,7 +339,29 @@ func (g *Game) botStep(p *playerState) {
 	if hasTech && !b.training && len(threats) == 0 && g.tick > 75*Hz && len(u[t.Upgrade]) > 0 && p.ore >= t.Cost+g.spec(p, "guard").Cost+30 && len(u["guard"])+len(u["heavy"]) >= 2 {
 		_ = g.Command(p.ID, Command{Op: "tech", Kind: t.ID})
 	}
+	if g.broodRace(p) && hq != nil && hq.Build >= 1 && hq.Morph == 0 {
+		if len(u["yard"]) > 0 && u["yard"][0].Build >= 1 && !p.research.complete && p.research.source == 0 &&
+			len(u["scout"])+queued["scout"] >= 2 && p.ore >= symbiosis.Cost {
+			_ = g.Command(p.ID, Command{Op: "tech", Kind: symbiosis.ID, IDs: []int{u["yard"][0].ID}})
+		}
+		if g.freeBroodCount(hq) > 0 {
+			want := "scout"
+			if len(u["worker"])+queued["worker"] < wantWorkers && p.ore >= 155 {
+				want = "worker"
+			} else if p.research.complete && len(u["guard"])+queued[bastionPair] < 2 {
+				want = bastionPair
+			} else if g.canTrain(p, "hq", "heavy") && len(u["heavy"])+queued["heavy"] < 2 {
+				want = "heavy"
+			} else if g.canTrain(p, "hq", "borer") && len(u["scout"])+queued["scout"] >= 2 {
+				want = "borer"
+			}
+			_ = g.Command(p.ID, Command{Op: "train", IDs: []int{hq.ID}, Kind: want})
+		}
+	}
 	for _, yard := range u["yard"] {
+		if g.broodRace(p) {
+			break
+		}
 		if yard.Build < 1 || len(yard.queue) > 1 {
 			continue
 		}
@@ -305,6 +386,14 @@ func (g *Game) botStep(p *playerState) {
 				}
 			}
 		}
+		if _, ok := g.ordinaryGates(p, "yard"); ok {
+			if !guardFirst && len(u["scout"])+queued["scout"] < 1 {
+				want = "scout"
+			}
+			if !g.canTrain(p, "yard", want) {
+				want = "guard"
+			}
+		}
 		if site == "depot" && pop+baseSpecs[want].Pop >= cap && p.ore < g.spec(p, site).Cost+g.spec(p, want).Cost {
 			continue
 		}
@@ -322,7 +411,10 @@ func (g *Game) botStep(p *playerState) {
 // or a defender. A noncombat guide never replaces the only scout.
 func (g *Game) botHQChoice(p *playerState, hq *actor, u map[string][]*actor, queued map[string]int, threats []*actor) {
 	k := headquartersChoice(p.Faction)
-	if k == "" || len(hq.queue) > 0 || len(u[k])+queued[k] > 0 || g.tick < 25 {
+	if _, ok := g.ordinaryGates(p, "hq"); ok {
+		return
+	}
+	if k == "" || g.producerOrderCount(hq) > 0 || len(u[k])+queued[k] > 0 || g.tick < 25 {
 		return
 	}
 	b := &p.bot
@@ -352,6 +444,17 @@ func (g *Game) botHQChoice(p *playerState, hq *actor, u map[string][]*actor, que
 }
 
 func (g *Game) botPlace(p *playerState, workers []*actor, kind string, anchor, in vec) {
+	if g.standard && g.pendingBuild(p.ID, kind) {
+		return
+	}
+	// If there is no ready Brain, salt already carried by a Courier
+	// cannot be delivered. A paid Brain recovery is the only construction
+	// choice allowed to divert a loaded worker. Its old salt remains cargo.
+	emergencyWeltsHQ := false
+	if g.weltsLargePlan(p, kind) && kind == "hq" {
+		_, ready := g.weltsSource(p, "yard", p.home, nil)
+		emergencyWeltsHQ = !ready
+	}
 	baseAngle := math.Atan2(in.y, in.x)
 	shift := p.bot.random() * 2. * math.Pi
 	for i := 0; i < 34; i++ {
@@ -373,7 +476,7 @@ func (g *Game) botPlace(p *playerState, workers []*actor, kind string, anchor, i
 		var nearest *actor
 		best := math.Inf(1)
 		for _, e := range workers {
-			if e.ord.kind == "build" || e.cargo > 0 {
+			if (e.ord.kind == "build" || e.ord.kind == "build-plan") || e.cargo > 0 && !emergencyWeltsHQ {
 				continue
 			}
 			if d2 := pos(e).sub(q).len2(); d2 < best {
@@ -387,9 +490,9 @@ func (g *Game) botPlace(p *playerState, workers []*actor, kind string, anchor, i
 		ids := []int{nearest.ID}
 		// In the guarded opening, trade early mining for a quicker first
 		// guard. This requires two real workers and the normal build order.
-		if kind == "yard" && g.tick < 300 && (p.bot.strategy == "balance" || p.bot.strategy == "fortify") && !p.bot.training {
+		if kind == "yard" && !g.weltsLargePlan(p, kind) && g.tick < 300 && (p.bot.strategy == "balance" || p.bot.strategy == "fortify") && !p.bot.training {
 			for _, w := range workers {
-				if w != nearest && w.ord.kind != "build" && w.cargo == 0 {
+				if w != nearest && w.ord.kind != "build" && w.ord.kind != "build-plan" && w.cargo == 0 {
 					ids = append(ids, w.ID)
 					break
 				}

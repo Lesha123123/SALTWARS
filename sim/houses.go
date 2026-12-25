@@ -15,10 +15,10 @@ var labels = map[string][]string{
 	"bastion": {"Матка", "Яйцеклад", "Пузо", "Плеватель", "Корневище", "Мутатор"},
 }
 var perks = map[string][2]string{
-	"forge":   {"Ремонтирует до 3 здоровья в секунду каждой своей машине в радиусе 4.", "Открывает модули для Роддомов. Выберите один модуль на каждый Роддом."},
+	"forge":   {"Восстанавливает каждой своей машине в радиусе 4 м до 3 здоровья в секунду.", "Открывает модули для Роддомов. Выберите один модуль на каждый Роддом."},
 	"drift":   {"Ускоряет свои машины на 20% на 4 с в радиусе 3.", "Каждые 8 секунд на 2 секунды увеличивает обзор до 11."},
-	"prism":   {"Заряжает щиты своих юнитов в радиусе 4. Соединяет здания на расстоянии до 7 клеток.", "Выберите активную Щель. Через неё выходят новые боевые юниты, пока она подключена к сети."},
-	"bastion": {"Распространяет слизь по земле. На ней жуки быстрее на 10% и лечатся вне боя.", "Открывает две необратимые эволюции у каждого другого здания. Цена 85 соли, кокон на 12 с."},
+	"prism":   {"Восстанавливает щиты своим юнитам в радиусе 4 м. Соединяет здания на расстоянии до 7 м.", "Выберите активную Щель. Через неё выходят новые боевые юниты, пока она подключена к сети."},
+	"bastion": {"Распространяет слизь по земле. На ней жуки быстрее на 10% и лечатся вне боя.", "Даёт каждому другому зданию выбор из двух эволюций. Кокон на 12 с, выбор необратим."},
 }
 var recruits = map[string][]string{"bastion": {"borer", "nurse"}, "prism": {"star"}, "drift": {"rocket"}}
 
@@ -70,15 +70,18 @@ func (g *Game) specialize(p *playerState, sel []*actor, c Command, q vec) error 
 		return bad
 	}
 	e := sel[0]
-	if e.Build < 1 || e.spec.Speed > 0 || e.Kind == "relay" || e.Morph > 0 || e.Moving {
+	if e.Build < 1 || e.spec.Speed > 0 || e.Kind == "relay" || e.Morph > 0 || e.Moving || g.standard && e.dismantler != 0 {
 		return bad
 	}
 	if c.Op == "relocate" {
 		if p.Faction != "drift" || e.Kind == "hq" || len(e.queue) > 0 {
-			return fmt.Errorf("Для переезда нужна пустая очередь. Мозг неподвижен")
+			return fmt.Errorf("Мозг не переезжает. У другого здания перед переездом освободите очередь.")
 		}
 		q = g.world.center(g.world.cell(q))
-		if !g.siteInSight(p, q, e.spec.Radius+.18) || !g.clearAt(q, e.spec.Radius+.18, e.ID, true) || g.openKnownApproaches(p, q, e.spec.Radius) < 2 {
+		if !g.world.flatFoundation(q, e.spec.Radius+.18) {
+			return fmt.Errorf("На склоне нельзя остановить здание.")
+		}
+		if !g.siteInSight(p, q, e.spec.Radius+.18) || (g.world.contact != nil && !g.world.buildTerrainFits(q, e.spec.Radius+.18)) || !g.clearAt(q, e.spec.Radius+.18, e.ID, true) || g.openKnownApproaches(p, q, e.spec.Radius) < 2 {
 			return fmt.Errorf("Нужна свободная видимая площадка")
 		}
 		if !g.canRoll(e, q) {
@@ -90,7 +93,7 @@ func (g *Game) specialize(p *playerState, sel []*actor, c Command, q vec) error 
 	}
 	cost := 85
 	if g.standard {
-		cost = 100
+		cost = standardEvolutionCost
 	}
 	switch p.Faction {
 	case "prism":
@@ -113,10 +116,10 @@ func (g *Game) specialize(p *playerState, sel []*actor, c Command, q vec) error 
 		}
 		cost = 65
 		if g.standard {
-			cost = 75
+			cost = standardMartenModuleCost
 		}
 	case "bastion":
-		a, ok := choices[e.Kind]
+		a, ok := g.evolutionChoices(e.Kind)
 		if !ok || e.Mod != "" || (c.Kind != a[0] && c.Kind != a[1]) {
 			return bad
 		}
@@ -133,8 +136,15 @@ func (g *Game) specialize(p *playerState, sel []*actor, c Command, q vec) error 
 	p.spent += cost
 	e.Mod = c.Kind
 	if isBastion(p) {
-		e.Morph = 12
-		e.until = g.tick + 12*Hz
+		seconds := 12
+		if g.standard {
+			seconds = standardEvolutionSeconds
+			e.morphPaid = cost
+			p.nextProductionID++
+			e.morphID = p.nextProductionID
+		}
+		e.Morph = seconds
+		e.until = g.tick + seconds*Hz
 	}
 	return nil
 }
@@ -154,7 +164,21 @@ func (g *Game) canRoll(e *actor, q vec) bool {
 	}
 	return true
 }
+
+// The support perimeter is measured between world-space centres, without
+// a line-of-sight test. Iris's seven-metre building link is separate.
+func nodeSupportRadius(faction string) float64 {
+	switch faction {
+	case "forge", "prism":
+		return 4
+	case "drift":
+		return 3
+	}
+	return 0
+}
+
 func (g *Game) stepSites() {
+	converted := false
 	for _, e := range g.solids {
 		if e.Owner == 0 || e.HP <= 0 {
 			continue
@@ -168,13 +192,24 @@ func (g *Game) stepSites() {
 				e.Moving = false
 				continue
 			}
+			if len(g.iris.pending) > 0 && pos(e) != q {
+				g.wakeSiphonsMoved(e, pos(e), q, false)
+			}
 			e.X, e.Y = q.x, q.y
 			g.grid.dirty = true
 			e.Moving = q != e.dest
 		}
+		if g.standard && e.Mod == "tumors" && e.Morph == 0 {
+			g.tryTumor(e)
+		}
 		if e.Morph > 0 {
 			e.Morph = (e.until - g.tick + Hz - 1) / Hz
 			if e.Morph == 0 {
+				if g.broodRace(g.byPlayer[e.Owner]) {
+					g.completeBroodMorph(e)
+					converted = converted || airborne(e)
+					continue
+				}
 				switch e.Mod {
 				case "queen":
 					e.MaxHP += 240
@@ -189,11 +224,22 @@ func (g *Game) stepSites() {
 			}
 		}
 	}
+	if converted {
+		n := 0
+		for _, e := range g.solids {
+			if !airborne(e) {
+				g.solids[n] = e
+				n++
+			}
+		}
+		clear(g.solids[n:])
+		g.solids = g.solids[:n]
+	}
 	if g.tick%Hz != 0 {
 		return
 	}
 	for _, p := range g.players {
-		if isBastion(p) && !p.out {
+		if isBastion(p) && (!p.out || g.standard && (len(p.slime) > 0 || len(p.overgrowth) > 0)) {
 			g.grow(p)
 		}
 	}
@@ -202,6 +248,10 @@ func (g *Game) stepSites() {
 			continue
 		}
 		p := g.byPlayer[e.Owner]
+		if g.irisRace(p) {
+			e.Linked = g.liveIrisLink(e)
+			continue
+		}
 		if p.Faction == "prism" {
 			e.Linked = false
 			for _, b := range g.solids {
@@ -213,11 +263,13 @@ func (g *Game) stepSites() {
 		}
 	}
 	for _, u := range g.actors {
-		if u.Owner == 0 || u.spec.Speed <= 0 || u.HP <= 0 {
+		if u.Owner == 0 || u.assemblyYard != 0 || airborne(u) || u.spec.Speed <= 0 || u.HP <= 0 {
 			continue
 		}
 		p := g.byPlayer[u.Owner]
 		heal, charge := 0, 0
+		var healer, charger, accelerator *actor
+		hasteBefore := u.haste
 		if isBastion(p) {
 			if g.slimy(p, pos(u)) {
 				u.haste = g.tick + Hz
@@ -232,7 +284,11 @@ func (g *Game) stepSites() {
 						if !g.world.clearRay(g.world.cell(pos(v)), g.world.cell(pos(u))) {
 							continue
 						}
+						before := u.HP
 						u.HP = min(u.MaxHP, u.HP+4)
+						if u.HP > before {
+							g.emitSupport("support-repair", v, u)
+						}
 					} else {
 						heal += 4
 					}
@@ -240,37 +296,59 @@ func (g *Game) stepSites() {
 				}
 			}
 		} else {
+			reach := nodeSupportRadius(p.Faction)
 			for _, b := range g.solids {
 				if b.Owner != u.Owner || b.Build < 1 || b.HP <= 0 || b.Moving {
 					continue
 				}
-				if distance(pos(u), pos(b)) > 4 {
+				if distance(pos(u), pos(b)) > reach {
 					continue
 				}
 				switch p.Faction {
 				case "forge":
 					if b.Kind == "node" {
 						heal = 3
+						if healer == nil {
+							healer = b
+						}
 					}
 				case "prism":
-					if b.Linked {
-						charge = max(charge, 3)
+					if b.Linked && charge < 3 {
+						charge, charger = 3, b
 					}
-					if b.Kind == "node" {
-						charge = 7
+					if b.Kind == "node" && charge < 7 {
+						charge, charger = 7, b
 					}
 				case "drift":
-					if b.Kind == "node" && distance(pos(u), pos(b)) <= 3 {
+					if b.Kind == "node" {
 						u.haste = g.tick + 4*Hz
+						if accelerator == nil {
+							accelerator = b
+						}
 					}
 				}
 			}
 		}
 		if !isBastion(p) || g.tick-u.lastHit >= 4*Hz && u.cooldown == 0 {
+			before := u.HP
 			u.HP = min(u.MaxHP, u.HP+heal)
+			if u.HP > before {
+				if healer == nil {
+					g.emitSupport("support-heal-self", nil, u)
+				} else {
+					g.emitSupport("support-repair", healer, u)
+				}
+			}
 		}
 		if charge > 0 && g.tick >= u.nextShield-Hz {
+			before := u.Shield
 			u.Shield = min(u.spec.Shield, u.Shield+charge)
+			if u.Shield > before {
+				g.emitSupport("support-shield", charger, u)
+			}
+		}
+		if accelerator != nil && u.haste > hasteBefore {
+			g.emitSupport("support-haste", accelerator, u)
 		}
 	}
 }
@@ -280,6 +358,10 @@ func (g *Game) slimy(p *playerState, v vec) bool {
 	return i >= 0 && i < len(p.slime) && p.slime[i] > 0
 }
 func (g *Game) grow(p *playerState) {
+	if g.standard {
+		g.growStandardSlime(p)
+		return
+	}
 	w := g.world.width()
 	n := len(g.world.terrain)
 	if len(p.slime) != n {
@@ -305,7 +387,7 @@ func (g *Game) grow(p *playerState) {
 			continue
 		}
 		r := 4
-		if b.Mod == "mother" && b.Morph == 0 {
+		if !g.standard && b.Mod == "mother" && b.Morph == 0 {
 			r = 6
 		}
 		if b.Kind == "node" {
@@ -360,7 +442,7 @@ type residue struct {
 func (g *Game) fieldView(p *playerState) string {
 	var sb strings.Builder
 	for _, owner := range g.players {
-		if owner.out || len(owner.slime) == 0 {
+		if owner.out && !g.standard || len(owner.slime) == 0 {
 			continue
 		}
 		for i := 0; i < len(owner.slime); {
@@ -387,11 +469,11 @@ func (g *Game) fieldView(p *playerState) string {
 	return sb.String()
 }
 func (g *Game) fallen(e *actor) {
-	if e.Owner == 0 || e.Kind == "relay" {
+	if e.Owner == 0 || e.Kind == "relay" || broodBody(e) {
 		return
 	}
 	for _, b := range g.solids {
-		if b.Mod == "stomach" && b.Morph == 0 && b.HP > 0 && e.spec.Speed > 0 && distance(pos(b), pos(e)) <= 4 {
+		if !g.standard && b.Mod == "stomach" && b.Morph == 0 && b.HP > 0 && e.spec.Speed > 0 && distance(pos(b), pos(e)) <= 4 {
 			g.byPlayer[b.Owner].ore += 5
 			break
 		}
@@ -418,6 +500,9 @@ func (g *Game) fallen(e *actor) {
 			}
 		}
 	case "depot":
+		if g.standard {
+			return
+		}
 		for _, v := range []vec{{-1, 0}, {1, 0}, {0, 1}} {
 			q := pos(e).add(v)
 			if g.world.cell(q) >= 0 && g.world.terrainFits(q, .1) {
@@ -428,7 +513,7 @@ func (g *Game) fallen(e *actor) {
 		add("puddle", pos(e), 5)
 	case "node", "lab", "nurse":
 		for _, u := range g.actors {
-			if u.spec.Speed <= 0 || u.HP <= 0 || distance(pos(e), pos(u)) > 4 {
+			if u.spec.Speed <= 0 || airborne(u) || u.HP <= 0 || distance(pos(e), pos(u)) > 4 {
 				continue
 			}
 			if u.Owner == e.Owner {
@@ -451,12 +536,12 @@ func (g *Game) stepZones() {
 			continue
 		}
 		for _, u := range g.actors {
-			if u.HP <= 0 || u.spec.Speed <= 0 {
+			if u.HP <= 0 || airborne(u) || u.spec.Speed <= 0 {
 				continue
 			}
 			d := distance(z.at, pos(u))
 			if z.kind == "salt" {
-				if d < 1.1 {
+				if d < 1.1 && u.assemblyYard == 0 {
 					g.byPlayer[u.Owner].ore += 6
 					z.until = 0
 					break

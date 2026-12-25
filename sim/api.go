@@ -6,6 +6,7 @@ const Hz = 10
 // Public lobby identity. Player IDs are stable 1..8; never reused in a started game.
 // Team 1..8; team = id for FFA. Team 1 or 2 for teams.
 type Player struct {
+	Color   string `json:"color,omitempty"` // lobby-selected ownership ink, independent of race and team; absent on old archives
 	ID      int    `json:"id"`
 	Name    string `json:"name"`
 	Faction string `json:"faction"`
@@ -44,38 +45,53 @@ type PatrolRoute struct {
 }
 
 type Entity struct {
-	Mod        string         `json:"mod,omitempty"`
-	Morph      int            `json:"morph,omitempty"`
-	Moving     bool           `json:"moving,omitempty"`
-	Linked     bool           `json:"linked,omitempty"`
-	Shield     int            `json:"shield,omitempty"`
-	Cargo      int            `json:"cargo,omitempty"`
-	Extracting bool           `json:"extracting,omitempty"`
-	Delivered  int            `json:"delivered,omitempty"`
-	Receiver   int            `json:"receiver,omitempty"`
-	Patrol     *PatrolRoute   `json:"patrol,omitempty"`
-	Rally      *RallyPoint    `json:"rally,omitempty"`
-	Orders     []QueueOrder   `json:"orders,omitempty"`
-	NextOrders []PlannedOrder `json:"nextOrders,omitempty"`
-	ID         int            `json:"id"`
-	Owner      int            `json:"owner"`
-	Kind       string         `json:"kind"`
-	X          float64        `json:"x"`
-	Y          float64        `json:"y"`
-	HP         int            `json:"hp"`
-	MaxHP      int            `json:"maxHp"`
-	Build      float64        `json:"build"`              // 0..1; completed=1
-	Progress   float64        `json:"progress,omitempty"` // queue progress 0..1; relay capture 0..1
-	Produces   []string       `json:"produces,omitempty"` // own building; available training types
-	Queue      []string       `json:"queue,omitempty"`    // own only
-	Target     int            `json:"target,omitempty"`   // only if target visible
-	Action     string         `json:"action,omitempty"`   // idle, move, mine, patrol, assault, attack, engage, build, train
-	DX         float64        `json:"dx,omitempty"`       // own command goal x
-	DY         float64        `json:"dy,omitempty"`
-	Holding    bool           `json:"holding,omitempty"`    // own combat unit inside a station's capture zone
-	Cover      string         `json:"cover,omitempty"`      // own active pair only; no partner ID or position
-	Reserve    string         `json:"reserve,omitempty"`    // own HQ only: ready, charging, spent
-	ReserveSec int            `json:"reserveSec,omitempty"` // own HQ while charging
+	BroodParent          int            `json:"broodParent,omitempty"`
+	BroodOrderID         int            `json:"broodOrderId,omitempty"`
+	BroodKind            string         `json:"broodKind,omitempty"`
+	OrphanSec            int            `json:"orphanSec,omitempty"`
+	MorphOrderID         int            `json:"morphOrderId,omitempty"`
+	MorphTotal           int            `json:"morphTotal,omitempty"`
+	AttackRangeOverride  float64        `json:"attackRangeOverride,omitempty"`
+	AttackDamageOverride int            `json:"attackDamageOverride,omitempty"`
+	Larvae               int            `json:"larvae,omitempty"`
+	LarvaCapacity        int            `json:"larvaCapacity,omitempty"`
+	LarvaProgress        float64        `json:"larvaProgress,omitempty"`
+	Dismantling          bool           `json:"dismantling,omitempty"`
+	DismantleProgress    float64        `json:"dismantleProgress,omitempty"`
+	Mod                  string         `json:"mod,omitempty"`
+	Morph                int            `json:"morph,omitempty"`
+	Moving               bool           `json:"moving,omitempty"`
+	Linked               bool           `json:"linked,omitempty"`
+	Shield               int            `json:"shield,omitempty"`
+	MaxShield            int            `json:"maxShield,omitempty"`
+	Cargo                int            `json:"cargo,omitempty"`
+	Extracting           bool           `json:"extracting,omitempty"`
+	Delivered            int            `json:"delivered,omitempty"` // owner's last successful resource credit tick
+	Receiver             int            `json:"receiver,omitempty"`
+	Patrol               *PatrolRoute   `json:"patrol,omitempty"`
+	Rally                *RallyPoint    `json:"rally,omitempty"`
+	Orders               []QueueOrder   `json:"orders,omitempty"`
+	NextOrders           []PlannedOrder `json:"nextOrders,omitempty"`
+	Plan                 *PlannedOrder  `json:"plan,omitempty"`
+	ID                   int            `json:"id"`
+	Owner                int            `json:"owner"`
+	Kind                 string         `json:"kind"`
+	X                    float64        `json:"x"`
+	Y                    float64        `json:"y"`
+	HP                   int            `json:"hp"`
+	MaxHP                int            `json:"maxHp"`
+	Build                float64        `json:"build"`              // 0..1; completed=1
+	Progress             float64        `json:"progress,omitempty"` // queue progress 0..1; relay capture 0..1
+	Produces             []string       `json:"produces,omitempty"` // own building; available training types
+	Queue                []string       `json:"queue,omitempty"`    // own only
+	Target               int            `json:"target,omitempty"`   // only if target visible
+	Action               string         `json:"action,omitempty"`   // idle, move, mine, patrol, assault, attack, engage, build, train
+	DX                   float64        `json:"dx,omitempty"`       // own command goal x
+	DY                   float64        `json:"dy,omitempty"`
+	Holding              bool           `json:"holding,omitempty"`    // own combat unit inside a station's capture zone
+	Cover                string         `json:"cover,omitempty"`      // own active pair only; no partner ID or position
+	Reserve              string         `json:"reserve,omitempty"`    // own HQ only: ready, charging, spent
+	ReserveSec           int            `json:"reserveSec,omitempty"` // own HQ while charging
 }
 type Event struct {
 	SignalSeat  int     `json:"signalSeat,omitempty"`  // message author; this is a seat, not an actor ID
@@ -84,7 +100,7 @@ type Event struct {
 	SignalAck   int     `json:"signalAck,omitempty"`   // confirming seat; only in private reports
 	ID          int     `json:"id"`
 	Tick        int     `json:"tick"`
-	Kind        string  `json:"kind"` // attack, ready, built, reserve, alarm, ping, loss, capture, shot
+	Kind        string  `json:"kind"` // attack, ready, built, reserve, alarm, ping, loss, capture, shot, support-*
 	Text        string  `json:"text,omitempty"`
 	X           float64 `json:"x"`
 	Y           float64 `json:"y"`
@@ -99,46 +115,69 @@ type Score struct {
 	Mined int  `json:"mined,omitempty"`
 	Made  int  `json:"made,omitempty"`
 }
+
+// IrisConstructionState is private operational status, not a resource.
+// It is absent from Classic, other owners, spectators and older replay frames.
+type IrisConstructionState struct {
+	Workers int `json:"workers"`
+	Sites   int `json:"sites"`
+}
+
 type State struct {
-	Field        string      `json:"field,omitempty"`
-	Tick         int         `json:"tick"`
-	EndTick      int         `json:"endTick"`
-	W            int         `json:"w"`
-	H            int         `json:"h"`
-	Terrain      string      `json:"terrain,omitempty"` // row-major ASCII . land, # blocked, ? unknown; only seen
-	Fog          string      `json:"fog,omitempty"`     // row-major ASCII 0 hidden, 1 remembered, 2 visible
-	Ore          int         `json:"ore"`
-	Pop          int         `json:"pop"`
-	Cap          int         `json:"cap"`
-	Entities     []Entity    `json:"entities"`
-	Scores       []Score     `json:"scores"`
-	Events       []Event     `json:"events"`
-	Over         bool        `json:"over"`
-	Winner       int         `json:"winner"` // team; 0 = draw
-	Reason       string      `json:"reason,omitempty"`
-	Objective    string      `json:"objective"`
-	Goal         int         `json:"goal"`
-	Deposits     []Objective `json:"deposits"`
-	Stations     []Station   `json:"stations"`
-	Technologies []TechState `json:"technologies,omitempty"`
+	ForbiddenBuild  string       `json:"forbiddenBuild,omitempty"`
+	Field           string       `json:"field,omitempty"`
+	Tick            int          `json:"tick"`
+	EndTick         int          `json:"endTick"`
+	W               int          `json:"w"`
+	H               int          `json:"h"`
+	Elevation       string       `json:"elevation,omitempty"` // optional immutable public l/h/r/c geometry; old boards/replays omit it
+	Terrain         string       `json:"terrain,omitempty"`   // row-major ASCII . land, # blocked, ? unknown; only seen
+	Fog             string       `json:"fog,omitempty"`       // row-major ASCII 0 hidden, 1 remembered, 2 visible
+	Ore             int          `json:"ore"`
+	Pop             int          `json:"pop"`
+	Cap             int          `json:"cap"`
+	Entities        []Entity     `json:"entities"`
+	Scores          []Score      `json:"scores"`
+	Events          []Event      `json:"events"`
+	Over            bool         `json:"over"`
+	Winner          int          `json:"winner"` // team; 0 = draw
+	Reason          string       `json:"reason,omitempty"`
+	Objective       string       `json:"objective"`
+	Goal            int          `json:"goal"`
+	Deposits        []Objective  `json:"deposits"`
+	BaseSites       []Objective  `json:"baseSites,omitempty"` // static neutral HQ coordinates, never occupancy
+	Stations        []Station    `json:"stations"`
+	Technologies    []TechState  `json:"technologies,omitempty"`
+	PlacementBlocks []KnownBlock `json:"placementBlocks,omitempty"`
+
+	IrisConstruction *IrisConstructionState `json:"irisConstruction,omitempty"`
+}
+
+// Own last-observed blocker memory; no hidden live object identity or state.
+type KnownBlock struct {
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Radius float64 `json:"radius"`
 }
 type Spec struct {
-	Shield   int      `json:"shield,omitempty"`
-	Armor    int      `json:"armor,omitempty"`
-	Salvage  int      `json:"salvage,omitempty"`
-	Name     string   `json:"name"`
-	Desc     string   `json:"desc"`
-	Cost     int      `json:"cost"`
-	Seconds  float64  `json:"seconds"`
-	Pop      int      `json:"pop"`
-	Radius   float64  `json:"radius"`
-	Range    float64  `json:"range"`
-	MinRange float64  `json:"minRange,omitempty"`
-	Sight    float64  `json:"sight"`
-	HP       int      `json:"hp"`
-	Speed    float64  `json:"speed"`
-	Damage   int      `json:"damage"`
-	Produces []string `json:"produces,omitempty"`
+	SupportRadius float64  `json:"supportRadius,omitempty"`
+	Shield        int      `json:"shield,omitempty"`
+	Armor         int      `json:"armor,omitempty"`
+	Salvage       int      `json:"salvage,omitempty"`
+	Name          string   `json:"name"`
+	Desc          string   `json:"desc"`
+	Cost          int      `json:"cost"`
+	Seconds       float64  `json:"seconds"`
+	Pop           int      `json:"pop"`
+	Radius        float64  `json:"radius"`
+	Range         float64  `json:"range"`
+	MinRange      float64  `json:"minRange,omitempty"`
+	Sight         float64  `json:"sight"`
+	StandardSight int      `json:"standardSight,omitempty"`
+	HP            int      `json:"hp"`
+	Speed         float64  `json:"speed"`
+	Damage        int      `json:"damage"`
+	Produces      []string `json:"produces,omitempty"`
 }
 
 // Objective is a fixed map waypoint, never a live entity or its owner.
@@ -172,18 +211,34 @@ type TechState struct {
 	Progress float64 `json:"progress"`
 }
 
+type MapFormat struct {
+	Mode    string `json:"mode"`
+	Players []int  `json:"players"`
+}
 type Option struct {
 	ID         string      `json:"id"`
 	Name       string      `json:"name"`
 	Desc       string      `json:"desc"`
 	Objectives []Objective `json:"objectives,omitempty"`
+	Size       int         `json:"size,omitempty"`
+	Formats    []MapFormat `json:"formats,omitempty"`
 }
+type PlayerColor struct {
+	Hex  string `json:"hex"`
+	Name string `json:"name"`
+}
+
 type Rules struct {
-	Sites        map[string]map[string]Spec `json:"sites"`
-	Rosters      map[string]map[string]Spec `json:"rosters,omitempty"`
-	Maps         []Option                   `json:"maps"`
-	Factions     []Option                   `json:"factions"`
-	Kinds        map[string]Spec            `json:"kinds"`
-	Technologies []Technology               `json:"technologies"`
-	Goal         int                        `json:"goal"` // team relay score for win
+	PlayerColors            []PlayerColor                          `json:"playerColors,omitempty"`
+	MartenModuleCost        int                                    `json:"martenModuleCost,omitempty"`
+	BastionEvolutionCost    int                                    `json:"bastionEvolutionCost,omitempty"`
+	BastionEvolutionSeconds int                                    `json:"bastionEvolutionSeconds,omitempty"`
+	Production              map[string]map[string][]ProductionGate `json:"production,omitempty"`
+	Sites                   map[string]map[string]Spec             `json:"sites"`
+	Rosters                 map[string]map[string]Spec             `json:"rosters,omitempty"`
+	Maps                    []Option                               `json:"maps"`
+	Factions                []Option                               `json:"factions"`
+	Kinds                   map[string]Spec                        `json:"kinds"`
+	Technologies            []Technology                           `json:"technologies"`
+	Goal                    int                                    `json:"goal"` // team relay score for win
 }

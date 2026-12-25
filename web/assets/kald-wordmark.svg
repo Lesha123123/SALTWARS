@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 354 96" fill="#ffedc5" fill-rule="evenodd">
+  <title>Kald</title>
+  <path id="K" d="M0 0H16V39L45 0H64L34 44L66 96H45L22 59L16 67V96H0Z"/>
+  <path id="A" transform="translate(94)" d="M0 96 14 0H50L64 96H47L44 77H20L17 96ZM23 62H41L32 16Z"/>
+  <path id="L" transform="translate(190)" d="M0 0H17V80H56V96H0Z"/>
+  <path id="D" transform="translate(278)" d="M0 0H51L76 15V81L51 96H0ZM17 16V80H45L58 72V24L45 16Z"/>
+</svg>

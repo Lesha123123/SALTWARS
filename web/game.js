@@ -1,13 +1,14 @@
 import {lite} from './edition.js';
-import {shotTime} from './combat.js';
+import {shotTime,isSupportEffect,supportLifetime} from './combat.js';
 import {TITLE,objectiveNames} from './lore.js';
 import { crest,hullPortrait } from './faction-visual.js';
+import {playerColor,legacyPlayerColor} from './player-color.js';
 import { Battlefield, actorBlend, buildKinds, buildings, mobiles, compactName, radius, icon, miniBounds } from './game-world.js';
 
-const playerColors=['#b5b4a1','#59dfc6','#ff785e','#9a92ff','#e5c558','#70bfff','#f08dcc','#abdb68','#ffa65d'];
-const fallback=id=>playerColors[id]||playerColors[0];
-const things={node:'Поддержка',lab:'Спецздание',rocket:'Ракетчик',star:'Поддержка',borer:'Осада',nurse:'Лечение',bastion_pair:'Богомол + Скарабей',shield:'Прикрытие звена',hq:'Командный узел',yard:'Производство',depot:'Экономика',tower:'Оборона',worker:'Экономика',scout:'Разведка',guard:'Лёгкий бой',heavy:'Тяжёлый бой',suppressor:'Дальняя поддержка',repairer:'Поддержка',interceptor:'Перехват',observer:'Дальний обзор',bulwark:'Удержание',guide:'Поддержка движения',pulse:'Огневая поддержка',relay:'Цель',ore:'Ресурс'};
-const opText={relocate:'Переезд',patrol:'Патруль',move:'Движение',attack:'Атака',assault:'Штурм',mine:'Нюхать соль',stop:'Стоп',hold:'Держать позицию',ping:'Метка',rally:'Точка сбора'};
+const fallback=legacyPlayerColor;
+const isBroodBody=e=>e?.kind==='bastion_larva'||e?.kind==='bastion_cocoon';
+const things={bastion_larva:'Свободная личинка',bastion_cocoon:'Выращивание',bastion_tumor:'Распространение слизи',bastion_carrier:'Летающая вместимость',node:'Поддержка',lab:'Спецздание',rocket:'Ракетчик',star:'Поддержка',borer:'Осада',nurse:'Лечение',bastion_pair:'Богомол + Скарабей',shield:'Прикрытие звена',hq:'Командный узел',yard:'Производство',depot:'Экономика',tower:'Оборона',worker:'Экономика',scout:'Разведка',guard:'Лёгкий бой',heavy:'Тяжёлый бой',suppressor:'Дальняя поддержка',repairer:'Поддержка',interceptor:'Перехват',observer:'Дальний обзор',bulwark:'Удержание',guide:'Поддержка движения',pulse:'Огневая поддержка',relay:'Цель',ore:'Ресурс'};
+const opText={siphon:'Поставить Сифон',relocate:'Переезд',patrol:'Патруль',move:'Движение',attack:'Атака',assault:'Штурм',mine:'Нюхать соль',stop:'Стоп',hold:'Держать позицию',ping:'Метка',rally:'Точка сбора'};
 const bastionCoverLabels={near:['Под щитом','Прикрытие действует'],apart:['Вне щита','Звено разошлось'],lost:['Без пары','Напарник потерян']};
 const contextReceiptNames={move:'Движение',mine:'Нюхать соль',attack:'Атака',assault:'Штурм',rally:'Точка сбора',support:'Сопровождение'};
 const stationNames=['Центр','Точка А','Точка Б'];
@@ -21,7 +22,7 @@ export function captureEventText(base,map,stations,event){
  const name=stationFullName(stationLabels(map),index);
  return name?base+' · '+name:base;
 }
-const actionText={patrol:'Патрулирует · без огня',idle:'Ожидает приказ',move:'В пути',mine:'Нюхает соль',attack:'Идёт к цели',engage:'Ведёт огонь',build:'Строит',train:'Собирается',assault:'В пути с атакой',hold:'Держит позицию',repair:'Ремонтирует',support:'Сопровождает',deploying:'Готовится к огню',deployed:'Позиция готова'};
+const actionText={grow:'Выращивает',dismantle:'Разбирает постройку',patrol:'Патрулирует · без огня',idle:'Ожидает приказ',move:'В пути',mine:'Нюхает соль','mine-once':'Набирает порцию соли',deliver:'Несёт соль в штаб','build-plan':'Идёт строить','kit-pickup':'Едет за комплектом','kit-deliver':'Везёт комплект','kit-wait':'Ждёт Курьера с комплектом',attack:'Идёт к цели',engage:'Ведёт огонь',build:'Строит',train:'Собирается',assault:'В пути с атакой',hold:'Держит позицию',repair:'Ремонтирует',support:'Сопровождает',deploying:'Готовится к огню',deployed:'Позиция готова'};
 const eventText={ready:'Подкрепление готово',built:'Постройка готова',low:'Не хватает ресурсов',alarm:'Обнаружена угроза',attack:'Под огнём',loss:'Потеря',ping:'Метка на карте',capture:'Точка захвачена',reserve:'Штаб: резерв на рабочего'};
 const idealCrew=3;
 const homeMineRadius2=10*10;
@@ -50,7 +51,7 @@ export class MiningRate {
 }
 const noIdleText='Нет свободных рабочих';
 const guardedWorkerOrders=new Set(['move','assault','mine','build','stop','hold']);
-const trainKinds=['worker','scout','bulwark','guide','pulse','guard','heavy','repairer','interceptor','observer','suppressor','bastion_pair','rocket','star','borer','nurse'];
+const trainKinds=['worker','siphon','scout','bulwark','guide','pulse','guard','heavy','repairer','interceptor','observer','suppressor','bastion_pair','rocket','star','borer','nurse','spider_pair'];
 const productionKeys=['Q','W','R','T','Y','I'];
 const productionRoles={rocket:'Залп по площади',star:'Заряд щита',borer:'Осада',nurse:'Лечение',bastion_pair:'Богомол + Скарабей',worker:'Добыча',scout:'Разведка',bulwark:'Оборона',guide:'Ускорение',pulse:'Замедление',
  guard:'Против лёгких',heavy:'Осада',repairer:'Ремонт',interceptor:'Перехват',observer:'Обзор',suppressor:'Дальний огонь'};
@@ -60,20 +61,84 @@ function rangeLabel(spec){
  return lo?lo+'–'+hi:hi;
 }
 const cameraRates=[.75,1,1.35];
+// Camera zoom is CSS pixels per metre, not backing-store pixels. The
+// viewport may show at most 33% of the map width AND 17% of its height.
+// Preserve former zoom limits unless the stricter map-proportion cap needs
+// a closer view (including old small maps and very wide/tall playfields).
+export function cameraZoomBounds(W,H,w,h){
+ const valid=Number.isFinite(W)&&Number.isFinite(H)&&Number.isFinite(w)&&Number.isFinite(h)&&W>0&&H>0&&w>0&&h>0;
+ const min=valid?Math.max(16,W/(.33*w),H/(.17*h)):16;
+ return {min,max:Math.max(59,min)};
+}
+export function clampCameraZoom(z,W,H,w,h){
+ const {min,max}=cameraZoomBounds(W,H,w,h);
+ return Math.max(min,Math.min(Number.isFinite(z)?z:min,max));
+}
+// Own operational counts arrive in one optional field only from current
+// Standard Iris. Old replays and other races have no construction warning.
+export function irisConstructionWarning(info){
+ const flow=irisConstructionStatus(info);
+ if(!flow||flow.state==='idle'||flow.state==='full')return '';
+ if(flow.state==='paused')return `Стройки: ${flow.sites}. Нет Ткачей, стройка приостановлена. Восстановите хотя бы одного Ткача.`;
+ return `Ткачи: ${flow.workers} · стройки: ${flow.sites} · мощность каждой ${flow.tempo}%.`;
+}
+// Show counts even at normal capacity. With no consumers the flow has
+// no rate; zero is reserved for a real blocked construction.
+export function irisConstructionStatus(info){
+ if(!info||!Number.isSafeInteger(info.workers)||!Number.isSafeInteger(info.sites)||info.workers<0||info.sites<0)return null;
+ const {workers,sites}=info;
+ if(sites===0)return {workers,sites,tempo:null,state:'idle',caption:'Нет обычных строек'};
+ if(workers===0)return {workers,sites,tempo:0,state:'paused',caption:'Нет Ткачей'};
+ if(workers>=sites)return {workers,sites,tempo:100,state:'full',caption:''};
+ const tempo=Math.max(1,Math.min(99,Math.round(100*workers/sites)));
+ return {workers,sites,tempo,state:'limited',caption:''};
+}
+// Small, noninteractive status in the existing quick-command panel. This
+// is not the contextual command hint, so build placement cannot mask it.
+export function paintIrisConstructionStatus(panel,info,eligible){
+ if(!panel)return;
+ const flow=eligible?irisConstructionStatus(info):null;
+ if(!flow){
+  panel.hidden=true;
+  if(panel.dataset.flowKey!==undefined){
+   delete panel.dataset.flowKey;delete panel.dataset.flowState;
+   for(const sel of ['[data-flow-workers]','[data-flow-sites]','[data-flow-tempo]','[data-flow-caption]'])panel.querySelector(sel).textContent='';
+   panel.querySelector('[data-flow-caption]').hidden=true;
+  }
+  return;
+ }
+ const key=`${flow.workers}/${flow.sites}`;
+ if(panel.dataset.flowKey!==key||panel.hidden){
+  panel.dataset.flowKey=key;panel.dataset.flowState=flow.state;
+  const set=(sel,value)=>{panel.querySelector(sel).textContent=String(value);};
+  set('[data-flow-workers]',flow.workers);set('[data-flow-sites]',flow.sites);
+  set('[data-flow-tempo]',flow.tempo===null?'—':`${flow.tempo}%`);
+  const caption=panel.querySelector('[data-flow-caption]');caption.textContent=flow.caption;caption.hidden=!flow.caption;
+  panel.hidden=false;
+ }
+}
+// A near-ready frozen Iris foundation must never display 100% as long as
+// it remains in the unfinished branch. Preserve historical/other-race labels.
+export function irisBuildDisplayPercent(build,ownIris){
+ const rounded=Math.round(build*100);
+ return ownIris&&build<1?Math.min(99,rounded):rounded;
+}
 const buildApproachRadius=.36,buildWireUncertainty=.015;
 const buildSpokes=Array.from({length:8},(_,k)=>[Math.cos(k*Math.PI/4),Math.sin(k*Math.PI/4)]);
 const buildBlockedText={
  unseenSite:'Сначала разведайте площадку',
+ slime:'На вражеском Зарастании нельзя строить',
+ slope:'На склоне нельзя строить. Выберите ровную площадку.',
  unseenApproaches:'Сначала разведайте подходы',
  blocked:'Площадка занята или перекрыта',
  relay:'Оставьте проход вокруг точки контроля',
  passage:'Оставьте свободный проход к постройке'
 };
-const buildWarning=(verdict,mixed)=>mixed?'Часть площадки не видна. Красные клетки перекрыты.':buildBlockedText[verdict];
+const buildWarning=(verdict,mixed)=>mixed?'Часть площадки скрыта туманом. Красным отмечены занятые или непроходимые клетки.':buildBlockedText[verdict];
 const buildHintText=(verdict,mixed)=>{const text=buildWarning(verdict,mixed)||'ЛКМ по свободному месту';return mixed?text:text+' · Esc отмена';};
-const crewHelp='Три рабочих добывают без задержки. Каждый лишний добавляет всем вашим рабочим на этой жиле 1 с за рейс.';
-const reserveHelp='Один раз за матч: если 25 с нет рабочих и заказов на них, а соли меньше 45, штаб пополнит её до 45. Место в лимите резерв не даёт.';
-const label={relocate:'ЛКМ по свободной точке на прямой',patrol:'ЛКМ по полю или радару · маршрут туда и обратно',move:'ЛКМ по точке · Shift добавит в очередь',assault:'ЛКМ по точке или цели · Shift добавит в очередь',attack:'ЛКМ по противнику · Shift добавит в очередь',mine:'ЛКМ по жиле · Esc отмена',support:'ЛКМ по своему дрону или готовой постройке · Esc отмена',ping:'ЛКМ по точке на поле или миникарте · Esc отмена',rally:'ЛКМ по полю или радару · видимая жила для рабочих'};
+const crewHelp='На одну жилу достаточно трёх рабочих. Каждый следующий увеличит время рейса всех ваших рабочих на этой жиле на 1 с.';
+const reserveHelp=cost=>`Один раз за матч штаб пополнит запас до ${cost} соли, если 25 с у вас нет ни рабочих, ни заказов на них, а соли меньше ${cost}. Для нового рабочего нужно свободное место.`;
+const label={siphon:"ЛКМ по свободной жиле у Истока · Esc отмена",dismantle:'ЛКМ по своей готовой оплаченной постройке · Esc отмена',relocate:'ЛКМ по свободной точке на прямой',patrol:'ЛКМ по полю или радару · маршрут туда и обратно',move:'ЛКМ по точке · Shift добавит в очередь',assault:'ЛКМ по точке или цели · Shift добавит в очередь',attack:'ЛКМ по противнику · Shift добавит в очередь',mine:'ЛКМ по жиле · Esc отмена',support:'ЛКМ по своему юниту или готовой постройке · Esc отмена',ping:'ЛКМ по точке на поле или миникарте · Esc отмена',rally:'ЛКМ по полю или радару · видимая жила для рабочих'};
 const pingChoices=[
  {id:'plain',glyph:'ping',title:'Метка',key:'P'},
  {id:'attack',glyph:'attack',title:'Атакую',key:'Q',wire:'attack'},
@@ -92,10 +157,10 @@ function pingOrder(point,current,typed){
  return cmd;
 }
 const guides=[
- {title:'Выберите рабочих',text:'Слева сверху нажмите «Рабочие» или обведите их левой кнопкой мыши.',touch:'Коснитесь «Рабочие» внизу или своего рабочего у штаба.',kind:'worker'},
- {title:'Укажите жилу',text:'Правой кнопкой по янтарной жиле.',touch:'Нажмите «Нюхать соль», затем коснитесь янтарной жилы.',kind:'ore'},
+ {title:'Выберите рабочих',text:'Нажмите «Рабочие» слева внизу или выделите рабочих рамкой.',touch:'Коснитесь «Рабочие» внизу или своего рабочего у штаба.',kind:'worker'},
+ {title:'Укажите жилу',text:'Щёлкните правой кнопкой по янтарной жиле.',touch:'Нажмите «Нюхать соль», затем коснитесь янтарной жилы.',kind:'ore'},
  {title:'Постройте цех',text:'Нажмите «Строить» → «Цех», затем щёлкните по свободной видимой клетке у штаба.',touch:'«Строить» → «Цех». Коснитесь свободной видимой клетки у штаба.',kind:'yard'},
- {title:'Займите точку контроля',text:'Щёлкните правой кнопкой по ромбу на радаре. Оставьте разведчика у точки контроля.',touch:'Нажмите «Приказ» и коснитесь ромба на радаре. Оставьте разведчика у точки контроля.',kind:'relay'},
+ {title:'Займите точку контроля',text:'Щёлкните правой кнопкой по ромбу на миникарте. Оставьте разведчика в круге точки контроля.',touch:'Нажмите «Приказ» и коснитесь ромба на миникарте. Оставьте разведчика в круге точки контроля.',kind:'relay'},
 ];
 const safe=x=>String(x??'').replace(/[&<>"']/g,y=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[y]));
 const clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
@@ -104,9 +169,17 @@ const storage={get(k){try{return localStorage.getItem('contour-v2-game-'+k);}cat
 // Local numbered groups follow a seat, never its credentials. Keep a small
 // bounded history because several rooms/tabs can share the same LAN origin.
 const groupBookKey='contour-control-groups-v1';
+const selectionKey='contour-live-selection-v1';
 function groupScope(s){
  return s?.phase==='game'&&!s.disposition&&/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/.test(s.code)&&
   Number.isSafeInteger(s.round)&&s.round>0&&Number.isSafeInteger(s.you)&&s.you>0 ? `${s.code}:${s.round}:${s.you}`:null;
+}
+function readSelection(s){
+ try{const entry=JSON.parse(sessionStorage.getItem(selectionKey));return entry?.scope===groupScope(s)&&Array.isArray(entry.ids)?entry.ids.filter(id=>Number.isSafeInteger(id)&&id>0).slice(0,256):[];}catch{return [];}
+}
+function storeSelection(s, ids){
+ const scope=groupScope(s);if(!scope)return;
+ try{sessionStorage.setItem(selectionKey,JSON.stringify({scope,ids:[...ids].slice(0,256)}));}catch{}
 }
 function readGroupBook(){
  try{
@@ -121,6 +194,7 @@ function readGroupBook(){
 export function forgetSeatGroups(s){
  const book=readGroupBook(),prefix=s?.code+':',suffix=':'+s?.you;
  const keep=book.filter(e=>!(e.scope.startsWith(prefix)&&e.scope.endsWith(suffix)));
+ try{const entry=JSON.parse(sessionStorage.getItem(selectionKey));if(entry?.scope?.startsWith(prefix)&&entry.scope.endsWith(suffix))sessionStorage.removeItem(selectionKey);}catch{}
  if(keep.length!==book.length)try{localStorage.setItem(groupBookKey,JSON.stringify(keep));}catch{}
 }
 function storeGroup(scope,num,ids){
@@ -154,14 +228,17 @@ export function productionLock(type,s,allowed,state,producer=[]){
  if(!allowed)return {text:'Вы не можете отдавать приказы',label:'Нет доступа'};
  const training=type==='train';
  if(training&&!producer.some(e=>e.build>=.999))return {text:'Дождитесь окончания стройки',label:'Строится'};
- if(training&&!producer.some(e=>e.build>=.999&&orderCount(e)<5))return {text:'Очереди заполнены',label:'Очередь полна'};
+ if(training&&producer.every(e=>e.dismantling))return {text:'Постройка разбирается',label:'Разборка'};
+ const brood=producer.some(e=>e.larvaCapacity);
+ if(training&&brood&&!producer.some(e=>e.build>=.999&&!e.morph&&(e.larvae||0)>0))return {text:'Нет свободных личинок',label:'Нет личинок'};
+ if(training&&!brood&&!producer.some(e=>e.build>=.999&&!e.dismantling&&orderCount(e)<5))return {text:'Очереди заполнены',label:'Очередь полна'};
  if(state.ore<(s.cost||0)){
   const deficit=money((s.cost||0)-state.ore),text=`Не хватает ${deficit} соли`;
   return {text,label:text,compact:`Ещё ${deficit} соли`};
  }
  if(training&&s.pop&&state.pop+s.pop>state.cap){
   const free=Math.max(0,state.cap-state.pop),missing=state.pop+s.pop-state.cap;
-  return {text:`Нужно ${s.pop} ${s.pop===1?'место':'места'}, свободно ${free}. Постройте склад.`,label:`Ещё ${missing} ${placeUnit(missing)}`};
+  return {text:`Нужно ${s.pop} ${placeUnit(s.pop)}, свободно ${free}. Постройте склад.`,label:`Ещё ${missing} ${placeUnit(missing)}`};
  }
  return null;
 }
@@ -273,6 +350,19 @@ function hasBuildSight(s,x,y,r,hqRadius,oreRadius){
 function buildInBounds(s,x,y,r){
  return x-r>=0&&y-r>=0&&x+r<s.w&&y+r<s.h;
 }
+function elevationBlocksCell(s,x,y,i,j){
+ if(!s.elevation)return false;
+ const level=s.elevation[Math.floor(y)*s.w+Math.floor(x)];
+ return (level!=='l'&&level!=='h')||s.elevation[j*s.w+i]!==level;
+}
+export function flatBuildElevation(s,x,y,r){
+ if(!s.elevation)return true;
+ if(!buildInBounds(s,x,y,r))return false;
+ for(let j=Math.floor(y-r);j<=Math.floor(y+r);j++)
+  for(let i=Math.floor(x-r);i<=Math.floor(x+r);i++)
+   if(circleCoversCell(x,y,r,i,j)&&elevationBlocksCell(s,x,y,i,j))return false;
+ return true;
+}
 function buildGroundFits(s,x,y,r){
  const r2=r*r;
  for(let j=Math.floor(y-r),endY=Math.floor(y+r);j<=endY;j++){
@@ -284,16 +374,45 @@ function buildGroundFits(s,x,y,r){
  }
  return true;
 }
-function buildPlacement(s,x,y,kind,rules,objectives){
+function movableBuildOccupant(e,you,selected){
+ return e.owner===you&&mobiles.has(e.kind)&&(selected.has(e.id)||e.action==='idle'&&!e.cargo&&!e.nextOrders?.length);
+}
+let slimeKey='',slimeSize=0,slimeMask=null;
+function forbiddenCells(s){
+ const raw=s.forbiddenBuild||'',n=s.w*s.h;
+ if(!raw){slimeKey='';slimeMask=null;return null;}
+ if(raw===slimeKey&&n===slimeSize)return slimeMask;
+ slimeKey=raw;slimeSize=n;const cells=slimeMask=new Uint8Array(n);
+ for(const run of raw.split(';')){
+  if(!run)continue;const [a,len]=run.split(',').map(Number);
+  if(Number.isSafeInteger(a)&&Number.isSafeInteger(len)&&a>=0&&len>0&&a+len<=n)cells.fill(1,a,a+len);
+ }
+ return cells;
+}
+export function forbiddenSlimeAt(s,x,y,r){
+ const cells=forbiddenCells(s);if(!cells)return false;
+ for(let j=Math.max(0,Math.floor(y-r));j<=Math.min(s.h-1,Math.floor(y+r));j++)
+  for(let i=Math.max(0,Math.floor(x-r));i<=Math.min(s.w-1,Math.floor(x+r));i++)
+   if(cells[j*s.w+i]&&s.fog?.[j*s.w+i]==='2'&&circleCoversCell(x,y,r,i,j))return true;
+ return false;
+}
+function buildPlacement(s,x,y,kind,rules,objectives,you=0,selected=new Set()){
+ const planned=s.w>89;
  const frame=radius(kind,rules),foundation=frame+.18;
  const hqRadius=rules?.kinds?.hq?.radius||1.25,oreRadius=rules?.kinds?.ore?.radius||.71;
  if(!buildInBounds(s,x,y,foundation))return 'blocked';
- if(!hasBuildSight(s,x,y,foundation,hqRadius,oreRadius))return 'unseenSite';
+ if(!flatBuildElevation(s,x,y,foundation))return 'slope';
+ if(planned){
+  for(let j=Math.floor(y-foundation);j<=Math.floor(y+foundation);j++)for(let i=Math.floor(x-foundation);i<=Math.floor(x+foundation);i++){
+   if(circleCoversCell(x,y,foundation,i,j)&&s.fog?.[j*s.w+i]==='0')return 'unseenSite';
+  }
+ }else if(!hasBuildSight(s,x,y,foundation,hqRadius,oreRadius))return 'unseenSite';
+ if(forbiddenSlimeAt(s,x,y,foundation))return 'slime';
  if(!buildGroundFits(s,x,y,foundation))return 'blocked';
  const reach=frame+.65,clearance=buildApproachRadius;
  const solids=[];
  for(const e of s.entities){
-  if(e.hp<=0||e.kind==='relay')continue;
+  if(e.hp<=0||e.kind==='relay'||e.kind==='bastion_carrier'||planned&&movableBuildOccupant(e,you,selected))continue;
   const dx=x-e.x,dy=y-e.y,d2=dx*dx+dy*dy,er=radius(e.kind,rules);
   const footprint=foundation+er;
   if(d2<footprint*footprint)return 'blocked';
@@ -306,6 +425,10 @@ function buildPlacement(s,x,y,kind,rules,objectives){
  for(const e of objectives){
   const dx=x-e.x,dy=y-e.y;
   if(dx*dx+dy*dy<relayMargin*relayMargin)return 'relay';
+ }
+ if(planned){
+  if((s.placementBlocks||[]).some(e=>(e.x-x)**2+(e.y-y)**2<(foundation+e.radius)**2))return 'blocked';
+  return 'open'; // approach and final occupancy are checked on arrival
  }
  let open=0,unknown=0;
  for(const [dx,dy] of buildSpokes){
@@ -355,19 +478,21 @@ function collisionInBuildCell(x,y,r,block,i,j){
  }
  return false;
 }
-export function buildCells(s,x,y,kind,rules,objectives){
- const r=radius(kind,rules)+.18,obstacles=[],cells=[];
+export function buildCells(s,x,y,kind,rules,objectives,you=0,selected=new Set()){
+ const planned=s.w>89;
+ const r=radius(kind,rules)+.18,obstacles=[],cells=[],deny=forbiddenCells(s);
  const seen=(i,j)=>s.fog?.[j*s.w+i]==='2';
  const add=(bx,by,br)=>{
   if((bx-x)**2+(by-y)**2<(r+br)**2)obstacles.push({x:bx,y:by,r:br});
  };
  for(const e of s.entities){
-  if(e.hp<=0||e.kind==='relay'||!seen(Math.floor(e.x),Math.floor(e.y)))continue;
+  if(e.hp<=0||e.kind==='relay'||e.kind==='bastion_carrier'||planned&&movableBuildOccupant(e,you,selected)||!seen(Math.floor(e.x),Math.floor(e.y))&&e.owner!==you)continue;
   // wirePos floors each axis to .01. A starting HQ is not necessarily
   // centred: only buildings placed by the build command are exact.
   const anchored=e.kind!=='hq'&&buildings.has(e.kind);
   add(e.x,e.y,radius(e.kind,rules)-(anchored?0:buildWireUncertainty));
  }
+ if(planned)for(const e of s.placementBlocks||[])add(e.x,e.y,e.radius);
  // The exclusion zone is public, but diagonal station coordinates are
  // also floored. Do not mark a cell that only grazes the wire position.
  for(const e of objectives)add(e.x,e.y,radius('relay',rules)+.85-buildWireUncertainty);
@@ -375,35 +500,70 @@ export function buildCells(s,x,y,kind,rules,objectives){
   for(let i=Math.floor(x-r);i<=Math.floor(x+r);i++){
    if(!circleCoversCell(x,y,r,i,j))continue;
    const outside=i<0||j<0||i>=s.w||j>=s.h;
-   const unknown=!outside&&!seen(i,j);
-   const blocked=outside||!unknown&&(s.terrain?.[j*s.w+i]==='#'||obstacles.some(e=>collisionInBuildCell(x,y,r,e,i,j)));
+   const unknown=!outside&&(planned?s.fog?.[j*s.w+i]==='0':!seen(i,j));
+   const heightBlocked=!outside&&elevationBlocksCell(s,x,y,i,j);
+   const blocked=outside||heightBlocked||planned&&unknown||!unknown&&(s.terrain?.[j*s.w+i]==='#'||seen(i,j)&&!!deny?.[j*s.w+i]||obstacles.some(e=>collisionInBuildCell(x,y,r,e,i,j)));
    cells.push({x:i,y:j,blocked,unknown});
   }
  }
  return cells;
 }
 function buildMixed(verdict,cells,w,h){
- return verdict==='unseenSite'&&cells.some(c=>c.unknown)&&cells.some(c=>c.blocked&&c.x>=0&&c.y>=0&&c.x<w&&c.y<h);
+ return verdict==='unseenSite'&&cells.some(c=>c.unknown)&&cells.some(c=>c.blocked&&!c.unknown&&c.x>=0&&c.y>=0&&c.x<w&&c.y<h);
 }
 
 import {frameMetric} from './metrics.js';
+// Pointer capture does not imply the owner released over the actual world.
+export function worldReleaseAllowed(event,surface,hitTest){
+ return event.type!=='pointercancel'&&hitTest(event.clientX,event.clientY)===surface;
+}
+// An empty ordinary click/box/F2 keeps the active selection rather than
+// closing its production panel or replacing it with an empty set.
+export function worldSelectionTargets(ids,arena=false){return ids.length||arena?ids:null;}
+export function combatSelectionTargets(entities,owner,arena=false){
+ return worldSelectionTargets([...entities].filter(e=>e.owner===owner&&mobiles.has(e.kind)&&e.kind!=='worker'&&e.kind!=='bastion_carrier'&&e.hp>0&&e.build>=.999).map(e=>e.id),arena);
+}
+export function selectKindCards(entities,woundTier){
+ const seen=new Map();
+ for(const e of entities){
+  const g=seen.get(e.kind)||{e,n:0,own:null};g.n++;
+  if(woundTier(e)>=0)g.own=e;
+  seen.set(e.kind,g);
+ }
+ return [...seen.values()];
+}
+export function hudQueuedOrders(b){
+ // The producer snapshot is authoritative. Each paid job has its own ID
+ // and progress, including the later independent Ostov jobs. Older
+ // snapshots only have queue kinds and progress of the first ordinary job.
+ return b.orders||b.queue?.map((kind,i)=>({kind,progress:i?0:b.progress}))||[];
+}
+export function hudEscapeAction({queueOpen,mode,touchOrders,buildMenu,selected,defeated,arena=false}){
+ if(queueOpen)return 'orders';
+ if(mode||touchOrders)return 'cancel-mode';
+ if(buildMenu)return 'close-build';
+ if(selected)return arena?'legacy-clear':'keep';
+ return defeated?'keep':'menu';
+}
 export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,color=fallback}){
  const arena=!!snap.skirmish, teamArena=!!snap.skirmish?.teams;
  const host=document.createElement('section');host.className='match-game';if(arena)host.dataset.arena='';host.dataset.game='';host.setAttribute('aria-label','Боевой экран игры '+TITLE);
  const flag=snap.players?.find(p=>p.id===snap.you)?.faction,flagName=rules.factions?.find(f=>f.id===flag)?.name;
  host.innerHTML=`
-  <canvas class="game-scene" tabindex="0" aria-label="Игровое поле: рамка для выделения, правая кнопка для приказа"></canvas>
+  <canvas class="game-scene" tabindex="0" aria-label="Игровое поле. Выделите юнит щелчком или группу рамкой. Правая кнопка отдаёт приказ."></canvas>
   <div class="game-mesh" aria-hidden="true"></div>
   <div class="game-entity-tip" data-entity-tip hidden></div>
+  <div class="game-purchase-tip" data-purchase-tip aria-hidden="true" hidden><strong></strong><b></b><span></span><small></small><em></em></div>
   <header class="game-top">
    <div class="game-mission"><span class="game-mission-emblem" aria-hidden="true">${crest(flag,26)||icon('relay')}</span><div><span class="game-overline">${safe(arena?TITLE.toUpperCase():'ВЫ')} <i></i> ${safe(arena?'СТЫЧКА':flagName?.toUpperCase()||'ОПЕРАЦИЯ')}</span><h2 data-field="map">Плато</h2></div></div>
    <div class="game-economy" aria-label="${arena?'Время боя':'Ресурсы и время'}">
-    <div title="Соль: расходуется на дронов и постройки" class="game-stat game-stat--ore">${icon('oreUI')}<div><span class="game-overline">СОЛЬ</span><b data-field="ore">0</b></div><span class="game-ore-rate" title="Фактическая доставка соли за последние примерно 20 игровых секунд, в пересчёте на минуту. Траты и возвраты не учитываются."><span>Добыча/мин</span><strong data-field="mining-rate">—</strong></span></div>
-    <div title="Занято, включая очередь / лимит. Точная стоимость места указана на карточке дрона." class="game-stat">${icon('pop')}<div><span class="game-overline">МЕСТА</span><b data-field="population">0<small> / 0</small></b></div></div>
-    <div title="Время до конца операции" class="game-stat game-stat--time">${icon('clock')}<div><span class="game-overline">ДО КОНЦА</span><b data-field="timer">00:00</b></div></div>
+    <div title="Соль для строительства, производства и исследований" class="game-stat game-stat--ore">${icon('oreUI')}<div><span class="game-overline">СОЛЬ</span><b data-field="ore">0</b></div><span class="game-ore-rate" title="Доставка соли за последние 20 игровых секунд в пересчёте на минуту. Траты и возвраты не входят в расчёт."><span>Доставка/мин</span><strong data-field="mining-rate">—</strong></span></div>
+    <div title="Занятые места, включая оплаченные заказы, и общий лимит" class="game-stat">${icon('pop')}<div><span class="game-overline">МЕСТА</span><b data-field="population">0<small> / 0</small></b></div></div>
+    <div title="Время до конца матча" class="game-stat game-stat--time">${icon('clock')}<div><span class="game-overline">ДО КОНЦА</span><b data-field="timer">00:00</b></div></div>
    </div>
    <div class="game-tools">
-    <button type="button" class="game-idle-workers" data-action="idle-workers" aria-keyshortcuts="Z Shift+Z" title="Z или клик — к следующему свободному рабочему. Shift + Z или Shift + клик — выбрать всех свободных." hidden>
+    ${arena?'':`<button type="button" class="game-pause-vote" data-action="pause-vote" hidden><strong data-pause-title>Пауза</strong><small data-pause-detail aria-live="polite"></small></button>`}
+    <button type="button" class="game-idle-workers" data-action="idle-workers" aria-keyshortcuts="Z Shift+Z" title="Z или клик выбирает следующего свободного рабочего и перемещает к нему камеру. Shift + Z или Shift + клик выбирает всех свободных." hidden>
      ${icon('worker')}<b data-field="idle-count"></b><span><small>РАБОЧИЕ</small>Без приказа</span><kbd>Z</kbd>
     </button>
     <button class="game-small game-iconbtn" data-action="lock-camera" title="${arena?'К своему отряду':'К штабу: Home. Shift+H выделяет штаб.'}" aria-label="${arena?'К своему отряду':'К штабу'}">${icon('focus')}<kbd>Home</kbd></button>
@@ -415,9 +575,15 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   ${arena?'':`<nav class="game-macro" aria-label="Быстрый выбор">
    <button data-action="all-units" aria-keyshortcuts="F2" title="Вся армия с поддержкой, без рабочих (F2)">${icon('attack')}Армия</button>
    <button data-action="workers" title="Выбрать всех рабочих (J)">${icon('worker')}Рабочие</button>
-   <button data-action="sites:hq" title="Выбрать все готовые штабы. Двойной щелчок — к штабу">${icon('hq')}Штабы</button>
-   <button data-action="sites:yard" title="Выбрать все готовые военные производства. Заказы распределяются между зданиями">${icon('yard')}Цеха</button>
+   <button data-action="sites:hq" title="Выбрать все готовые главные здания. Двойной щелчок переносит камеру к базе.">${icon('hq')}Базы</button>
+   <button data-action="sites:yard" title="${flag==='bastion'?'Выбрать готовые Яйцеклады. Они открывают бойцов Матки.':'Выбрать готовые здания боевого производства.'}">${icon('yard')}${flag==='bastion'?'Развитие':'Цеха'}</button>
    <small data-mouse-tip></small>
+   <div class="game-iris-flow" data-iris-flow role="status" title="Темп каждой обычной стройки зависит от числа живых Ткачей. Сифоны строятся отдельно." hidden>
+    <div><span>Ткачи</span><strong data-flow-workers></strong></div>
+    <div><span>Стройки</span><strong data-flow-sites></strong></div>
+    <div><span>Темп</span><strong data-flow-tempo></strong></div>
+    <p data-flow-caption hidden></p>
+   </div>
   </nav>`}
   <aside class="game-tactical" aria-label="Счёт и события">
    <section class="game-score"><button type="button" class="game-score-heading" data-action="score" aria-expanded="true" aria-controls="game-score-rows">${icon('relay')}<span><b data-field="objective-title">УДЕРЖАНИЕ ТОЧЕК</b><small data-field="objective">Точки контроля</small></span><i>${icon('chevron')}</i></button><div id="game-stations" class="game-stations" data-field="stations" role="group" aria-label="Точки контроля" hidden></div><div id="game-score-rows" class="game-score-rows" data-field="score"></div></section>
@@ -431,8 +597,8 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   </div>
   <footer class="game-bottom">
    <section class="game-radar" aria-label="Миникарта">
-    <div class="game-bar"><span>${icon('signal')}<strong>РАДАР</strong></span><span class="game-radar-legend" data-field="coord"><span data-field="coord-text">СЕВЕР ↑</span><button type="button" class="game-radar-threat" data-action="radar-threat" data-field="radar-threat" title="Перейти к месту тревоги" aria-label="Тревога: перейти к месту" hidden></button></span><span class="game-radar-zoom"><button type="button" data-action="zoom-out" title="Отдалить (−)" aria-label="Отдалить">−</button><button type="button" data-action="zoom-in" title="Приблизить (+)" aria-label="Приблизить">+</button></span></div>
-    <div class="game-radar-content"><canvas class="game-minimap" aria-label="Миникарта. Левая кнопка: камера. Правая кнопка: приказ или точка сбора. Светлый контур — цель выбранного дрона." title="Квадраты — свои, кружки — союзники, треугольники — видимые противники. Янтарь — соль, ромб — точка контроля. ЛКМ — камера, ПКМ — приказ или точка сбора. Светлый контур — цель выбранного дрона."></canvas></div>
+    <div class="game-bar"><span>${icon('signal')}<strong>МИНИКАРТА</strong></span><span class="game-radar-legend" data-field="coord"><span data-field="coord-text">СЕВЕР ↑</span><button type="button" class="game-radar-threat" data-action="radar-threat" data-field="radar-threat" title="Перейти к месту тревоги" aria-label="Перейти к месту тревоги" hidden></button></span><span class="game-radar-zoom"><button type="button" data-action="zoom-out" title="Отдалить (−)" aria-label="Отдалить">−</button><button type="button" data-action="zoom-in" title="Приблизить (+)" aria-label="Приблизить">+</button></span></div>
+    <div class="game-radar-content"><canvas class="game-minimap" aria-label="Миникарта. Левой кнопкой перейдите к точке, правой отдайте приказ или задайте точку сбора. Светлый контур показывает цель выбранного юнита." title="Ищите свои отряды по квадратам, союзников по кругам, видимых противников по треугольникам. Соль отмечена янтарным цветом, точки контроля обозначены ромбами. Левый щелчок переносит камеру; правый отдаёт приказ или задаёт точку сбора. Светлый контур отмечает цель выбранного юнита."></canvas></div>
     <div class="game-radar-key"><span><i></i> Жилы</span><span><i></i> Точки</span></div>
    </section>
    <section class="game-detail">
@@ -450,14 +616,14 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   </footer>
   <section class="game-queue-drawer" data-field="queue-drawer" aria-label="Заказы выбранных зданий" hidden></section>
   <section class="game-disposition" data-field="disposition" aria-label="Действия после выбытия" hidden></section>
-  <div class="game-diagnostics"><button type="button" class="game-touch-order" data-action="touch-order" aria-pressed="false" title="Следующее касание отдаст приказ">${icon('cursor')} Приказ</button><button type="button" data-action="perf" data-game-perf title="Производительность Canvas и режим графики">ГРАФИКА</button></div>
+  <div class="game-diagnostics"><button type="button" class="game-touch-order" data-action="touch-order" aria-pressed="false" title="Следующее касание отдаст приказ">${icon('cursor')} Приказ</button><button type="button" data-action="perf" data-game-perf title="Частота кадров и настройки графики">ГРАФИКА</button></div>
   <div class="game-modal-slot" data-field="modal"></div>`;
  root.replaceChildren(host);
  const by=key=>host.querySelector(`[data-field="${key}"]`);
  const fields=Object.fromEntries(['map','ore','mining-rate','population','timer','objective','objective-title','score','stations','feed','guide','commandhint','arena-selection-help','toast','coord-text','radar-threat','selection-title','groups','selection','orders-title','orders-panel','production-tabs','queue','factory-line','queue-drawer','disposition','actions','modal'].map(x=>[x,by(x)]));
  const surface=host.querySelector('.game-scene'), mini=host.querySelector('.game-minimap'), perfNode=host.querySelector('[data-game-perf]');
  const colors=new Map();
- const getColor=id=>{let ink=colors.get(id);if(ink)return ink;const x=color(id);ink=typeof x==='string'&&/^#[a-f0-9]{6}$/i.test(x)?x:fallback(id);colors.set(id,ink);return ink;};
+ const getColor=id=>colors.get(id)||fallback(id);
  const mapSpec=arena?{name:teamArena?'Арена 2×2':'Арена Стычки'}:rules.maps.find(x=>x.id===snap.config.map);
  let objectives=mapSpec?.objectives||[];
  const stationCards=[];
@@ -501,37 +667,64 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
  const seenHomeMines=new Map(),workerOrders=new Map(),homeContact=new HomeContact();
  const miningRate=new MiningRate(),miningRateLabel=fields['mining-rate'].closest('.game-ore-rate');
  let linked=true,homeCue=0,queueOpen=false,dispositionPending=false,productionTab='units',pendingContextReceipt=null;
+ // Animation/effect time follows the paused match; real time is still used
+ // for network activity, pointer input, frame measurements and settings.
+ let pausedAt=null,pausedDuration=0,voteSending=false;
+ const pauseButton=host.querySelector('[data-action="pause-vote"]');
+ const gameNow=(now=performance.now())=>(pausedAt??now)-pausedDuration;
+ function paintPause(){
+  if(!pauseButton)return;
+  const p=active?.pause;
+  pauseButton.hidden=!p;
+  if(!p){host.classList.remove('game--paused');return;}
+  const title=p.paused?'Матч на паузе':'Пауза';
+  const choice=p.paused?'Продолжить':'За паузу';
+  const detail=p.required?`${choice}: ${p.votes}/${p.required}`:'Нет голосующих';
+  const head=pauseButton.querySelector('[data-pause-title]'),sub=pauseButton.querySelector('[data-pause-detail]');
+  if(head.textContent!==title)head.textContent=title;if(sub.textContent!==detail)sub.textContent=detail;
+  pauseButton.disabled=!linked||!p.eligible||voteSending||p.voted&&p.votes<p.required;
+  pauseButton.setAttribute('aria-pressed',String(p.voted));
+  pauseButton.setAttribute('aria-label',`${title}. ${detail}${p.voted?' · ваш голос учтён':''}`);
+  pauseButton.title=p.eligible?`${p.paused?'Продолжение':'Пауза'} по голосованию ${p.required} подключённых игроков`:'Голосуют только подключённые участники, которые ещё в матче';
+  host.classList.toggle('game--paused',p.paused);
+ }
+ function votePause(){
+  const p=active?.pause;if(!linked||!p?.eligible||voteSending||p.voted&&p.votes<p.required)return;
+  const round=active.round;voteSending=true;paintPause();
+  Promise.resolve().then(()=>send({op:'pause-vote',kind:p.paused?'resume':'pause',pauseRev:p.rev},round)).catch(err=>toast(err?.message||'Голос не отправлен','warning')).finally(()=>{voteSending=false;if(!destroyed)paintPause();});
+ }
  let edgeScroll=storage.get('edge-scroll')!=='0',cameraSpeed=+storage.get('camera-speed')||1;
  if(!cameraRates.includes(cameraSpeed))cameraSpeed=1;
  const listeners=[];
  function listen(el,name,fn,opts){el.addEventListener(name,fn,opts);listeners.push(()=>el.removeEventListener(name,fn,opts));}
  function setText(field,value,format=String){if(properties[field]!==value){properties[field]=value;fields[field].textContent=format(value);}}
  function canChoose(){return !!state&&!state.over&&!active?.disposition&&!state.scores?.some(s=>s.id===you&&s.out);}
+ function canOrder(){return canChoose()&&!active?.pause?.paused;}
  const branches={hq:['mother','queen'],yard:['hatch','flesh'],depot:['glut','stomach'],tower:['acid','spike'],node:['fungus','nerve']};
- const changes={mother:['Прародительница','Два Муравья растут параллельно при заказе подряд. Быстрее возвращает слизь'],queen:['Королева','+240 здоровья и огонь по врагам'],hatch:['Рассадник','Два лёгких жука растут параллельно'],flesh:['Кузница плоти','Геркулесы получают +25% здоровья, растут дольше'],glut:['Обжора','+10% при сдаче соли'],stomach:['Желудок','+5 соли за гибель юнита поблизости'],acid:['Харкатель','Кислота по площади'],spike:['Игломёт','Дальность 7, урон 42, пробивает броню'],fungus:['Грибница','Удваивает скорость роста слизи'],nerve:['Нервный узел','Сигнал о движении под туманом на слизи'],line:['Конвейер','+25% к темпу производства'],armor:['Бронецех','+12,5% здоровья новым юнитам'],gate:['Щель','Выход подкреплений']};
+ const changes={tumors:['Опухоли','Каждые 18 с до двух отростков, которые также дают слизь'],overgrowth:['Зарастание','Видимая особая слизь мешает врагам закладывать фундаменты'],carrier:['Носитель','Летает над скалами, 8 мест; без разведки и атаки'],uterus:['Утроба','12 мест и 410 HP, прежний урон сохраняется'],ridge:['Хребет','Дополнительный урон до трёх наземных целей по линии'],stinger:['Жало','Редкий дальний выстрел с частичным пробоем брони'],mother:['Прародительница','Два Муравья растут параллельно при заказе подряд. Быстрее возвращает слизь'],queen:['Королева','+240 здоровья и огонь по врагам'],hatch:['Рассадник','Два лёгких жука растут параллельно'],flesh:['Кузница плоти','Геркулесы получают +25% здоровья, растут дольше'],glut:['Обжора','+10% при сдаче соли'],stomach:['Желудок','+5 соли за гибель юнита поблизости'],acid:['Харкатель','Кислота по площади'],spike:['Игломёт','Дальность 7, урон 42, пробивает броню'],fungus:['Грибница','Удваивает скорость роста слизи'],nerve:['Нервный узел','Сигнал о движении под туманом на слизи'],line:['Конвейер','+25% к темпу производства'],armor:['Бронецех','+12,5% здоровья новым юнитам'],gate:['Щель','Выход подкреплений']};
+ function playsIris(){return !arena&&!!rules?.sites?.prism?.siphon&&players.get(you)?.faction==='prism';}
  function playsBastion(){return !!rules?.kinds?.bastion_pair&&players.get(you)?.faction==='bastion';}
  function getSpec(k,owner=you){
   const house=players.get(owner)?.faction;
   let s=(!arena&&rules.sites?.[house]?.[k])||(!arena&&rules.rosters?.[house]?.[k])||rules?.kinds?.[k];
-  if(state?.w>89&&k==='worker')s={...s,damage:5,range:1.1};
-  if(s&&state?.w>89&&s.sight)s={...s,sight:s.sight+2,...(k==='tower'?{damage:28,range:6.4,hp:510}:{})};
+  if(s&&state?.w>89&&s.sight)s={...s,sight:s.standardSight??s.sight};
   if(!arena&&owner===you&&state&&k==='interceptor'&&techState('interception')?.state==='complete')return {...s,speed:4.25};
   if(!arena&&owner===you&&state&&k==='observer'&&techState('deep_sight')?.state==='complete')return {...s,sight:state.w>89?11:9};
-  if(s&&k==='relay'&&active?.config?.map==='dams')return {...s,desc:'Оставьте боевых дронов рядом. Северная и Южная точки дают по 2 очка/с. Соперник блокирует начисление.'};return s||{name:compactName[k]||k,desc:'',cost:0,pop:0,hp:0,seconds:0,produces:[]};}
+  if(s&&k==='relay'&&active?.config?.map==='dams')return {...s,desc:'Оставьте боевых юнитов рядом. Северная и Южная точки дают по 2 очка/с. Соперник блокирует начисление.'};return s||{name:compactName[k]||k,desc:'',cost:0,pop:0,hp:0,seconds:0,produces:[]};}
  function passive(s){
-  if(s.shield)return 'Щит '+s.shield+' · заряд через 5 с без попаданий';
-  if(s.armor)return 'Панцирь −'+s.armor+' за попадание';
-  if(s.salvage)return 'Переплавка +'+s.salvage+' соли при потере';
+  if(s.shield)return 'Щит '+s.shield+(s.speed===0&&state?.w>89?' · восстанавливается после 10 с без урона и своих выстрелов':' · восстанавливается после 5 с без попаданий');
+  if(s.armor)return 'Броня: '+s.armor+'';
+  if(s.salvage)return 'Переплавка +'+s.salvage+' соли при уничтожении';
   return '';
  }
+ function actorName(e){return !e.morph&&changes[e.mod]&&['mother','queen','hatch','flesh','uterus','ridge','stinger','fungus','nerve','tumors','overgrowth'].includes(e.mod)?changes[e.mod][0]:name(e.kind,e.owner);}
  function name(k,owner=you){return getSpec(k,owner).name||compactName[k]||k;}
  function allied(a){return a>0&&(a===you||(active?.config?.mode==='teams'&&players.get(a)?.team===players.get(you)?.team));}
  function enemy(a){return a>0&&players.has(a)&&!allied(a);}
  function teamSignals(){return !touch&&active?.config?.mode==='teams';}
  function relation(id){return id===you?0:allied(id)?1:2;}
  function sideColor(id){
-  if(active?.config?.mode==='teams'){const team=players.get(id)?.team;if(team===1||team===2)return playerColors[team];}
-  return getColor(id);
+  return getColor(id); // team relation is conveyed by shape; ownership by player ink
  }
  function self(e){return e&&e.owner===you;}
  function picked(){return [...selected].map(id=>entityById.get(id)).filter(Boolean);}
@@ -553,15 +746,15 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
  function supportTarget(e){return self(e)&&e.hp>0&&e.build>=.999&&e.kind!=='repairer';}
  function armed(e){return e.hp>0&&e.build>=.999&&(mobiles.has(e.kind)||e.kind==='tower')&&getSpec(e.kind,e.owner).damage>0;}
  function attackers(){return own().filter(armed);}
- function crew(site){return state.entities.filter(e=>self(e)&&e.kind==='worker'&&e.action==='mine'&&e.target===site.id);}
+ function crew(site){return state.entities.filter(e=>self(e)&&e.kind==='worker'&&(e.action==='mine'||e.action==='mine-once')&&e.target===site.id);}
  function crewText(n){return n>idealCrew?`Каждому +${n-idealCrew} с за рейс. Разделите рабочих.`:'До 3 рабочих без задержки';}
  function stationText(e){return elimination()?'Не даёт очков в режиме «На выбывание»':e.progress>0?`${e.owner?'Перехват':'Захват'}: ${Math.round(e.progress*100)}%`:e.owner&&allied(e.owner)?'Оставьте бойца в круге для очков':'Держите бойца в круге для захвата';}
- function reserveText(e,includeReady=false){return e.reserve==='charging'?`Резерв на рабочего: ${e.reserveSec} с`:e.reserve==='spent'?'Резерв на рабочего использован':includeReady&&e.reserve==='ready'?'Резерв: 25 с без рабочих, до 45 соли':'';}
- function clampCamera(){if(!state||!W||!H)return;const {w,h}=state;const hw=W/2/camera.z,hh=H/2/camera.z;
+ function reserveText(e,includeReady=false){return e.reserve==='charging'?`Резерв на рабочего: ${e.reserveSec} с`:e.reserve==='spent'?'Резерв на рабочего использован':includeReady&&e.reserve==='ready'?`Резерв: 25 с без рабочих, до ${getSpec('worker').cost} соли`:'';}
+ function clampCamera(){if(!state||!W||!H)return;const {w,h}=state;camera.z=clampCameraZoom(camera.z,W,H,w,h);const hw=W/2/camera.z,hh=H/2/camera.z;
   // Allow the center to reach perimeter bases without trapping the camera outside the map.
   const padX=Math.min(hw*.54,9),padY=Math.min(hh*.54,7);camera.x=hw*2>=w+2*padX?w/2:clamp(camera.x,hw-padX,w-hw+padX);camera.y=hh*2>=h+2*padY?h/2:clamp(camera.y,hh-padY,h-hh+padY);
  }
- function initial(){if(cameraStarted||!state||!W||!H)return;cameraStarted=true;camera.z=clamp(Math.round(Math.min(W,H)*.044),23,37);const hq=[...entityById.values()].find(e=>e.kind==='hq'&&e.owner===you);if(hq){camera.x=hq.x;camera.y=hq.y+Math.min(3.35,H*.065/camera.z);}else{camera.x=state.w/2;camera.y=state.h/2;}clampCamera();}
+ function initial(){if(cameraStarted||!state||!W||!H)return;cameraStarted=true;camera.z=clampCameraZoom(clamp(Math.round(Math.min(W,H)*.044),23,37),W,H,state.w,state.h);const hq=[...entityById.values()].find(e=>e.kind==='hq'&&e.owner===you);if(hq){camera.x=hq.x;camera.y=hq.y+Math.min(3.35,H*.065/camera.z);}else{camera.x=state.w/2;camera.y=state.h/2;}clampCamera();}
  function resize(){
   if(document.hidden)return;
   const r=surface.getBoundingClientRect(),mr=mini.getBoundingClientRect();W=Math.max(1,r.width);H=Math.max(1,r.height);mw=Math.max(1,mr.width);mh=Math.max(1,mr.height);
@@ -579,9 +772,9 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
  function inside(p){return !!state&&p.x>=0&&p.x<state.w&&p.y>=0&&p.y<state.h;}
  function point(event,el=surface){const r=el.getBoundingClientRect();return{x:event.clientX-r.left,y:event.clientY-r.top};}
  function nearby(p,can=null,relayPick=''){let best=null,dist=Infinity,overRelay=null,closest=Infinity;
-  const now=performance.now(),z=camera.z;for(const m of painter.displayed.values()){
+  const now=gameNow(),z=camera.z;for(const m of painter.displayed.values()){
    const e=entityById.get(m.e.id);if(!e||(can&&!can(e)))continue;
-   const mobile=mobiles.has(e.kind),r=radius(e.kind,rules),k=actorBlend(m,now,state.fog,state.w,e.owner!==you);
+   const mobile=mobiles.has(e.kind)||isBroodBody(e),r=radius(e.kind,rules),k=actorBlend(m,now,state.fog,state.w,e.owner!==you);
    const x=m.ax+(m.e.x-m.ax)*k,y=m.ay+(m.e.y-m.ay)*k,dx=p.x-x,dy=p.y-y+(buildings.has(e.kind)?r*.13:0);
    const reach=r+(mobile?7:4)/z,dd=dx*dx+dy*dy,d=dd/(reach*reach);
    if(d<=1&&d<dist){best=e;dist=d;}
@@ -599,7 +792,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   return best?.kind==='relay'&&overRelay?overRelay:best;
  }
  function ownInView(a,b,kind=null){
-  const found=[];const now=performance.now();
+  const found=[];const now=gameNow();
   for(const e of entityById.values()){
    if(!self(e)||(kind&&e.kind!==kind))continue;
    const m=painter.displayed.get(e.id),k=m?actorBlend(m,now,null,state.w,false):1;
@@ -612,7 +805,8 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
  function placement(site,kind){
   if(state===buildSiteSnapshot&&site.x===buildSiteX&&site.y===buildSiteY&&kind===buildSiteKind)return buildSiteInfo;
   buildSiteSnapshot=state;buildSiteX=site.x;buildSiteY=site.y;buildSiteKind=kind;
-  const verdict=buildPlacement(state,site.x,site.y,kind,rules,objectives),cells=buildCells(state,site.x,site.y,kind,rules,objectives);
+  const builders=new Set(workers().map(e=>e.id));
+  const verdict=buildPlacement(state,site.x,site.y,kind,rules,objectives,you,builders),cells=buildCells(state,site.x,site.y,kind,rules,objectives,you,builders);
   buildSiteInfo={verdict,cells,mixed:buildMixed(verdict,cells,state.w,state.h)};
   return buildSiteInfo;
  }
@@ -637,7 +831,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   let sub='',note='',warning=false;
   if(e.kind==='ore'){
    const n=crew(e).length;warning=n>idealCrew;sub=`Ваши рабочие: ${n}/${idealCrew} · ЛКМ — остаток`;
-   note=warning?`Каждому +${n-idealCrew} с за рейс. Переведите лишних на другую жилу.`:workers().length?'ПКМ · нюхать соль':'До 3 рабочих без задержки';
+   note=warning?`Каждому +${n-idealCrew} с за рейс. Переведите лишних на другую жилу.`:workers().length?'ПКМ: нюхать соль':'До 3 рабочих без задержки';
   }else if(e.kind==='relay'){sub=stationText(e);if(attackers().length)note='ПКМ · занять точку контроля';}
   else if(self(e)&&buildKinds.includes(e.kind)&&e.build<.999&&workers().length)sub='ПКМ · достроить объект';
   else if(e.owner>0&&!allied(e.owner)&&attackers().length)sub='ПКМ · атаковать';
@@ -652,7 +846,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
  }
 
  function smoothFocus(x,y){camera.x=x;camera.y=y;clampCamera();refreshHover();}
- function zoomAt(scale,p={x:W/2,y:H/2}){if(!state)return;const a=toWorld(p.x,p.y);camera.z=clamp(camera.z*scale,16,59);const b=toWorld(p.x,p.y);camera.x+=a.x-b.x;camera.y+=a.y-b.y;clampCamera();refreshHover();}
+ function zoomAt(scale,p={x:W/2,y:H/2}){if(!state||!W||!H)return;clampCamera();const a=toWorld(p.x,p.y);camera.z=clampCameraZoom(camera.z*scale,W,H,state.w,state.h);const b=toWorld(p.x,p.y);camera.x+=a.x-b.x;camera.y+=a.y-b.y;clampCamera();refreshHover();}
  function focusHQ(select=false){const e=[...entityById.values()].find(e=>self(e)&&e.kind==='hq');if(arena){const units=[...entityById.values()].filter(e=>self(e)&&e.hp>0&&mobiles.has(e.kind));if(units.length){smoothFocus(units.reduce((sum,u)=>sum+u.x,0)/units.length,units.reduce((sum,u)=>sum+u.y,0)/units.length);if(select)changeSelection(units.map(u=>u.id));}return;}if(!e){toast('Штаб потерян','warning');return;}smoothFocus(e.x,e.y+2.25);if(select)changeSelection([e.id]);}
  function hideHomeCue(){
   if(!homeCue)return;
@@ -687,7 +881,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   const ownScore=s.scores?.find(row=>row.id===you);
   miningRateLabel.hidden=Boolean(active.disposition||s.over||ownScore?.out);
   if(!linked||miningRateLabel.hidden||!ownScore){clearMiningRate();return;}
-  const value=miningRate.observe(s.tick,ownScore.mined===undefined?0:ownScore.mined,performance.now());
+  const value=miningRate.observe(s.tick,ownScore.mined===undefined?0:ownScore.mined,gameNow());
   setText('mining-rate',value,n=>n===null?'—':money(n));
  }
  function liveRadarThreat(now){
@@ -713,9 +907,9 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
  }
  function setLink(connected){
   if(linked===connected)return;
-  linked=connected;interruptHomeContact();
+  linked=connected;interruptHomeContact();paintPause();
   if(!linked){
-   radarThreat=null;radarRecovering=true;paintRadarHeader(performance.now());
+   radarThreat=null;radarRecovering=true;paintRadarHeader(gameNow());
    clearContextReceipt();clearMiningRate();refreshIdleWorkers();
   }
   if(arena)updateArenaSelection();
@@ -728,7 +922,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   const tick=state.tick;if(tick<=homeContact.tick)return;
   const mask=homeContactMask(state,homeMining.base,enemy);
   if(homeCue&&!(homeCue&mask))hideHomeCue();
-  const now=performance.now();
+  const now=gameNow();
   const code=homeContact.observe(tick,now,mask,normalToastAvailable()&&!mode&&!input&&!buildMenu&&!splitPending&&!urgentHomeCue(now));
   if(code)toast((code===2?'Группа у штаба':'Осадная машина у штаба')+' · Пробел к базе','info',code);
  }
@@ -745,13 +939,15 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   }
  }
  function selectAllUnits(){
-  if(canChoose())changeSelection([...entityById.values()].filter(e=>self(e)&&mobiles.has(e.kind)&&e.kind!=='worker'&&e.hp>0&&e.build>=.999).map(e=>e.id));
+  if(!canChoose())return;
+  const ids=combatSelectionTargets(entityById.values(),you,arena);
+  if(ids)changeSelection(ids);
  }
- function changeSelection(ids,add=false,toggle=false){clearContextReceipt();if(!add)selected.clear();for(const id of ids){if(toggle&&selected.has(id))selected.delete(id);else if(entityById.has(id))selected.add(id);}mode=null;buildSiteSnapshot=null;touchOrders=false;buildMenu=false;queueOpen=false;productionTab='units';if(!helpDone&&stage===0&&workers().length)stage=1;if(!helpDone&&stage===1&&playsBastion()&&own().some(e=>e.kind==='hq')&&state.entities.some(e=>self(e)&&e.kind==='worker'&&e.action==='mine'))stage=2;paintHUD();}
+ function changeSelection(ids,add=false,toggle=false){clearContextReceipt();if(!add)selected.clear();for(const id of ids){if(toggle&&selected.has(id))selected.delete(id);else if(entityById.has(id))selected.add(id);}storeSelection(active,selected);mode=null;buildSiteSnapshot=null;touchOrders=false;buildMenu=false;queueOpen=false;productionTab=own().some(e=>e.kind==='yard')&&playsBastion()&&rules.production?.bastion?'research':'units';if(!helpDone&&stage===0&&workers().length)stage=1;if(!helpDone&&stage===1&&playsBastion()&&own().some(e=>e.kind==='hq')&&state.entities.some(e=>self(e)&&e.kind==='worker'&&e.action==='mine'))stage=2;paintHUD();}
  function call(cmd,marker=null,quiet=false,receipt=null){
-  if(!canChoose()){if(!quiet)toast('Вы больше не можете отдавать приказы','warning');return Promise.resolve(false);}
+  if(!canOrder()){if(!quiet)toast(active?.pause?.paused?'Матч на паузе. Сначала проголосуйте за продолжение.':'Вы больше не можете отдавать приказы','warning');return Promise.resolve(false);}
   if(!receipt)clearContextReceipt();
-  const now=performance.now(),effect=marker?{kind:receipt?'order-pending':'order',x:marker.x,y:marker.y,at:now,ms:580}:null;
+  const now=performance.now(),effect=marker?{kind:receipt?'order-pending':'order',x:marker.x,y:marker.y,at:gameNow(now),ms:580}:null;
   if(effect)effects.push(effect);
   if(receipt){receipt.effect=effect;pendingContextReceipt=receipt;}
   const isPlacement=cmd.op==='build'&&!!mode?.kind&&mode.kind===cmd.kind;
@@ -763,7 +959,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   return Promise.resolve().then(()=>send(cmd)).then(reply=>{
    if(takeContextReceipt(receipt)&&!destroyed&&linked&&canChoose()&&!modal&&!mode&&!touchOrders&&!document.hidden){
     if(reply?.ok===true){
-     const at=performance.now();
+     const at=gameNow();
      if(marker)effects.push({kind:'order',x:marker.x,y:marker.y,at,ms:580});
      if(fields.toast.hidden&&at>=dangerUntil&&!urgentHomeCue(at))toast('Принято: '+receipt.text.toLowerCase(),'receipt',0,1250);
     }else if(fields.toast.hidden)toast('Подтверждение приказа не получено.','warning');
@@ -787,7 +983,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
    }
    if(cleared&&!destroyed){refreshIdleWorkers();if(!quiet)paintHUD();}
    if(receipt&&(!takeContextReceipt(receipt)||destroyed||!canChoose()))return false;
-   if(marker&&!isPlacement&&(!receipt||err?.serverRejected===true))effects.push({kind:'bad',x:marker.x,y:marker.y,at:performance.now(),ms:680});
+   if(marker&&!isPlacement&&(!receipt||err?.serverRejected===true))effects.push({kind:'bad',x:marker.x,y:marker.y,at:gameNow(),ms:680});
    if(!quiet)toast(err?.message||'Не удалось отправить приказ','warning');
    return false;
   });
@@ -805,7 +1001,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
    if(arrived||e.action===op&&(op!=='mine'||e.target===cmd.target))workerOrders.delete(id);
   }
  }
- function workerViewFresh(){return performance.now()-lastWorkerView<=3000;}
+ function workerViewFresh(){return !!active?.pause?.paused||performance.now()-lastWorkerView<=3000;}
  function refreshIdleWorkers(){
   const before=idleWorkers.length;
   idleWorkers.length=0;
@@ -822,13 +1018,13 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   }
   idleButton.hidden=!n;
   idleCount.textContent=String(n);
-  idleButton.setAttribute('aria-label',`Рабочих без приказа — ${n}. Перейти к следующему. Shift для выбора всех свободных.`);
+  idleButton.setAttribute('aria-label',`Рабочих без приказа: ${n}. Клик выбирает следующего; Shift + клик выбирает всех свободных.`);
  }
  function selectIdleWorkers(all){
   if(!canChoose()||modal||input||miniDrag!=null)return;
   if(!linked||!workerViewFresh()){refreshIdleWorkers();return;}
   if(!idleWorkers.length){
-   if(normalToastAvailable()&&!mode&&!touchOrders&&!urgentHomeCue(performance.now()))toast(noIdleText);
+   if(normalToastAvailable()&&!mode&&!touchOrders&&!urgentHomeCue(gameNow()))toast(noIdleText);
    return;
   }
   if(all){changeSelection(idleWorkers);return;}
@@ -840,8 +1036,8 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   changeSelection([id]);smoothFocus(e.x,e.y+1);
  }
  function splitReason(es){
-  if(splitPending)return 'Ждём подтверждения';
-  if(!workerViewFresh())return 'Ждём свежий снимок игры';
+  if(splitPending)return 'Ждём ответа на предыдущий приказ';
+  if(!workerViewFresh())return 'Ждём обновления матча';
   if(!homeMining.base)return 'Нужен свой штаб';
   if(!homeMining.veins.length)return 'Нужна видимая жила у штаба';
   const eligible=es.filter(e=>canSplitWorker(e,you,homeMining));
@@ -891,7 +1087,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   const p={base:homeMining.base.id,veins:homeMining.veins,moves,accepted:false,timer:0};
   splitPending=p;setMode(null);
   p.timer=later(()=>{
-   if(endSplit(p))toast('Нюхачи: распределение не подтверждено. Проверьте добычу.','warning');
+   if(endSplit(p))toast('Не удалось подтвердить распределение рабочих. Проверьте, кто дошёл до жил.','warning');
   },mineConfirmationMS);
   // Standard mine orders only. On failure do not retry or undo an accepted
   // batch: either action would risk resetting work or overriding a new order.
@@ -911,14 +1107,14 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   }
  }
  function maybeSuggestCenter(){
-  if(depletionTipShown||!canChoose()||mode||modal||buildMenu||splitPending||performance.now()<baseUntil||
+  if(depletionTipShown||!canChoose()||mode||modal||buildMenu||splitPending||gameNow()<baseUntil||
     !normalToastAvailable()||!depletedHomeMines(seenHomeMines,homeMining,state))return;
   depletionTipShown=true;
-  toast('Домашняя соль закончилась. Отправьте разведчика к центру.');
+  toast('У базы закончилась соль. Найдите другое месторождение.');
  }
  function order(p,forced=null,append=false,radarClick=false,contextClick=false){
   if(contextClick)clearContextReceipt();
-  if(!inside(p))return;
+  if(!canOrder()||!inside(p))return;
   const reportContext=contextClick&&!append&&(!forced||forced.station);
   const sendOrder=(cmd,marker=null,station=false)=>call(cmd,marker,false,reportContext&&contextReceiptNames[cmd.op]?
    {text:station?'К точке контроля':contextReceiptNames[cmd.op]}:null);
@@ -934,34 +1130,47 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
     if(ok&&!destroyed&&mode===forced){setMode(null);toast('Патруль задан. S остановит разведчиков.');}
    });return;
   }
+  if(forced?.op==='dismantle'){
+   const ids=workers().map(e=>e.id);
+   if(ids.length!==1){toast('Выберите одного Клепальщика','warning');return;}
+   const b=nearby(p,e=>self(e)&&buildKinds.includes(e.kind)&&e.build>=.999);
+   if(!b){toast('Выберите свою готовую оплаченную постройку','warning');return;}
+   call({op:'dismantle',ids,target:b.id,...queued},p).then(ok=>{if(ok&&mode===forced)setMode(null);});return;
+  }
+  if(forced?.op==='siphon'){
+   const v=radarClick?null:nearby(p,e=>e.kind==='ore'&&e.hp>0);
+   if(!v){toast('Укажите видимую жилу рядом с Истоком','warning');return;}
+   if(forbiddenSlimeAt(state,v.x,v.y,getSpec('siphon').radius)){toast('На вражеском Зарастании нельзя строить','warning');return;}
+   call({op:'train',kind:'siphon',target:v.id,ids:[forced.id]},p).then(ok=>{if(ok&&mode===forced)setMode(null);});return;
+  }
   if(forced?.op==='relocate'){call({op:'relocate',ids:[forced.id],...point},p).then(ok=>{if(ok)setMode(null)});return;}
   if(forced?.op==='ping'){call(pingOrder(point,forced,teamSignals()));setMode(null);return;}
   const contextual=!forced&&contextClick?contextProducers():null;
   if(forced?.op==='rally'||contextual){
-   const ids=(contextual||producers().filter(e=>e.build>=.999)).map(e=>e.id);if(!ids.length){toast('Выберите готовый штаб или цех','warning');setMode(null);return;}
+   const ids=(contextual||producers().filter(e=>buildings.has(e.kind)&&e.build>=.999)).map(e=>e.id);if(!ids.length){toast('Выберите готовый штаб или цех','warning');setMode(null);return;}
    const ore=radarClick?radarOre(p):nearby(p,e=>e.kind==='ore'&&e.hp>0);
    // A rally point replaces the old one; Shift never queues it. The game
    // paints the new pennant only after the authoritative private snapshot.
-   sendOrder({op:'rally',ids,...point,...(ore?{x:ore.x,y:ore.y,target:ore.id}:{})}).then(ok=>{if(ok&&forced&&mode===forced)setMode(null);});return;
+   sendOrder({op:'rally',ids,...point,...(ore&&!playsIris()?{x:ore.x,y:ore.y,target:ore.id}:{})}).then(ok=>{if(ok&&forced&&mode===forced)setMode(null);});return;
   }
   if(forced?.kind){const kind=forced.kind;if(!workers().length){toast('Для стройки нужен рабочий','warning');setMode(null);return;}const reason=locked('build',kind);if(reason){toast(reason,'warning');setMode(null);return;}
    const site=snapped(p),{verdict,mixed}=placement(site,kind);
    if(verdict!=='open'){const text=buildWarning(verdict,mixed);toast(text,'warning');placementToast=text;return;}
-   call({op:'build',ids:workers().map(e=>e.id),kind,...site},site).then(ok=>{if(ok&&mode===forced){buildMenu=false;setMode(null);}});return;
+   call({op:'build',ids:workers().map(e=>e.id),kind,...site,...(state.w>89?queued:{})},site).then(ok=>{if(ok&&mode===forced){buildMenu=false;setMode(null);}});return;
   }
-  const moving=movers(),working=workers(),fighting=attackers();if(!moving.length&&!fighting.length){toast('Выберите своих подвижных дронов','warning');return;}
+  const moving=movers(),working=workers(),fighting=attackers();if(!moving.length&&!fighting.length){toast('Выберите своих подвижных юнитов','warning');return;}
   let op=forced?.op;
   const fieldAttack=!radarClick&&fighting.length&&(op==='attack'||op==='assault'&&!forced?.station||!op&&contextClick);
-  if(!op&&contextClick&&!radarClick&&working.some(e=>e.cargo>0)){
-   const drop=nearby(p,e=>self(e)&&e.build>=.999&&(e.kind==='depot'||e.kind==='hq'));
-   if(drop){call({op:'deliver',ids:working.filter(e=>e.cargo>0).map(e=>e.id),target:drop.id},p);return;}
+  if(!op&&!playsIris()&&contextClick&&!radarClick&&(working.some(e=>e.cargo>0)||state.w>89&&append&&working.length)){
+   const drop=nearby(p,e=>self(e)&&e.build>=.999&&(e.kind==='hq'||state.w<=89&&e.kind==='depot'));
+   if(drop){call({op:'deliver',ids:working.filter(e=>e.cargo>0||state.w>89&&append).map(e=>e.id),target:drop.id,...(state.w>89?queued:{})},p);return;}
   }
   const t=nearby(p,null,fieldAttack?'enemy':'');
   if(op==='support'||!op&&contextClick&&!radarClick&&supportTarget(t)&&moving.every(e=>e.kind==='repairer')){
    if(append){toast('Сопровождение без очереди: отпустите Shift','warning');return;}
-   if(!supportTarget(t)){toast('Укажите свою готовую постройку или своего дрона','warning');return;}
+   if(!supportTarget(t)){toast('Выберите своё готовое здание или свой готовый юнит, кроме Сварщика.','warning');return;}
    const ids=moving.filter(e=>e.kind==='repairer').map(e=>e.id);
-   if(!ids.length){toast('Для сопровождения нужен ремонтник','warning');return;}
+   if(!ids.length){toast('Для сопровождения выберите Сварщика.','warning');return;}
    sendOrder({op:'support',ids,target:t.id},p).then(ok=>{if(ok&&forced&&mode===forced)setMode(null);});return;
   }
   let marked=t;if(!append&&!op&&self(t)&&buildKinds.includes(t.kind)&&t.build<.999&&working.length){call({op:'build',ids:working.map(e=>e.id),kind:t.kind,x:t.x,y:t.y},p);if(touchOrders){touchOrders=false;paintHUD();}return;}if(op==='attack'&&!(t&&t.owner>0&&!allied(t.owner)&&t.kind!=='relay')){toast('Выберите видимого противника','warning');return;}
@@ -972,7 +1181,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
    sendOrder({op:'force-fire',ids,target:t.id},p);setMode(null);return;
   }
   if(op==='assault'&&!forced?.station&&t?.owner>0&&!allied(t.owner)&&t.kind!=='relay')op='attack';
-  if(!op){if(!append&&working.length&&(t?.kind==='ore'||(self(t)&&t.kind==='worker'&&nearby(p,e=>e.kind==='ore'))))op='mine';else if(t?.id && t.owner>0&&!allied(t.owner)&&t.kind!=='relay'&&fighting.length)op='attack';else if(t?.kind==='relay'&&fighting.length)op='assault';else op='move';}
+  if(!op){if(!playsIris()&&(!append||state.w>89)&&working.length&&(t?.kind==='ore'||(self(t)&&t.kind==='worker'&&nearby(p,e=>e.kind==='ore'))))op='mine';else if(t?.id && t.owner>0&&!allied(t.owner)&&t.kind!=='relay'&&fighting.length)op='attack';else if(t?.kind==='relay'&&fighting.length)op='assault';else op='move';}
   // A station is passable; stopping in its exact centre hides the drone inside
   // the relay artwork. Approach from the selected squad's side within the ring.
   if(!moving.length&&op!=='attack'){toast('Укажите цель в пределах дальности вышки','warning');return;}
@@ -990,24 +1199,88 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
    const warn=added.size>0&&assigned.length+added.size>idealCrew&&!mineWarnings.has(site);
    const pending=warn?{added,accepted:false,until:performance.now()+3600}:null;
    if(pending)mineWarnings.set(site,pending);
-   sendOrder({op,ids:working.map(e=>e.id),target:site},p).then(ok=>{
+   sendOrder({op,ids:working.map(e=>e.id),target:site,...(state.w>89?queued:{})},p).then(ok=>{
     if(destroyed||!pending||mineWarnings.get(site)!==pending)return;
     if(!ok){mineWarnings.delete(site);return;}
     pending.accepted=true;checkMineWarnings();
    });
   }
-  else if(op==='attack'){if(!fighting.length){toast('Нужны боевые дроны','warning');return;}sendOrder({op,ids:(forced?.op==='assault'&&!append&&moving.length&&!arena?moving:fighting).map(e=>e.id),target:marked.id,...queued},p);}
-  else if(op==='assault'){if(!moving.length){toast('Нужны боевые дроны','warning');return;}sendOrder({op,ids:moving.map(e=>e.id),...point,...queued},p,!!forced?.station||t?.kind==='relay');}
+  else if(op==='attack'){if(!fighting.length){toast('Нужны боевые юниты','warning');return;}sendOrder({op,ids:(forced?.op==='assault'&&!append&&moving.length&&!arena?moving:fighting).map(e=>e.id),target:marked.id,...queued},p);}
+  else if(op==='assault'){if(!moving.length){toast('Нужны боевые юниты','warning');return;}sendOrder({op,ids:moving.map(e=>e.id),...point,...queued},p,!!forced?.station||t?.kind==='relay');}
   else {sendOrder({op:'move',ids:moving.map(e=>e.id),...point,...queued},p);}
   if(mode)setMode(null);if(touchOrders){touchOrders=false;paintHUD();}
  }
- function setMode(next){if(next!==mode)clearPlacementToast();if(next)clearContextReceipt();mode=next;if(!next?.kind)buildSiteSnapshot=null;refreshHover();paintHUD();}
- function actionLock(type,k,producer=[]){return productionLock(type,getSpec(k),canChoose(),state,producer);}
+ function setMode(next){if(next&&!canOrder())return;if(next!==mode)clearPlacementToast();if(next)clearContextReceipt();mode=next;if(!next?.kind)buildSiteSnapshot=null;refreshHover();paintHUD();}
+ const purchaseTip=host.querySelector('[data-purchase-tip]');
+ let purchaseHover=null,purchaseFocus=null,purchaseDismissed=null,purchaseContent='';
+ const purchaseTarget=node=>node instanceof Element?node.closest('[data-purchase-title]'):null;
+ function refreshPurchaseTip(){
+  if(purchaseHover&&!fields.actions.contains(purchaseHover))purchaseHover=null;
+  if(purchaseFocus&&!fields.actions.contains(purchaseFocus))purchaseFocus=null;
+  const target=purchaseHover||purchaseFocus;
+  if(modal||!target||target===purchaseDismissed||target.closest('[hidden]')){
+   purchaseTip.hidden=true;
+   return;
+  }
+  const lines=['Title','Meta','Body','Extra','Status'].map(key=>target.dataset['purchase'+key]);
+  const content=JSON.stringify(lines);
+  if(content!==purchaseContent){
+   purchaseContent=content;
+   lines.forEach((value,i)=>{
+    const line=purchaseTip.children[i];
+    line.textContent=value;
+    line.hidden=!value;
+   });
+   purchaseTip.classList.toggle('is-unavailable',target.getAttribute('aria-disabled')==='true');
+  }
+  if(purchaseTip.hidden)purchaseTip.hidden=false;
+  const root=host.getBoundingClientRect(),card=target.getBoundingClientRect();
+  const panel=fields.actions.getBoundingClientRect();
+  if(card.bottom<=panel.top||card.top>=panel.bottom||card.right<=panel.left||card.left>=panel.right){purchaseTip.hidden=true;return;}
+  const width=purchaseTip.offsetWidth,height=purchaseTip.offsetHeight;
+  const x=clamp(card.right-root.left-width,8,Math.max(8,root.width-width-8));
+  const above=card.top-root.top-height-8,below=card.bottom-root.top+8;
+  const y=clamp(above>=8?above:below,8,Math.max(8,root.height-height-8));
+  purchaseTip.style.left=x+'px';
+  purchaseTip.style.top=y+'px';
+ }
+ function dismissPurchaseTip(){
+  purchaseDismissed=purchaseHover||purchaseFocus;
+  purchaseTip.hidden=true;
+ }
+ listen(fields.actions,'pointerover',e=>{
+  if(e.pointerType==='touch')return;
+  const target=purchaseTarget(e.target);
+  if(!target||target===purchaseTarget(e.relatedTarget))return;
+  purchaseHover=target;
+  purchaseDismissed=null;
+  refreshPurchaseTip();
+ });
+ listen(fields.actions,'pointerout',e=>{
+  if(e.pointerType==='touch'||purchaseTarget(e.target)!==purchaseHover||purchaseTarget(e.relatedTarget)===purchaseHover)return;
+  purchaseHover=null;
+  refreshPurchaseTip();
+ });
+ listen(fields.actions,'focusin',e=>{
+  const target=purchaseTarget(e.target);
+  purchaseFocus=target?.matches(':focus-visible')?target:null;
+  purchaseDismissed=null;
+  refreshPurchaseTip();
+ });
+ listen(fields.actions,'focusout',()=>{
+  purchaseFocus=null;
+  refreshPurchaseTip();
+ });
+ listen(fields.actions,'scroll',refreshPurchaseTip,true);
+ listen(window,'resize',refreshPurchaseTip);
+ function actionLock(type,k,producer=[]){if(active?.pause?.paused)return {text:'Матч на паузе',label:'Пауза'};return productionLock(k==='siphon'&&producer.some(e=>e.build>=.999)?'build':type,getSpec(k),canChoose(),state,producer);}
  function locked(type,k,producer=[]){return actionLock(type,k,producer)?.text||'';}
  function markActions(){host.classList.toggle('game--light',quality==='light'||quality==='minimal');host.dataset.quality=quality;host.classList.toggle('game--aiming',!!(mode||touchOrders));host.querySelector('[data-action="touch-order"]').setAttribute('aria-pressed',String(touchOrders));}
- function button(action,symbol,title,key,{reason='',detail='',price=null,slots=0,active=false,pressed=null}={}){
-  const shortReason=reason.startsWith('Не хватает')?'−'+money(price-state.ore):reason.startsWith('Очеред')?'очередь':reason.startsWith('Нужно')?'лимит':'недоступно';
-  const tip=[title,detail,slots>1?`Места: ${slots}`:'',reason].filter(Boolean).join(' · ');return `<button type="button" class="game-action${active?' is-active':''}${reason?' is-unavailable':''}" data-action="${safe(action)}" ${reason?'aria-disabled="true"':''}${pressed===null?'':` aria-pressed="${pressed}"`} title="${safe(tip)}" aria-label="${safe(tip)}">${action.startsWith('build:')?hullPortrait(symbol,players.get(you)?.faction)||icon(symbol):icon(symbol)}<span><b>${safe(title)}</b>${price==null?(detail?`<small>${safe(detail)}</small>`:''):`<small class="game-cost">${icon('oreUI')}${money(price)}${reason?` <em>${safe(shortReason)}</em>`:slots>1?`<span class="game-slot-cost">${icon('pop')}${slots}</span>`:''}</small>`}</span>${shortcut(key)}</button>`;
+ const paintedResearch=new Set(["bastion:bastion_symbiosis","bastion:carrier","bastion:flesh","bastion:hatch","bastion:mother","bastion:overgrowth","bastion:queen","bastion:ridge","bastion:stinger","bastion:tumors","bastion:uterus","drift:interception","forge:armor","forge:field_repair","forge:line","prism:deep_sight","prism:gate"]);
+ function researchMark(f,id){if(!paintedResearch.has(f+':'+id))return '';return `<i class="game-research-mark" data-game-research="${safe(f)}:${safe(id)}" aria-hidden="true"></i>`;}
+ function button(action,symbol,title,key,{reason='',detail='',price=null,slots=0,active=false,pressed=null,purchase='',mark=''}={}){
+  const shortReason=reason.startsWith('Не хватает')&&price!=null&&price>state.ore?'−'+money(price-state.ore):reason.startsWith('Очеред')?'очередь':reason.startsWith('Нужно')?'лимит':'недоступно';
+  const tip=[title,detail,slots>1?`Места: ${slots}`:'',reason].filter(Boolean).join(' · ');return `<button type="button" class="game-action${active?' is-active':''}${reason?' is-unavailable':''}" data-action="${safe(action)}" ${reason?'aria-disabled="true"':''}${pressed===null?'':` aria-pressed="${pressed}"`} ${purchase||`title="${safe(tip)}" aria-label="${safe(tip)}"`}>${mark|| (action.startsWith('build:')?hullPortrait(symbol,players.get(you)?.faction)||icon(symbol):icon(symbol))}<span><b>${safe(title)}</b>${price==null?(detail?`<small>${safe(detail)}</small>`:''):`<small class="game-cost">${icon('oreUI')}${money(price)}${reason?` <em>${safe(shortReason)}</em>`:slots>1?`<span class="game-slot-cost">${icon('pop')}${slots}</span>`:''}</small>`}</span>${shortcut(key)}</button>`;
  }
  // Reconcile just the production subtree in one selection context. A
  // browser needs both the native button and its actual hit child to survive
@@ -1047,49 +1320,81 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   const draft=document.createElement('template');draft.innerHTML=html;
   patchProductionChildren(fields.actions,draft.content);
  }
- function productionCard(kind,reason=null,requires='',mouseOnly=false,house=null,key=""){
+ function purchaseAttrs(title,meta,body,extra,status){
+  return `aria-label="${safe(title)}" aria-description="${safe([meta,body,extra,status].filter(Boolean).join(' · '))}" data-purchase-title="${safe(title)}" data-purchase-meta="${safe(meta)}" data-purchase-body="${safe(body)}" data-purchase-extra="${safe(extra)}" data-purchase-status="${safe(status)}"`;
+ }
+ function purchaseTime(s){return `${money(s.seconds)} с`;}
+ function buildCard(kind,key){
+  const s=getSpec(kind),display=name(kind),reason=locked('build',kind),house=players.get(you)?.faction;
+  const gain=kind==='hq'?12:kind==='depot'?8:0;
+  const drift=house==='drift'&&kind!=='hq'?'Готовое здание может переехать по прямой, если очередь пуста.':'';
+  const kit=!arena&&state.w>89&&house==='drift'&&(kind==='hq'||kind==='yard');
+  const noBrain=kit&&kind==='yard'&&!state.entities.some(e=>self(e)&&e.kind==='hq'&&e.hp>0&&e.build>=1);
+  const extra=[drift,kit?'Время сборки указано без пути Курьера за комплектом и до площадки.':''].filter(Boolean).join(' ');
+  const meta=[`Соль: ${money(s.cost)}`,`Время строительства: ${purchaseTime(s)}`,gain?`Места: +${gain}`:''].filter(Boolean).join(' · ');
+  const purchase=purchaseAttrs(display,meta,s.desc,extra,reason?`Недоступно: ${reason}`:noBrain?'Для запуска нужен готовый Мозг. Через Shift можно запланировать стройку.':'Нужны рабочий и свободная видимая площадка');
+  return button('build:'+kind,kind,display,key,{price:s.cost,reason,active:mode?.kind===kind,purchase});
+ }
+ function productionCard(kind,reason=null,requires='',house=null,key="",prod=[]){
   const s=getSpec(kind),display=name(kind),ore=money(s.cost||0),slots=money(s.pop||0);
-  const role=productionRoles[kind]||'',distance=rangeLabel(s);
-  const restriction=requires?`Требуется исследование «${requires}»`:reason?`Один дрон: ${reason.text}`:'';
-  const tip=safe([display,role,s.hp&&'Корпус '+s.hp,passive(s),s.damage&&'Урон '+s.damage,s.speed&&'Скорость '+s.speed.toFixed(2),s.sight&&'Обзор '+s.sight,distance&&'Дальность: '+distance,`Соль: ${ore}`,`Места: ${slots}`,s.desc,restriction,!requires&&'ПКМ или Shift + клик · заказать три',mouseOnly&&'Выпуск кнопкой'].filter(Boolean).join(' · '));
-  const full=requires||reason?.label||'',short=requires?'Нужно исследование':reason?.compact||'';
+  const role=productionRoles[kind]||'';
+  const unavailable=reason?.text.replace('Постройте склад.',`Постройте «${name('depot')}».`);
+  const needs=requires?requires:unavailable?`Недоступно: ${unavailable}`:'';
+  const facilities=[...new Set(prod.map(e=>name(e.kind)))];
+  const timing=prod.some(e=>e.mod==='line'||e.mod==='flesh'&&kind==='heavy'||e.mod==='mother'&&kind==='worker'||e.mod==='hatch'&&kind!=='heavy');
+  const extra=[passive(s),facilities.length?`Выпуск: ${facilities.join(', ')}.`:'',timing?'С установленным модулем время выпуска может отличаться.':''].filter(Boolean).join(' ');
+  const action=kind==='siphon'?'Выберите видимую жилу у одного готового Истока':kind==='bastion_pair'?'ЛКМ: 1 звено (2 бойца). ПКМ: 3 звена (6 бойцов).':'ЛКМ: 1 заказ. ПКМ: 3 заказа.';
+  const purchase=purchaseAttrs(display,`Соль: ${ore} · Места: ${slots} · ${house==='bastion'?'Время выращивания':'Время производства'}: ${purchaseTime(s)}`,
+   [role,s.desc].filter(Boolean).join(' · '),extra,needs||action);
+  const full=requires||reason?.label||'',short=requires?'Недоступно':reason?.compact||'';
   const detail=`<small${full?' class="game-production-reason"':' hidden'}><span${short?' class="game-production-reason-full"':''}>${safe(full)}</span><span class="game-production-reason-short"${short?'':' hidden'}>${safe(short)}</span></small>`;
   const seal=requires?'<svg class="game-production-lock" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="7" width="10" height="7" rx="1"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/></svg>':'';
   const content=`<span class="game-production-card-top">${house&&hullPortrait(kind,house)||icon(kind)}${key?shortcut(key):seal}</span><strong>${safe(display)}</strong>${!requires&&role?`<small class="game-production-role">${safe(role)}</small>`:''}<span class="game-production-cost"><span class="game-production-ore">${icon('oreUI')}<span>Соль</span><b>${ore}</b></span><span class="game-production-slots">${icon('pop')}<span>Места</span><b>${slots}</b></span></span>${detail}`;
-  return requires?`<div class="game-production-card is-locked" role="group" data-kind="${safe(kind)}" aria-disabled="true" title="${tip}" aria-label="${tip}">${content}</div>`:
-   `<button type="button" class="game-production-card${reason?' is-unavailable':''}" data-kind="${safe(kind)}" data-action="train:${safe(kind)}"${reason?' aria-disabled="true"':''} title="${tip}" aria-label="${tip}">${content}</button>`;
+  return requires?`<div class="game-production-card is-locked" role="button" tabindex="0" data-kind="${safe(kind)}" aria-disabled="true" ${purchase}>${content}</div>`:
+   `<button type="button" class="game-production-card${reason?' is-unavailable':''}" data-kind="${safe(kind)}" data-action="train:${safe(kind)}"${reason?' aria-disabled="true"':''} ${purchase}>${content}</button>`;
  }
  function technologyLocks(prod,choices){
   const faction=players.get(you)?.faction,lockedKinds=new Map();
+  for(const producer of prod)for(const rule of rules.production?.[faction]?.[producer.kind==='bastion_larva'?'hq':producer.kind]||[]){
+   if(choices.includes(rule.kind)||prod.some(e=>canProduce(e,rule.kind)))continue;
+   if(rule.mod)lockedKinds.set(rule.kind,"Нужен Рассадник");
+   else if(rule.site)lockedKinds.set(rule.kind,"Постройте "+name(rule.site));
+   else if(rule.research){const t=(rules.technologies||[]).find(x=>x.id===rule.research);if(t)lockedKinds.set(rule.kind,"Изучите "+t.name);}
+  }
   for(const t of rules.technologies||[]){
    const current=techState(t.id);
    // An upgrade is not an unlock. A kind already on any selected producer's
    // authoritative list also wins over a catalogue hint.
-   if(t.faction===faction&&t.unlock&&Object.hasOwn(rules.kinds||{},t.unlock)&&current&&
+   if(!rules.production?.[faction]&&t.faction===faction&&t.unlock&&Object.hasOwn(rules.kinds||{},t.unlock)&&current&&
       ['available','researching'].includes(current.state)&&prod.some(e=>e.kind===t.building)&&
       !choices.includes(t.unlock)&&!prod.some(e=>canProduce(e,t.unlock)))lockedKinds.set(t.unlock,t.name);
   }
   return lockedKinds;
  }
  function researchPanel(tech,research,prod){
-  if(!tech||!research)return playsBastion()?'<p class="game-research-empty">Постройте Мутатор. Выберите здание и одну из двух эволюций.</p>':'<p class="game-research-empty">Исследования проводятся в сборочном цехе.</p>';
+  if(!tech||!research)return playsBastion()?'<p class="game-research-empty">Постройте Мутатор. Выберите здание и одну из двух эволюций.</p>':'<p class="game-research-empty">У выбранного здания нет исследования.</p>';
   const stateName=research.state;
-  const reason=stateName==='available'?(!prod.some(e=>e.kind===tech.building&&e.build>=.999)?'Дождитесь окончания стройки':state.ore<tech.cost?`Не хватает ${money(tech.cost-state.ore)} соли`:''):'';
+  const reason=stateName==='available'?(tech.id==='bastion_symbiosis'&&prod.filter(e=>e.kind===tech.building&&e.build>=.999).length!==1?'Выберите один Яйцеклад':!prod.some(e=>e.kind===tech.building&&e.build>=.999&&!e.dismantling)?'Дождитесь окончания стройки':state.ore<tech.cost?`Не хватает ${money(tech.cost-state.ore)} соли`:''):'';
   const tip=safe([tech.name,tech.desc,`${money(tech.cost)} соли`,`${money(tech.seconds)} с`,reason].filter(Boolean).join(' · '));
   const control=stateName==='available'?`<button type="button" class="game-research-button${reason?' is-unavailable':''}" data-action="tech:${safe(tech.id)}"${reason?' aria-disabled="true"':''} title="${tip}" aria-label="${tip}">Исследовать ${shortcut('U')}</button>`:
    stateName==='researching'?`<button type="button" class="game-research-button" data-action="tech-info" title="${tip}">Исследование <span data-research-percent></span></button><progress data-research-progress max="100" value="0" aria-label="Ход исследования"></progress>`:
    '<strong class="game-research-complete">Изучено</strong>';
-  return `<div class="game-research-item" data-tech-state="${safe(stateName)}"><div class="game-research-emblem">${icon('tech')}</div><div class="game-research-copy"><b>${safe(tech.name)}</b><p>${safe(tech.desc)}</p><span class="game-research-meta">${icon('oreUI')} <strong>${money(tech.cost)} соли</strong> <i></i> ${icon('clock')} <strong>${money(tech.seconds)} с</strong> <i></i> Не занимает места</span></div><div class="game-research-command">${control}<small${reason?' class="game-research-reason"':' hidden'}>${safe(reason)}</small></div></div>`;
+  return `<div class="game-research-item" data-tech-state="${safe(stateName)}"><div class="game-research-emblem">${researchMark(tech.faction,tech.id)||icon('tech')}</div><div class="game-research-copy"><b>${safe(tech.name)}</b><p>${safe(tech.desc)}</p><span class="game-research-meta">${icon('oreUI')} <strong>${money(tech.cost)} соли</strong> <i></i> ${icon('clock')} <strong>${money(tech.seconds)} с</strong> <i></i> Не занимает места</span></div><div class="game-research-command">${control}<small${reason?' class="game-research-reason"':' hidden'}>${safe(reason)}</small></div></div>`;
  }
  function productionPanel(prod,tech,research,commands){
   const choices=trainChoices(prod),locks=technologyLocks(prod,choices),house=players.get(you)?.faction;
   const keyed=choices.slice(0,productionKeys.length),clickOnly=choices.slice(productionKeys.length);
   const shortcuts=keyed.map((k,i)=>`<span title="${safe(productionKeys[i]+' · '+name(k))}">${shortcut(productionKeys[i])}</span>`).join('');
   const keysTitle=keyed.map((k,i)=>productionKeys[i]+' — '+name(k)).concat(clickOnly.map(k=>name(k)+': мышь')).join(', ');
-  const cards=choices.map((k,i)=>productionCard(k,actionLock('train',k,prod.filter(e=>canProduce(e,k))),'',i>=productionKeys.length,house,productionKeys[i])).join('')+
-   [...locks].map(([k,requirement])=>productionCard(k,null,requirement,false,house)).join('');
+  const cards=choices.map((k,i)=>{
+   const eligible=prod.filter(e=>canProduce(e,k));
+   const usable=eligible.filter(e=>!e.moving&&!e.morph&&!e.dismantling);
+   const stalled=!usable.length&&eligible.length?(eligible.every(e=>e.dismantling)?{text:'Постройка разбирается',label:'Разборка'}:{text:'Дождитесь окончания переезда или эволюции',label:'Здание занято'}):null;
+   return productionCard(k,stalled||actionLock('train',k,usable),'',house,productionKeys[i],eligible);
+  }).join('')+
+   [...locks].map(([k,requirement])=>productionCard(k,null,requirement,house)).join('');
   return `<div class="game-production-shortcuts" aria-label="Быстрые клавиши производства">
-   <div class="game-production-bindings" title="${safe(keysTitle)}" aria-label="${safe(keysTitle)}"><span class="game-production-binding-label">ЛКМ ×1 · ПКМ ×3</span>${shortcuts}<span class="game-production-series" data-train-series title="${choices.includes('bastion_pair')?'Shift + клик или Shift + клавиша карточки: 3 одинаковых заказа. Каждое звено состоит из двух дронов. Нужны соль, места и слоты на все заказы.':'Shift + клик по карточке или Shift + её клавиша: заказать 3 дрона одним приказом. Нужны соль, места и слоты на всех троих.'}">Shift ×3</span>${clickOnly.length?`<span class="game-production-mouse">${clickOnly.length===1?safe(name(clickOnly[0])):'Остальные'}: мышь</span>`:''}</div>
+   <div class="game-production-bindings" title="${safe(keysTitle)}" aria-label="${safe(keysTitle)}"><span class="game-production-binding-label">ЛКМ ×1 · ПКМ ×3</span>${shortcuts}<span class="game-production-series" data-train-series title="${house==='bastion'&&rules.production?.bastion?'Серия из трёх требует трёх свободных личинок, соль и места.':choices.includes('bastion_pair')?'Shift + клик или Shift + клавиша карточки: 3 одинаковых заказа. Каждое звено состоит из двух юнитов. Нужны соль, места и слоты на все заказы.':'Shift + клик по карточке или Shift + её клавиша: заказать 3 юнита одним приказом. Нужны соль, места и слоты на всех троих.'}">Shift ×3</span>${clickOnly.length?`<span class="game-production-mouse">${clickOnly.length===1?safe(name(clickOnly[0])):'Остальные'}: мышь</span>`:''}</div>
    <div class="game-production-commands">${commands}</div></div>
    <section id="production-units-panel" class="game-production-units" role="tabpanel" aria-labelledby="production-units-tab" data-count="${choices.length+locks.size}">${cards}</section>
    <section id="production-research-panel" class="game-production-research" data-field="research" role="tabpanel" aria-labelledby="production-research-tab" hidden>${researchPanel(tech,research,prod)}</section>`;
@@ -1128,25 +1433,25 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
    const badge=tile.querySelector('[data-critical-count]');
    badge.hidden=!counts[2];badge.textContent=counts[2]?`!${counts[2]}`:'';
    tile.dataset.hasCritical=counts[2]?'1':'0';
-   const label=`Оставить только: ${name(tile.dataset.stackWounds)}. Свои: целые ${counts[0]}, раненые ${injured}, из них критические ${counts[2]} (здоровье не выше трети). Shift + клик или Shift + Enter оставляет только своих раненых этого типа.`;
+   const label=`Оставить только: ${name(tile.dataset.stackWounds)}. Свои юниты без повреждений: ${counts[0]}, раненые ${injured}, из них критические ${counts[2]} (здоровье не выше трети). Shift + клик или Shift + Enter оставляет только своих раненых этого типа.`;
    tile.title=label;tile.setAttribute('aria-label',label);
   }
  }
- function hudSelection(es){const e=es[0];if(!e)return `<div class="game-idle-card"><span class="game-idle-glyph">${icon('frame')}</span><div><strong>Выберите свои силы</strong><small>Клик или рамка на поле. Shift добавляет.</small></div></div>`;
+ function hudSelection(es){const e=es[0];if(!e)return `<div class="game-idle-card"><span class="game-idle-glyph">${icon('frame')}</span><div><strong>Выберите юнит или здание</strong><small>Щёлкните по объекту или обведите отряд рамкой. Удерживайте Shift, чтобы дополнить выбор.</small></div></div>`;
   if(es.length===1){const ink=e.kind==='ore'?'#ffdc9a':sideColor(e.owner), mine=self(e), player=players.get(e.owner), stat=things[e.kind]||'Модуль';const ownText=e.owner?(mine?'Ваш сектор':allied(e.owner)?'Союзник':'Противник'):(e.kind==='ore'?'Добыча':e.kind==='relay'?'Нейтральный':'Сигнатура');const hp=e.kind!=='ore'&&e.kind!=='relay'&&e.maxHp>0;
-   const spec=getSpec(e.kind,e.owner),fac=(rules.factions||[]).find(v=>v.id===player?.faction)?.name;
-   const note=passive(spec)?passive(spec)+'. '+spec.desc:e.kind==='ore'?crewHelp:mine&&e.kind==='hq'?spec.desc+' '+reserveHelp:changes[e.mod]?.[1]||spec.desc;
-   const range=rangeLabel(spec),gap=range&&`Дальн. ${range}`,damage=spec.damage&&`Урон ${spec.damage}`,isSuppressor=e.kind==='suppressor';
-   const sight=spec.sight&&`Обзор ${spec.sight}`,speed=spec.speed&&`Ход ${spec.speed.toLocaleString('ru-RU')}`;
-   const compact=mobiles.has(e.kind)&&(e.kind==='shield'?'Не атакует':damage&&range?`${damage} · Дальность ${range}`:'');
+   const rawSpec=getSpec(e.kind,e.owner),spec={...rawSpec,range:e.attackRangeOverride||rawSpec.range,damage:e.attackDamageOverride||rawSpec.damage},fac=(rules.factions||[]).find(v=>v.id===player?.faction)?.name;
+   const note=passive(spec)?passive(spec)+'. '+spec.desc:e.kind==='ore'?crewHelp:mine&&e.kind==='hq'?spec.desc+' '+reserveHelp(getSpec('worker').cost):changes[e.mod]?.[1]||spec.desc;
+   const range=rangeLabel(spec),gap=range&&`Дальность атаки: ${range} м`,damage=spec.damage&&`Урон ${spec.damage}`,isSuppressor=e.kind==='suppressor';
+   const sight=spec.sight&&`Обзор: ${spec.sight} м`,speed=spec.speed&&`Скорость: ${spec.speed.toLocaleString('ru-RU')} м/с`;
+   const compact=mobiles.has(e.kind)&&(e.kind==='shield'?'Не атакует':damage&&range?`${damage} · Дальность ${range} м`:'');
    const stats=(isSuppressor?[gap,damage]:[damage,gap,sight,speed]).filter(Boolean).join(' · ');
-   const full=compact?`Параметры машины: ${[compact,sight,speed].filter(Boolean).join(' · ')}.${note?' '+note:''}`:'';
-   const description=full?` role="group" aria-label="${safe(name(e.kind,e.owner))}" aria-description="${safe(full)}" title="${safe(full)}"`:note?` title="${safe((stats?'Базовые параметры. ':'')+note)}"`:'';
-   const statLine=compact?`<small class="game-unit-stats" title="${safe(full)}"><span class="game-unit-metrics-wide">${safe(stats)}</span><span class="game-unit-metrics-compact">${safe(compact)}</span></small>`:stats?`<small class="game-unit-stats" title="Параметры машины">${safe(stats)}</small>`:'';
-   return `<div class="game-unit-card${isSuppressor?' game-unit-card--suppressor':''}${compact?' game-unit-card--combat-metrics':''}"${description} style="--actor-ink:${ink}"><div class="game-unit-glyph">${player?.faction&&hullPortrait(e.kind,player.faction,e.mod)||icon(e.kind)}${e.owner?`<i class="game-side-glyph" data-side="${relation(e.owner)}" title="${safe(ownText)}"></i>`:''}</div><div class="game-unit-desc"><span>${safe(stat)}${isSuppressor?'':` <i></i> ${safe(player?.name||ownText)}${fac?` · ${safe(fac)}`:''}`}</span><strong>${safe(name(e.kind,e.owner))}</strong><small data-unit-detail></small>${statLine}${e.kind==='ore'||mine&&(e.kind==='hq'||playsBastion()&&['guard','shield'].includes(e.kind))?'<small data-unit-note hidden></small>':''}</div>${hp?`<div class="game-health"><span data-unit-hp></span><div><i data-unit-bar></i></div></div>`:''}</div>`;
+   const full=compact?`Характеристики: ${[compact,sight,speed].filter(Boolean).join(' · ')}.${note?' '+note:''}`:'';
+   const description=full?` role="group" aria-label="${safe(name(e.kind,e.owner))}" aria-description="${safe(full)}" title="${safe(full)}"`:note?` title="${safe(note)}"`:'';
+   const statLine=compact?`<small class="game-unit-stats" title="${safe(full)}"><span class="game-unit-metrics-wide">${safe(stats)}</span><span class="game-unit-metrics-compact">${safe(compact)}</span></small>`:stats?`<small class="game-unit-stats" title="Характеристики">${safe(stats)}</small>`:'';
+   return `<div class="game-unit-card${isSuppressor?' game-unit-card--suppressor':''}${compact?' game-unit-card--combat-metrics':''}"${description} style="--actor-ink:${ink}"><div class="game-unit-glyph">${player?.faction&&hullPortrait(e.kind,player.faction,e.mod,state?.w)||icon(e.kind)}${e.owner?`<i class="game-side-glyph" data-side="${relation(e.owner)}" title="${safe(ownText)}"></i>`:''}</div><div class="game-unit-desc"><span>${safe(stat)}${isSuppressor?'':` <i></i> ${safe(player?.name||ownText)}${fac?` · ${safe(fac)}`:''}`}</span><strong>${safe(actorName(e))}</strong><small data-unit-detail></small>${statLine}${e.kind==='ore'||mine&&(e.kind==='hq'||playsBastion()&&['guard','shield'].includes(e.kind))?'<small data-unit-note hidden></small>':''}</div>${hp?`<div class="game-health"><span data-unit-hp></span><div><i data-unit-bar></i></div></div>`:''}</div>`;
   }
-  const seen=new Map();for(const e of es){const g=seen.get(e.kind)||{e,n:0,own:null};g.n++;if(woundTier(e)>=0)g.own=e;seen.set(e.kind,g);}
-  return `<div class="game-stack" aria-label="Выделенные дроны и постройки">${[...seen.values()].slice(0,7).map(({e,n,own})=>`<button data-action="only:${safe(e.kind)}" data-slot="${e.id}" type="button" class="game-stack-unit" ${own?`data-stack-wounds="${safe(e.kind)}" aria-keyshortcuts="Shift+Enter"`:''} title="Оставить только: ${safe(name(e.kind,e.owner))}" style="--actor-ink:${getColor(own?.owner??e.owner)}">${icon(e.kind)}<span>${n}</span><small>${safe(name(e.kind,e.owner))}</small>${own?'<b class="game-stack-health" aria-hidden="true"><i data-wound-part="whole"></i><i data-wound-part="hurt"></i><i data-wound-part="critical"></i></b><small class="game-stack-wounded" data-wound-count></small><small class="game-stack-critical" data-critical-count aria-hidden="true" hidden></small>':''}</button>`).join('')}</div>`;
+  const seen=selectKindCards(es,woundTier);
+  return `<div class="game-stack" aria-label="Выделенные юниты и постройки">${seen.map(({e,n,own})=>`<button data-action="only:${safe(e.kind)}" data-slot="${e.id}" type="button" class="game-stack-unit" ${own?`data-stack-wounds="${safe(e.kind)}" aria-keyshortcuts="Shift+Enter"`:''} title="Оставить только: ${safe(name(e.kind,e.owner))}" style="--actor-ink:${getColor(own?.owner??e.owner)}">${icon(e.kind)}<span>${n}</span><small>${safe(name(e.kind,e.owner))}</small>${own?'<b class="game-stack-health" aria-hidden="true"><i data-wound-part="whole"></i><i data-wound-part="hurt"></i><i data-wound-part="critical"></i></b><small class="game-stack-wounded" data-wound-count></small><small class="game-stack-critical" data-critical-count aria-hidden="true" hidden></small>':''}</button>`).join('')}</div>`;
  }
  function updateArenaSelection(){
   let count=0,total=0;
@@ -1159,7 +1464,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   if(hint.hidden!==hidden)hint.hidden=hidden;
  }
  function updateSelection(es){
-  const k=es.map(e=>e.id+':'+e.kind+':'+e.owner+':'+e.mod).join(',');if(k!==properties.selection || !fields.selection.firstChild){
+  const k=es.map(e=>e.id+':'+e.kind+':'+e.owner+':'+e.mod+':'+!!e.morph+':'+e.attackRangeOverride+':'+e.attackDamageOverride).join(',');if(k!==properties.selection || !fields.selection.firstChild){
    properties.selection=k;fields.selection.innerHTML=hudSelection(es);woundTiles=Array.from(fields.selection.querySelectorAll('[data-stack-wounds]'));
   }
   paintStackWounds(es);
@@ -1174,13 +1479,19 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
    if(e.kind==='ore'){
     const n=crew(e).length;detail.textContent=`Осталось соли: ${money(e.hp)} · Нюхачи: ${n}/${idealCrew}`;hint=crewText(n);warning=n>idealCrew;
    }else if(e.kind==='relay')detail.textContent=stationText(e);
-   else if(e.build<.999)detail.textContent=`Строительство · ${Math.round(e.build*100)}%`;
+   else if(e.build<1&&mobiles.has(e.kind)&&players.get(e.owner)?.faction==='drift')detail.textContent=`Сборка в пути · ${Math.floor(e.build*100)}%`;
+   else if(e.build<.999){const ownOrdinary=self(e)&&buildKinds.includes(e.kind);detail.textContent=`Строительство · ${irisBuildDisplayPercent(e.build,ownOrdinary&&!!state.irisConstruction)}%`;if(ownOrdinary){hint=irisConstructionWarning(state.irisConstruction);warning=!!hint;}}
    else {
     const lastHit=painter.displayed.get(e.id)?.hitAt;
     const pending=e.nextOrders?.length||0;
-    const status=e.cargo?'Везёт соль · '+e.cargo:e.kind==='suppressor'?(e.action==='attack'?'Целится с места':e.action==='move'||e.action==='assault'?'В пути · без огня':actionText[e.action]):actionText[e.action];
-    detail.textContent=(lastHit&&performance.now()-lastHit<1800?'Под огнём':e.holding&&(!e.action||e.action==='idle'||e.action==='hold')?'В круге точки':status||(e.rally?'Точка сбора задана':e.owner===you?'Готово':'')||'Ожидает')+(pending?` · в очереди ${pending}`:'');
-    if(e.morph)detail.textContent='Кокон · '+e.morph+' с';
+    const status=e.action?.startsWith('kit-')?actionText[e.action]+(e.cargo?' · соль '+e.cargo:''):e.action==='dismantle'?actionText[e.action]:e.cargo?'Везёт соль · '+e.cargo:e.kind==='suppressor'?(e.action==='attack'?'Целится с места':e.action==='move'||e.action==='assault'?'В пути · без огня':actionText[e.action]):actionText[e.action];
+    detail.textContent=(lastHit&&gameNow()-lastHit<1800?'Под огнём':e.holding&&(!e.action||e.action==='idle'||e.action==='hold')?'В круге точки':status||(e.rally?'Точка сбора задана':e.owner===you?'Готово':'')||'Ожидает')+(pending?` · в очереди ${pending}`:'');
+    if(e.kind==='siphon'&&self(e)&&!(lastHit&&gameNow()-lastHit<1800))detail.textContent=e.extracting?'Добывает соль':'Добыча не идёт';
+    else if(e.kind==='bastion_larva')detail.textContent=e.orphanSec?'Без Матки · '+e.orphanSec+' с':e.produces?.length?'Свободная личинка':e.owner===you?'Ждёт Матку':'Личинка';
+    else if(e.kind==='bastion_cocoon')detail.textContent=e.broodKind?name(e.broodKind)+' · '+Math.round((e.progress||0)*100)+'%':'Кокон';
+    else if(e.larvaCapacity)detail.textContent='Личинки '+(e.larvae||0)+'/'+e.larvaCapacity+' · выращивается '+orderCount(e)+(e.morph?' · эволюция '+e.morph+' с':'');
+    else if(e.dismantling||e.dismantleProgress>0)detail.textContent=(e.dismantling?'Разборка':'Разбор приостановлен')+' · '+Math.round((e.dismantleProgress||0)*100)+'%';
+    else if(e.morph)detail.textContent='Кокон · '+e.morph+' с';
     else if(e.moving)detail.textContent='Переезд';
     else if(e.mod==='gate')detail.textContent=e.linked?'Принимает войска':'Нет связи';
     else if(e.linked)detail.textContent='В сети · щиты';
@@ -1197,17 +1508,18 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   else fields['selection-title'].textContent=es.length>1?`ВЫДЕЛЕНО · ${es.length}`:'ВЫДЕЛЕНИЕ';
  }
  function upgradeButtons(b){
-  if(b.build<.999||arena||b.moving||b.morph)return '';
+  if(b.build<.999||arena||b.moving||b.dismantling)return '';
+  if(b.morph)return playsBastion()&&rules.production?.bastion?button('cancel-morph','cancel','Отменить эволюцию','',{detail:'Возврат 70% уплаченной соли'}):'';
   const f=players.get(you)?.faction;
   if(f==='drift'&&b.kind!=='hq')return button('relocate','move','Переезд','',{detail:'Прямой маршрут, без очереди',active:mode?.op==='relocate'});
-  if(f==='prism'&&b.kind==='lab')return button('special:gate','rally',b.mod?'Отключить':'Принимать войска','',{detail:b.linked?'Для новых бойцов':'Нужна связь в 7 клетках'});
+  if(f==='prism'&&b.kind==='lab')return button('special:gate','rally',b.mod?'Отключить':'Принимать войска','',{mark:researchMark(f,'gate'),detail:b.linked?'Для новых бойцов':'Нужно подключённое здание не дальше 7 м'});
   if(b.mod)return '';
-  let opts=f==='bastion'?branches[b.kind]:f==='forge'&&b.kind==='yard'?['line','armor']:null;
+  let opts=f==='bastion'?(rules.production?.bastion&&b.kind==='depot'?['carrier','uterus']:rules.production?.bastion&&b.kind==='tower'?['ridge','stinger']:rules.production?.bastion&&b.kind==='node'?['tumors','overgrowth']:branches[b.kind]):f==='forge'&&b.kind==='yard'?['line','armor']:null;
   if(!opts)return '';
-  const ready=state.entities.some(t=>self(t)&&t.kind==='lab'&&t.build>=.999),cost=f==='forge'?75:100;
-  return opts.map(k=>button('special:'+k,'tech',changes[k][0]+' · '+cost,'',{reason:ready?(state.ore<cost?'Мало соли':''):'Нужен '+name('lab'),detail:changes[k][1]+(cost===85?' · 12 с, необратимо':' · один модуль')})).join('');
+  const ready=state.entities.some(t=>self(t)&&t.kind==='lab'&&t.build>=.999),cost=f==='forge'?(rules.martenModuleCost??75):(rules.bastionEvolutionCost||100);
+  return opts.map(k=>button('special:'+k,'tech',changes[k][0]+' · '+cost,'',{mark:researchMark(f,k),reason:ready?(state.ore<cost?'Мало соли':''):'Нужен '+name('lab'),detail:(rules.production?.bastion&&f==='bastion'&&['mother','queen','hatch','flesh'].includes(k)?{mother:'6 личинок, новая каждые 9,5 с',queen:'Больше здоровья и собственная атака',hatch:'Пара Пауков за одну личинку',flesh:'Короеды достают дальше, пока жив Яйцеклад этой ветви'}[k]:changes[k][1])+(f==='bastion'?` · ${rules.bastionEvolutionSeconds||12} с${rules.production?.bastion?', отмена 70% до готовности':', необратимо'}`:' · один модуль')})).join('');
  }
- function updateActions(es){let keysHtml='',title='ПРИКАЗЫ',production=false,measurement=null;const controllable=canChoose();const a=es.filter(self);const m=a.filter(e=>mobiles.has(e.kind));const w=a.some(e=>e.kind==='worker');const b=a.find(e=>buildings.has(e.kind));const prod=producers(a);
+ function updateActions(es){let keysHtml='',title='ПРИКАЗЫ',production=false,measurement=null;const controllable=canChoose();const a=es.filter(self);const m=a.filter(e=>mobiles.has(e.kind)&&e.build>=.999);const w=a.some(e=>e.kind==='worker');const b=a.find(e=>buildings.has(e.kind));const prod=producers(a);
   if(!controllable){keysHtml=button('help','help','Обзор','F1',{detail:'Матч продолжается'});}
   else if(mode?.op==='ping'&&teamSignals()){
    title='КОМАНДНАЯ МЕТКА';
@@ -1216,16 +1528,26 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
     return button('ping-type:'+choice.id,choice.glyph,choice.title,choice.key,{active:picked,pressed:picked});
    }).join('');
   }
-  else if(w&&buildMenu){title='СТРОИТЕЛЬСТВО';keysHtml=buildKinds.map((k,i)=>button('build:'+k,k,name(k),productionKeys[i],{price:getSpec(k).cost,detail:getSpec(k).desc,reason:locked('build',k),active:mode?.kind===k})).join('')+button('build-back','back','Назад','Esc');}
+  else if(w&&buildMenu){title='СТРОИТЕЛЬСТВО';keysHtml=buildKinds.map((k,i)=>buildCard(k,productionKeys[i])).join('')+button('build-back','back','Назад','Esc');}
+  else if(a.length&&a.every(isBroodBody)){
+   title='ВЫРАЩИВАНИЕ';
+   if(prod.length){production=true;keysHtml=productionPanel(prod,null,null,'');}
+   else if(a.length===1&&a[0].kind==='bastion_cocoon'&&a[0].broodOrderId)keysHtml=button('cancel-brood','cancel','Отменить выращивание','',{detail:'Вернуть всю соль, личинка не возвращается'});
+   else keysHtml='<small>Выберите готовую личинку или один оплаченный кокон.</small>';
+  }
+  else if(a.length&&a.every(e=>mobiles.has(e.kind)&&e.build<1&&players.get(e.owner)?.faction==='drift')){
+   title='СБОРКА В ПУТИ';keysHtml='<small>До готовности корпус не принимает приказы. Отменить заказ можно в Сборщике.</small>';
+  }
   else if(m.length){
    const fighting=attackers().length;
    const secondary=
-    button('assault','attack','Штурм','A',{reason:fighting||m.length?'':'Нужен боевой дрон',active:mode?.op==='assault'});
+    button('assault','attack','Штурм','A',{reason:fighting||m.length?'':'Нужен боевой юнит',active:mode?.op==='assault'});
    keysHtml=button('move','move','Движение','M',{active:mode?.op==='move'})+secondary+button('hold','hold','Позиция','H',{detail:'Не преследовать',active:m.every(e=>e.action==='hold')})+button('stop','stop','Стоп','S');
    if(m.some(e=>e.kind==='scout'&&e.hp>0&&e.build>=.999))keysHtml+=button('patrol','patrol','Патруль','C',{detail:'Туда и обратно',active:mode?.op==='patrol'});
    if(m.some(e=>e.kind==='repairer'))keysHtml+=button('support','repairer','Сопровождать','',{detail:'Свой юнит или постройка',active:mode?.op==='support'});
-   if(w&&!touch)keysHtml+=button('split-mines','ore','Развести нюхачей','G',{detail:'По жилам базы',reason:splitReason(a)});
-   if(w)keysHtml+=button('mine','mine','Нюхать соль','E',{active:mode?.op==='mine'})+button('build-menu','build','Строить','B');
+   if(w&&!touch&&!playsIris())keysHtml+=button('split-mines','ore','Развести нюхачей','G',{detail:'По жилам базы',reason:splitReason(a)});
+   if(w&&!playsIris())keysHtml+=button('mine','mine','Нюхать соль','E',{active:mode?.op==='mine'});if(w)keysHtml+=button('build-menu','build','Строить','B');
+   if(w&&state.w>89&&players.get(you)?.faction==='forge')keysHtml+=button('dismantle','build','Разобрать','',{reason:workers().length!==1?'Выберите одного Клепальщика':'',detail:'До 40% уплаченной соли за 12 с работы',active:mode?.op==='dismantle'});
    if(prod.some(e=>e.build>=.999))keysHtml+=button('rally','rally','Точка сбора','F',{active:mode?.op==='rally',detail:'Только зданиям'});
    if(!arena)keysHtml+=button('ping','ping','Метка','P',{active:mode?.op==='ping'});
   }
@@ -1234,10 +1556,10 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
    const tech=personalTech(a),research=tech&&techState(tech.id);
    if(prod.some(e=>e.build>=.999))keysHtml+=button('rally','rally','Точка сбора','F',{active:mode?.op==='rally',detail:contextProducers()?'ПКМ по точке':'Поле или радар'});
    if(b.kind==='tower'&&b.build>=.999)keysHtml+=button('assault','attack','Штурм','A',{active:mode?.op==='assault',detail:'Выберите цель'})+button('stop','stop','Стоп','S');
-   if(b.build<.999)keysHtml+=button('cancel','cancel','Отменить стройку','X',{detail:'Вернуть '+Math.round(getSpec(b.kind).cost*.7)+' соли (70%)'});
+   if(b.build<.999)keysHtml+=button('cancel','cancel','Отменить стройку','X',{detail:b.kind==='siphon'?'Возврат 70% уплаченной соли':'Вернуть '+Math.round(getSpec(b.kind).cost*.7)+' соли (70%)'});
    keysHtml+=button('ping','ping','Метка','P',{active:mode?.op==='ping'});if(b.kind==='hq'&&prod.length===1)keysHtml+=button('workers','workerAll','Рабочие','J',{detail:'Выбрать всех'});
    if(a.length===1)keysHtml+=upgradeButtons(b);
-   if(prod.length){production=true;keysHtml=productionPanel(prod,tech,research,keysHtml);if(research?.state==='researching')measurement=Math.round(clamp(research.progress||0,0,1)*100);}
+   if(prod.length||tech){production=true;keysHtml=productionPanel(prod.length?prod:a.filter(e=>e.kind===tech?.building),tech,research,keysHtml);if(research?.state==='researching')measurement=Math.round(clamp(research.progress||0,0,1)*100);}
   }
   else if(arena){keysHtml=button('arena-select','frame','Весь отряд','')+button('lock-camera','focus','К отряду','');}
   else {keysHtml=button('workers','workerAll','Рабочие','J',{detail:'Выбрать всех'})+button('scout','scout',name('scout'),'V',{detail:'Найти своего'})+button('lock-camera','focus','Штаб','Home',{detail:'К базе'})+button('ping','ping','Метка','P',{active:mode?.op==='ping'});}
@@ -1251,7 +1573,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   fields['orders-title'].textContent=title;
   // Towns with identical cards are not the same destination for a held
   // click. Actual selected IDs (and mode), not the HTML, define the scope.
-  const producerScope=production?`${mode?.op||''}:${touchOrders?1:0}:${es.map(e=>e.id).join(',')}`:null;
+  const producerScope=(production||w&&buildMenu)?`${mode?.op||''}:${touchOrders?1:0}:${es.map(e=>e.id).join(',')}`:null;
   if(keysHtml!==properties.actions||producerScope!==properties.producerScope){
    const focused=fields.actions.contains(document.activeElement)?document.activeElement:null;
    const sameProduction=producerScope!==null&&producerScope===properties.producerScope;
@@ -1263,6 +1585,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
     [...fields.actions.querySelectorAll('button[data-action]')].find(x=>x.dataset.action===focused.dataset.action&&!x.closest('[hidden]'))?.focus({preventScroll:true});
    }
   }else if(production&&(productionChanged||properties.productionTab!==productionTab))syncProductionTabs();
+  refreshPurchaseTip();
   if(measurement!==null){
    const progress=fields.actions.querySelector('[data-research-progress]'),percent=fields.actions.querySelector('[data-research-percent]');
    if(progress&&progress.value!==measurement)progress.value=measurement;
@@ -1270,7 +1593,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   }
   
   const steps=controllable?queuedMovers().reduce((n,e)=>n+e.nextOrders.length,0):0;
-  const queue=steps?`<span class="game-queue-label" data-route-step-count></span><button type="button" class="game-undo-step" data-action="undo-step" aria-keyshortcuts="Backspace" aria-label="Убрать последний шаг маршрута" title="Убрать последний ожидающий шаг у каждого выбранного дрона; текущий приказ останется (Backspace)">${icon('back')}<span>Убрать шаг</span></button>`:controllable&&!m.length&&prod.length?`<button type="button" class="game-queue-tab" data-action="orders" aria-expanded="${queueOpen}" title="Заказы выбранных зданий (X)">Список <kbd>X</kbd></button>`:b?.build<.999?'<span class="game-queue-label">СТРОЙКА</span>':'';
+  const queue=steps?`<span class="game-queue-label" data-route-step-count></span><button type="button" class="game-undo-step" data-action="undo-step" aria-keyshortcuts="Backspace" aria-label="Убрать последний шаг маршрута" title="Убрать последний ожидающий шаг у каждого выбранного юнита; текущий приказ останется (Backspace)">${icon('back')}<span>Убрать шаг</span></button>`:controllable&&!m.length&&prod.length?`<button type="button" class="game-queue-tab" data-action="orders" aria-expanded="${queueOpen}" title="Заказы выбранных зданий (X)">Список <kbd>X</kbd></button>`:b?.build<.999?'<span class="game-queue-label">СТРОЙКА</span>':'';
   if(queue!==properties.queue){
    const keepAction=fields.queue.contains(document.activeElement)?document.activeElement?.dataset?.action:null;
    properties.queue=queue;fields.queue.innerHTML=queue;
@@ -1285,7 +1608,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   paintQueue(controllable&&!m.length?prod:[]);
  }
  function queuedOrders(b){
-  return b.orders||b.queue?.map((kind,i)=>({kind,progress:i?0:b.progress}))||[];
+  return hudQueuedOrders(b);
  }
  function inlineOrders(prod){
   const el=fields['factory-line'];
@@ -1294,31 +1617,31 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   const house=players.get(you)?.faction;
   const groups=prod.map(b=>({b,q:queuedOrders(b)}));
   // Stable order ids keep pointer targets and scroll intact as progress changes.
-  const key=groups.map(({b,q})=>b.id+'-'+q.map(o=>o.kind+o.id).join('/')).join(',');
+  const key=groups.map(({b,q})=>b.id+'-'+(b.larvaCapacity||0)+'-'+q.map(o=>o.kind+o.id).join('/')).join(',');
   if(key!==properties.line){
    const scroll=el.scrollTop,previous=properties.line;
    properties.line=key;
    el.innerHTML=groups.map(({b,q},i)=>{
-    const label=groups.length>1?name(b.kind)+' '+(i+1):'Очередь';
-    const slots=Array.from({length:5},(_,j)=>{
+    const label=groups.length>1?name(b.kind)+' '+(i+1):b.kind==='bastion_larva'?'Личинка':b.larvaCapacity?'Выращивание':'Очередь';
+    const slots=Array.from({length:b.larvaCapacity?Math.max(1,q.length):5},(_,j)=>{
      const o=q[j];
      if(!o)return '<span class="slot vacant" aria-hidden="true">'+(j+1)+'</span>';
      const title=safe(name(o.kind));
      return `<div class="slot filled" title="${title}">${hullPortrait(o.kind,house)||icon(o.kind)}<strong>${title}</strong>${o.id?`<button type="button" class="cut-order" data-action="cancel-order:${b.id},${o.id}" title="Отменить заказ · ${title}" aria-label="Отменить заказ ${j+1} · ${title}">×</button>`:''}<i></i></div>`;
     }).join('');
-    return `<div class="factory-row"><div class="factory-status"><b>${safe(label)} · ${q.length}/5</b><span></span></div><div class="factory-slots">${slots}</div></div>`;
+    return `<div class="factory-row"><div class="factory-status"><b>${safe(label)} · ${b.larvaCapacity?q.length:q.length+'/5'}</b><span></span></div><div class="factory-slots">${slots}</div></div>`;
    }).join('');
    el.scrollTop=previous?scroll:0;
   }
   groups.forEach(({b,q},i)=>{
    const row=el.children[i],text=row.firstElementChild.lastElementChild;
-   const status=b.morph?'Кокон · '+b.morph+' с':b.moving?'Переезд':b.build<.999?'Идёт стройка':q.length?q.flatMap((o,j)=>j>0&&!o.progress?[]:[name(o.kind)+' '+Math.floor(clamp(o.progress||0,0,1)*100)+'%']).join(' · '):'Свободно';
+   const status=b.larvaCapacity?'Личинки '+(b.larvae||0)+'/'+b.larvaCapacity+(b.morph?' · эволюция '+b.morph+' с':'')+(q.length?' · '+q.map(o=>name(o.kind)+' '+Math.floor(clamp(o.progress||0,0,1)*100)+'%').join(' · '):''):b.morph?'Кокон · '+b.morph+' с':b.moving?'Переезд':b.build<.999?'Идёт стройка':q.length?q.flatMap((o,j)=>j>0&&!o.progress?[]:[name(o.kind)+' '+Math.floor(clamp(o.progress||0,0,1)*100)+'%']).join(' · '):'Свободно';
    if(text.textContent!==status)text.textContent=status;
    q.forEach((o,j)=>{
     const slot=row.lastElementChild.children[j];if(!slot)return;
     const value=Math.floor(clamp(o.progress||0,0,1)*100)+'%';
     if(slot.style.getPropertyValue('--done')!==value)slot.style.setProperty('--done',value);
-    slot.classList.toggle('running',!j||!!o.progress);
+    slot.classList.toggle('running',!!b.larvaCapacity||!j||!!o.progress);
    });
   });
  }
@@ -1331,17 +1654,18 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
    const q=queuedOrders(b);
    const type=name(b.kind),index=kindIndex[b.kind]=(kindIndex[b.kind]||0)+1;
    const label=prod.filter(e=>e.kind===b.kind).length>1?type+' '+index:type;
-   return `<section class="game-queue-building"><div><button type="button" data-action="producer:${b.id}" title="К зданию">${icon(b.kind)}${safe(label)}</button>${b.rally?`<button type="button" data-action="clear-rally:${b.id}" title="Снять точку сбора">Снять точку</button>`:''}</div>${q.length?q.map((o,i)=>{progress.push(Math.round(clamp(o.progress||0,0,1)*100));return `<div class="game-queue-tile" data-queue="${i}">${hullPortrait(o.kind,players.get(you)?.faction)||icon(o.kind)}<span>${safe(name(o.kind))}</span><span data-queue-progress>${i?'Ждёт':'0%'}</span>${o.id?`<button type="button" data-action="cancel-order:${b.id},${o.id}" aria-label="Отменить заказ: ${safe(name(o.kind))}" title="Отменить только этот заказ">${icon('cancel')}</button>`:''}</div>`;}).join(''):`<small>${b.build<.999?'Строится':'Свободно'}</small>`}</section>`;
+   return `<section class="game-queue-building"><div><button type="button" data-action="producer:${b.id}" title="К зданию">${icon(b.kind)}${safe(label)}</button>${b.rally?`<button type="button" data-action="clear-rally:${b.id}" title="Снять точку сбора">Снять точку</button>`:''}</div>${q.length?q.map((o,i)=>{progress.push(Math.round(clamp(o.progress||0,0,1)*100));return `<div class="game-queue-tile" data-brood="${b.larvaCapacity?1:0}" data-queue="${i}">${hullPortrait(o.kind,players.get(you)?.faction)||icon(o.kind)}<span>${safe(name(o.kind))}</span><span data-queue-progress>${i&&!b.larvaCapacity?'Ждёт':'0%'}</span>${o.id?`<button type="button" data-action="cancel-order:${b.id},${o.id}" aria-label="Отменить заказ: ${safe(name(o.kind))}" title="Отменить только этот заказ">${icon('cancel')}</button>`:''}</div>`;}).join(''):`<small>${b.build<.999?'Строится':'Свободно'}</small>`}</section>`;
   }).join('');
   if(html!==properties.drawer){const action=drawer.contains(document.activeElement)?document.activeElement?.dataset.action:undefined;const y=drawer.scrollTop;properties.drawer=html;drawer.innerHTML=html;drawer.scrollTop=y;if(action)[...drawer.querySelectorAll('button')].find(e=>e.dataset.action===action)?.focus({preventScroll:true});}
-  const rows=drawer.querySelectorAll('.game-queue-tile');for(let i=0;i<rows.length;i++){const row=rows[i],v=progress[i]+'%';if(row.style.getPropertyValue('--progress')===v)continue;row.style.setProperty('--progress',v);row.querySelector('[data-queue-progress]').textContent=row.dataset.queue==='0'||progress[i]?v:'Ждёт';}
+  const rows=drawer.querySelectorAll('.game-queue-tile');for(let i=0;i<rows.length;i++){const row=rows[i],v=progress[i]+'%';if(row.style.getPropertyValue('--progress')===v)continue;row.style.setProperty('--progress',v);row.querySelector('[data-queue-progress]').textContent=row.dataset.brood==='1'||row.dataset.queue==='0'||progress[i]?v:'Ждёт';}
  }
  function updateGroups(){const html=[...groups].sort(([a],[b])=>a-b).map(([k,ids])=>`<button type="button" class="game-group" data-action="group:${k}" title="Группа ${k}: ${ids.length}" ${ids.some(id=>selected.has(id))?'aria-pressed="true"':''}>${k}<small>${ids.length}</small></button>`).join('');const display=html+(canChoose()&&selected.size&&groups.size<9&&own().length?'<button type="button" class="game-group" data-action="save-group" title="Сохранить выделение. Клик по номеру выбирает группу, двойной клик переносит камеру, ПКМ заменяет состав">+ Группа</button>':'');if(display!==properties.groups){properties.groups=display;fields.groups.innerHTML=display;}}
- const macro=host.querySelector('.game-macro'),mouseTip=macro?.querySelector('[data-mouse-tip]');
+ const macro=host.querySelector('.game-macro'),mouseTip=macro?.querySelector('[data-mouse-tip]'),irisFlow=macro?.querySelector('[data-iris-flow]');
  function paintHUD(){if(!state)return;
  if(macro){
   macro.hidden=!canChoose();
-  const tip=mode?'ПКМ · отменить приказ':buildMenu?'ЛКМ · выбрать здание':producers().length?'ПКМ по юниту · заказать 3':workers().length?'ПКМ по жиле · добывать':movers().length?'ПКМ · идти или атаковать':'ЛКМ · выбрать или обвести';
+  paintIrisConstructionStatus(irisFlow,state.irisConstruction,canChoose()&&playsIris());
+  const tip=mode?'ПКМ: отменить выбор цели':buildMenu?'ЛКМ · выбрать здание':producers().length?'ПКМ по карточке: 3 заказа':workers().length?(playsIris()?'ПКМ · идти; B · строить':'ПКМ по жиле: нюхать соль'):movers().length?'ПКМ · идти или атаковать':'ЛКМ · выбрать или обвести';
   if(mouseTip.textContent!==tip)mouseTip.textContent=tip;
  }
  if(!mode?.kind)clearPlacementToast();const es=picked();updateSelection(es);updateActions(es);updateGroups();markActions();
@@ -1352,6 +1676,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
    hint=`${icon(mark?.glyph||mode.kind||mode.op)}<b>${safe(mark?.title||(mode.kind?'Построить: '+name(mode.kind):opText[mode.op]||'Приказ'))}</b><span>${safe(mode.kind?buildHintText(hover?.placement,hover?.mixed):label[mode.op]||'ЛКМ по точке')}</span>`;
   }
   else if(touchOrders)hint=`${icon('cursor')}<b>Отдать приказ</b><span>Коснитесь точки, жилы или противника.</span>`;
+  else{const construction=canChoose()&&playsIris()?irisConstructionWarning(state.irisConstruction):'';if(construction)hint=`${icon('build')}<b>Кристаллический поток</b><span>${safe(construction)}</span>`;}
   fields.commandhint.hidden=!hint;
   if(hint!==properties.hint){properties.hint=hint;fields.commandhint.innerHTML=hint;}
   fields.guide.classList.toggle('game-hidden',!!(mode||touchOrders||queueOpen));paintGuide();
@@ -1408,8 +1733,8 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
    if(rows!==properties.rows){properties.rows=rows;fields.score.innerHTML=rows;}
    return;
   }
-  paintStations(s);const rows=[];const teams=active?.config?.mode==='teams';if(teams){const map=new Map();for(const sc of s.scores||[]){const p=players.get(sc.id);const team=p?.team||sc.id;const item=map.get(team)||{id:team,ink:sideColor(sc.id),score:0,players:[],out:true};item.score+=sc.score||0;item.out&&=sc.out;item.players.push({p,sc});map.set(team,item);}
-  for(const [,item] of [...map].sort(([a],[b])=>a-b)){const yours=item.id===players.get(you)?.team;rows.push(`<div class="game-score-row${yours?' is-you':''}${item.out?' is-out':''}" style="--score:${item.ink}"><i></i><div><span>Команда ${item.id}${yours?' <small>ВЫ</small>':''}</span><em>${item.players.map(({p})=>safe((p?.name||'Дрон')+intel(p))).join(', ')}</em></div><b>${elimination()?`<small>${item.players.filter(({sc})=>!sc.out).length} / ${item.players.length}</small>`:item.score}</b></div>`);}}
+  paintStations(s);const rows=[];const teams=active?.config?.mode==='teams';if(teams){const map=new Map();for(const sc of s.scores||[]){const p=players.get(sc.id);const team=p?.team||sc.id;const item=map.get(team)||{id:team,ink:legacyPlayerColor(team),score:0,players:[],out:true};item.score+=sc.score||0;item.out&&=sc.out;item.players.push({p,sc});map.set(team,item);}
+  for(const [,item] of [...map].sort(([a],[b])=>a-b)){const yours=item.id===players.get(you)?.team;rows.push(`<div class="game-score-row${yours?' is-you':''}${item.out?' is-out':''}" style="--score:${item.ink}"><i></i><div><span>Команда ${item.id}${yours?' <small>ВЫ</small>':''}</span><em>${item.players.map(({p,sc})=>`<span class="game-player-identity"><i style="--identity:${getColor(sc.id)}"></i>${safe((p?.name||'Игрок')+intel(p))}</span>`).join(' · ')}</em></div><b>${elimination()?`<small>${item.players.filter(({sc})=>!sc.out).length} / ${item.players.length}</small>`:item.score}</b></div>`);}}
   else for(const sc of (s.scores||[])){const p=players.get(sc.id),yours=sc.id===you;rows.push(`<div class="game-score-row${yours?' is-you':''}${sc.out?' is-out':''}" style="--score:${getColor(sc.id)}"><i></i><span>${safe((p?.name||'Экспедиция '+sc.id)+intel(p))}${yours?' <small>ВЫ</small>':p?.bot?' <small>БОТ</small>':''}</span><b>${elimination()?`<small>${sc.out?'Выбыл':'В бою'}</small>`:sc.score||0}</b></div>`);}
   const r=rows.join('');if(r!==properties.rows){properties.rows=r;fields.score.innerHTML=r;}
  }
@@ -1418,47 +1743,46 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   if(helpDone||stage>=guides.length||!canChoose()){fields.guide.hidden=true;return;}
   const g=guides[stage];fields.guide.hidden=false;
   let title=g.title,text=touch?g.touch:g.text;
-  if(stage===0&&workers().length)text=touch?'Рабочие уже выбраны. Нажмите «Нюхать соль» и коснитесь жилы.':
-   'Рабочие уже выбраны. Правой кнопкой по янтарной жиле.';
+  if(stage===0&&playsIris())text='Выберите Ткача. Соль уже добывает Сифон на стартовой жиле.';
+  else if(stage===0&&workers().length)text=touch?'Рабочие уже выбраны. Нажмите «Нюхать соль» и коснитесь жилы.':
+   'Рабочие уже выбраны. Щёлкните правой кнопкой по янтарной жиле.';
   if(stage===1){
-   if(!workers().length)text=touch?'Коснитесь своего рабочего, затем «Нюхать соль» и жилы.':'Выберите своего рабочего. Затем щёлкните по янтарной жиле правой кнопкой.';
-   else if(workers().some(e=>e.action==='mine'))text+=playsBastion()?' Уже добывают? Щёлкните по штабу.':' Уже добывают? Нажмите «Строить».';
+   if(playsIris()){title="Соль добывает Сифон";text="Он уже работает у Истока. Выберите Ткача и откройте «Строить».";}
+   else if(!workers().length)text=touch?'Коснитесь своего рабочего, затем «Нюхать соль» и жилы.':'Выберите своего рабочего. Затем щёлкните по янтарной жиле правой кнопкой.';
+   else if(workers().some(e=>e.action==='mine'))text+=playsBastion()?' Если соль уже добывается, выберите штаб.':' Если соль уже добывается, нажмите «Строить».';
   }
   if(stage===2){
    if(playsBastion()){
-    title='Откройте выпуск в штабе';
-    text='Щёлкните по штабу → «Юниты» → «Звено» (Богомол и Скарабей) или «'+name('scout')+'». Для осады: Яйцеклад → Короед или Геркулес.';
+    title='Откройте выращивание бойцов';
+    text=rules.production?.bastion?'Постройте Яйцеклад, затем в Матке вырастите Паука. Симбиоз в Яйцекладе откроет Звено.':'Щёлкните по штабу → «Юниты» → «Звено» (Богомол и Скарабей) или «'+name('scout')+'». Для осады: Яйцеклад → Короед или Геркулес.';
    }else if(!workers().length)text=(touch?'Коснитесь своего рабочего. ':'Щёлкните по своему рабочему. ')+text;
-   else if(buildMenu)text=touch?'Нажмите «Цех», затем коснитесь свободной видимой клетки.':'Нажмите «Цех», затем щёлкните по свободной видимой клетке.';
+   else if(buildMenu)text=touch?'Нажмите «Цех», затем коснитесь свободного разведанного места.':'Нажмите «Цех» и выберите свободное разведанное место.';
   }
   if(stage===3){
    if(elimination()){
     title='Разведайте маршрут';
-    text=touch?'Нажмите «Приказ», затем коснитесь точки маршрута на радаре.':'Щёлкните правой кнопкой по точке маршрута на радаре.';
+    text=touch?'Нажмите «Приказ», затем коснитесь цели на миникарте.':'Щёлкните правой кнопкой по цели на миникарте.';
    }
    const scouts=state.entities.filter(e=>self(e)&&e.kind==='scout'&&e.hp>0);
    if(!scouts.length){
-    const hq=state.entities.find(e=>self(e)&&e.kind==='hq'&&e.hp>0);
-    if(hq?.orders?.some(o=>o.kind==='scout')||hq?.queue?.includes('scout'))text='Разведчик заказан. Дождитесь выпуска.';
-    else if(hq&&own().some(e=>e.id===hq.id)&&!movers().length){
-     const why=locked('train','scout',[hq]);
-     text=productionTab==='research'?'Откройте «Юниты» и нажмите «'+name('scout')+'».':
-      why?'«'+name('scout')+'» недоступен: '+why+'.':'В «Юнитах» нажмите карточку «'+name('scout')+'».';
-    }else{
-     const building=state.entities.some(e=>self(e)&&e.kind==='yard'&&e.build<.999);
-     text=(building?'Цех строится. ':'')+(touch?'Коснитесь своего штаба → «Юниты» → «'+name('scout')+'».':'Щёлкните по своему штабу → «Юниты» → «'+name('scout')+'».');
-     if(hq&&!touch){
-      const p=fromWorld(hq.x,hq.y);
-      if(p.x<0||p.x>W||p.y<0||p.y>H)text='Нажмите «Штабы» слева сверху, затем выберите разведчика внизу справа.';
-     }
-    }
+    const breed=players.get(you)?.faction;
+    const producerKind=rules.production?.[breed]?(playsBastion()?'hq':'yard'):'hq';
+    const ownProducer=state.entities.find(e=>self(e)&&e.kind===producerKind&&e.hp>0);
+    const scoutName=name('scout');
+    if(ownProducer?.orders?.some(o=>o.kind==='scout')||ownProducer?.queue?.includes('scout'))text='Заказ принят. Дождитесь готовности «'+scoutName+'».';
+    else if(ownProducer&&own().some(e=>e.id===ownProducer.id)&&!movers().length){
+     const why=locked('train','scout',[ownProducer]);
+     text=productionTab==='research'?'Откройте «Юниты» и выберите «'+scoutName+'».':
+      why?'«'+scoutName+'» недоступен: '+why:'Выберите карточку «'+scoutName+'» в «Юнитах».';
+    }else if(!ownProducer||ownProducer.build<1)text='Завершите строительство «'+name(producerKind)+'», затем откройте «Юниты».';
+    else text='Выберите «'+name(producerKind)+'», откройте «Юниты» и закажите «'+scoutName+'».';
    }else if(!scouts.some(e=>selected.has(e.id))){
-    text=touch?'Коснитесь своего разведчика на поле.':'Щёлкните по своему разведчику. Не видно? Клик по пустому месту → «'+name('scout')+'».';
+    text=touch?'Выберите своего разведчика касанием.':'Выберите своего разведчика в поле или нажмите V.';
    }
   }
   title=title.replace('Постройте цех','Постройте '+name('yard'));
   text=text.replaceAll('«Цех»','«'+name('yard')+'»').replace('Цех строится',name('yard')+' строится');
-  const html=`<span class="game-guide-icon">${icon(stage===2&&playsBastion()?'hq':g.kind)}</span><div><span class="game-overline">ПЕРВЫЙ ВЫХОД · ${stage+1}/${guides.length}</span><b>${safe(title)}</b><p>${safe(text)}</p></div><button type="button" data-action="dismiss-guide" aria-label="Скрыть обучение" title="Скрыть обучение">${icon('cancel')}</button>`;
+  const html=`<span class="game-guide-icon">${icon(stage===2&&playsBastion()?'hq':g.kind)}</span><div><span class="game-overline">ОБУЧЕНИЕ · ${stage+1}/${guides.length}</span><b>${safe(title)}</b><p>${safe(text)}</p></div><button type="button" data-action="dismiss-guide" aria-label="Скрыть обучение" title="Скрыть обучение">${icon('cancel')}</button>`;
   if(html!==properties.guide){
    const closing=fields.guide.contains(document.activeElement);
    properties.guide=html;fields.guide.innerHTML=html;
@@ -1469,7 +1793,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
  function canAckPing(ev){
   const author=ev.signalSeat;
   return !!ev.signalUntil&&author!==you&&players.has(author)&&!players.get(author).bot&&allied(author)&&
-   latestMark[author]===ev.tick&&state.tick<ev.signalUntil&&canChoose()&&
+   latestMark[author]===ev.tick&&state.tick<ev.signalUntil&&canOrder()&&
    !state.scores?.some(r=>r.id===author&&r.out);
  }
  function markFeedback(ev){
@@ -1527,20 +1851,27 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
    const dx=e.x-f.originX,dy=e.y-f.originY;return dx*dx+dy*dy<=9;
   });
  }
- function events(es){const now=performance.now();let next=false;for(const e of es||[]){if(eventIds.has(e.id)){
+ function events(es){const now=gameNow();let next=false;
+  // A transient support event may be revoked before its natural timeout
+  // (an endpoint moved, went into fog, or died). Never retain lost links.
+  if(effects.some(fx=>isSupportEffect(fx.kind))){
+   const current=new Set((es||[]).filter(e=>isSupportEffect(e.kind)).map(e=>e.id));
+   for(let i=effects.length-1;i>=0;i--)if(isSupportEffect(effects[i].kind)&&!current.has(effects[i].id))effects.splice(i,1);
+  }
+  for(const e of es||[]){if(eventIds.has(e.id)){
    if(e.kind==='ping'&&e.signalAck===you){
     const row=feed.find(v=>v.id===e.id);if(row&&row.ackState!=='done'){row.ackState='done';next=true;}
    }
    continue;
   }eventIds.add(e.id);const kind=e.kind;if(!kind)continue;if(updateMarkReport(e,now)){next=true;continue;}const threat=isThreatEvent(kind);
-  const ms=threat?threatLifetime:['ping','capture'].includes(kind)?2400:kind==='shot'?shotTime(entityById.get(e.from)?.kind):850;
+  const ms=threat?threatLifetime:['ping','capture'].includes(kind)?2400:kind==='shot'?shotTime(entityById.get(e.from)?.kind):isSupportEffect(kind)?supportLifetime:850;
   const age=Math.max(0,(state.tick-(e.tick??state.tick))*100),at=now-age,defaultText=e.text||eventText[kind];
   const repeat=age<ms?repeatAttack(e,defaultText,at):-1,previous=repeat>=0?feed[repeat]:null;
   if(kind!=='low'&&age<ms&&Number.isFinite(e.x)&&Number.isFinite(e.y)){
    const oldFx=previous?effects.findIndex(v=>v.kind==='attack'&&v.id===previous.id):-1;
    const fx={...e,at,ms};if(kind==='shot')fx.hiddenOrigin=!entityById.has(e.from);if(oldFx>=0)effects[oldFx]=fx;else effects.push(fx);
   }
-  if(kind==='shot')continue;
+  if(kind==='shot'||isSupportEffect(kind))continue;
   if(threat&&age<ms){
    // A damaged drone must not steal the camera shortcut from a base under attack.
    if(kind==='alarm')baseUntil=at+7500;
@@ -1560,10 +1891,10 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
    if(kind==='alarm'&&age<3000&&/постро/.test(text))toast(text,'warning');
    if(kind==='capture'){
     const owner=entityById.get(e.target)?.owner;
-    text=owner===you?'Ваша точка':owner?(allied(owner)?'Союзник занял точку':'Враг занял точку'):'Владелец точки сменился';
+    text=owner===you?'Вы заняли точку':owner?(allied(owner)?'Союзник занял точку':'Враг занял точку'):'Владелец точки сменился';
     text=captureEventText(text,active?.config?.map,state.stations,e);
    }
-   if(kind==='reserve'&&age<3000&&now>baseUntil)toast('В штабе 45 соли. Можно заказать рабочего, если есть место.');
+   if(kind==='reserve'&&age<3000&&now>baseUntil)toast(`В штабе ${getSpec('worker').cost} соли. Можно заказать рабочего, если есть место.`);
    if(previous)feed.splice(repeat,1);
    const row={...e,at,text,count:previous?(previous.count||1)+1:1,originX:previous?.originX??e.x,originY:previous?.originY??e.y};
    if(kind==='ping'&&e.signalSeat){
@@ -1573,7 +1904,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
    }else feed.unshift(row);
    feed.length=Math.min(feed.length,3);next=true;
   }
-  else if(kind==='low'&&e.text&&age<3000)toast(e.text,'warning');
+  else if((kind==='low'||kind==='warning')&&e.text&&age<3000)toast(e.text,'warning');
  }if(eventIds.size>1400){const tail=[...eventIds].slice(-750);eventIds.clear();for(const id of tail)eventIds.add(id);}
  // A normal clock delta can hide the button at the exact server deadline.
  for(const row of feed)if(row.signalUntil&&row.ackEligible!==canAckPing(row)){row.ackEligible=canAckPing(row);next=true;}
@@ -1582,13 +1913,17 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
  function syncWorld(){
   if(!worldSnap)return;
   painter.set(worldSnap,host.dataset.map,objectives,worldArrival);worldSnap=null;
+  if(active?.pause?.paused){for(const m of painter.displayed.values()){m.ax=m.e.x;m.ay=m.e.y;m.rx=m.e.x;m.ry=m.e.y;m.duration=0;}}
   refreshHover();
  }
  function update(next,fromHidden=false){
   if(!next||destroyed)return;if(document.hidden){pendingSnap=next;return;}
   const s=next.game;if(!s||state&&s.tick<state.tick)return;
-  active=next;you=+next.you||you;players.clear();for(const p of next.players||[])players.set(p.id,p);
-  const first=!state,changed=first||s.tick!==state.tick;state=s;
+  const enteringPause=!!next.pause?.paused&&pausedAt===null;
+  if(enteringPause){pausedAt=performance.now();mode=null;touchOrders=false;buildMenu=false;clearContextReceipt();clearInput();}
+  else if(!next.pause?.paused&&pausedAt!==null){pausedDuration+=performance.now()-pausedAt;pausedAt=null;}
+  active=next;you=+next.you||you;players.clear();colors.clear();for(const p of next.players||[]){players.set(p.id,p);colors.set(p.id,playerColor(p,p.id,color));}
+  const first=!state,changed=first||s.tick!==state.tick,sizeChanged=first||s.w!==state.w||s.h!==state.h;state=s;
   if(linked&&radarRecovering){radarIgnoreThrough=s.tick;radarRecovering=false;}
   objectives=s.stations||mapSpec?.objectives||[];
   entityById.clear();for(const e of s.entities||[])entityById.set(e.id,e);
@@ -1596,9 +1931,11 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   refreshWorkerOrders();refreshIdleWorkers();
   if(!touch)observeHomeMines();
   if(first)host.dataset.map=active.config?.map||'ring';
-  if(changed){worldSnap=s;worldArrival=performance.now();}
-  if(first)syncWorld();initial();
-  for(const id of selected)if(!entityById.has(id))selected.delete(id);
+  if(changed||enteringPause){worldSnap=s;worldArrival=gameNow();}
+  if(first)syncWorld();initial();if(sizeChanged)clampCamera();
+  if(first&&canChoose())for(const id of readSelection(active))if(entityById.has(id))selected.add(id);
+  const wasSelected=selected.size;for(const id of selected)if(!entityById.has(id))selected.delete(id);
+  if(first||selected.size!==wasSelected)storeSelection(active,selected);
   if(!canChoose())groups.clear();
   else{
    // Restore by intersecting saved IDs with the current personalised world,
@@ -1609,7 +1946,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   }
   if(first){fields.map.textContent=mapSpec?.name||'Плато';
    fields['objective-title'].textContent=arena?`СТЫЧКА · БОЙ ${active.skirmish.fight}/3`:objectiveNames[elimination()?'elimination':'control'].toUpperCase();
-   fields.objective.textContent=arena?(teamArena?'Победы команд':'Победы в серии'):elimination()?'Побеждает последняя сторона со штабом':(s.goal||rules?.goal)?`${money(s.goal||rules.goal)} очков или разгром штабов`:'Удерживайте точки контроля';
+   fields.objective.textContent=arena?(teamArena?'Победы команд':'Победы в серии'):elimination()?'Побеждает сторона, у которой остались здания.':(s.goal||rules?.goal)?`${money(s.goal||rules.goal)} очков или уничтожение всех зданий соперников`:'Удерживайте точки контроля';
    fields.timer.closest('.game-stat').hidden=!(s.endTick>0);
   }
   setText('ore',s.ore||0,money);if(!arena)updateMiningRate(s);const cap=`${s.pop||0}/${s.cap||0}`;
@@ -1623,23 +1960,23 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
     completeGuide();toast('Точка захвачена. Оставьте отряд в круге, чтобы зарабатывать очки.');
    }
   }
-  paintScore(s);paintHUD();paintDisposition();checkMineWarnings();events(s.events);paintRadarHeader(performance.now());
+  paintPause();paintScore(s);paintHUD();paintDisposition();checkMineWarnings();events(s.events);paintRadarHeader(gameNow());
   if(!touch){checkSplit();maybeSuggestCenter();if(!fromHidden)observeHomeContact();}
   if(first&&!selected.size)changeSelection([]);
  }
- function quickWorker(){const ids=[...entityById.values()].filter(e=>self(e)&&e.kind==='worker').map(e=>e.id);if(ids.length)changeSelection(ids);else toast('Рабочих дронов нет','warning');}
+ function quickWorker(){const ids=[...entityById.values()].filter(e=>self(e)&&e.kind==='worker').map(e=>e.id);if(ids.length)changeSelection(ids);else toast('У вас нет рабочих.','warning');}
  function quickScout(){
   const scouts=[...entityById.values()].filter(e=>self(e)&&e.kind==='scout');
   const unit=scouts.find(e=>e.action==='idle')||scouts[0];
-  if(!unit){toast('Разведчика нет. Щёлкните по своему штабу → «Юниты» → «'+name('scout')+'».','warning');return;}
+  if(!unit){toast('Разведчика нет. Откройте производство и найдите карточку «'+name('scout')+'».','warning');return;}
   changeSelection([unit.id]);smoothFocus(unit.x,unit.y+1);
  }
  function liveGroupMember(id){const e=entityById.get(id);return Number.isSafeInteger(id)&&id>0&&self(e)&&e.hp>0;}
- function group(num,save=false){if(!canChoose()||!Number.isInteger(num)||num<1||num>9)return;if(save){const ids=own().filter(e=>e.hp>0).map(e=>e.id);if(!ids.length){toast('Выберите своих дронов или здания','warning');return;}groups.set(num,ids);const stored=storeGroup(groupScope(active),num,ids);lastGroup=null;updateGroups();toast(stored?`Группа ${num} сохранена`:`Группа ${num} назначена только до закрытия страницы`);}
+ function group(num,save=false){if(!canChoose()||!Number.isInteger(num)||num<1||num>9)return;if(save){const ids=own().filter(e=>e.hp>0).map(e=>e.id);if(!ids.length){toast('Выберите своих юнитов или здания','warning');return;}groups.set(num,ids);const stored=storeGroup(groupScope(active),num,ids);lastGroup=null;updateGroups();toast(stored?`Группа ${num} сохранена`:`Группа ${num} назначена только до закрытия страницы`);}
   else {const ids=groups.get(num)||[];if(!ids.length){toast(`Группа ${num} пуста`);return;}const now=performance.now();changeSelection(ids);if(lastGroup===num&&now-lastGroupAt<410){const es=picked();smoothFocus(es.reduce((a,e)=>a+e.x,0)/es.length,es.reduce((a,e)=>a+e.y,0)/es.length);}lastGroup=num;lastGroupAt=now;}
  }
  function focusThreat(){
-  if(homeCue&&!urgentHomeCue(performance.now())){focusHQ();return;}
+  if(homeCue&&!urgentHomeCue(gameNow())){focusHQ();return;}
   const t=lastThreat||feed[0];if(t)smoothFocus(t.x,t.y);else toast('Важных событий пока нет');
  }
  function paintDisposition(){
@@ -1667,10 +2004,36 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
  }
  function modalHtml(kind){
   if(kind==='help'&&arena)return `<h2 id="game-dialog-title">Справка Стычки</h2><p>Выделяйте бойцов левой кнопкой или рамкой, командуйте правой. «Штурм» даёт приказ идти и вступать в бой. Можно выбрать весь отряд одной кнопкой.</p><p>${teamArena?'У команды соперника не должно остаться бойцов.':'Уничтожьте отряд соперника.'} Через 50 секунд бой заканчивается вничью, если остались силы с обеих сторон. Перед следующим боем отряды выставляются заново.</p><p>В паузе можно заменить один слот или оставить состав. ${teamArena?'Союзник и соперники не видят ваш выбор.':'Соперник не видит ваш выбор.'} Всего до трёх боёв.</p><button type="button" class="game-modal-primary" data-action="dismiss-modal" data-primary>К бою</button>`;
-  if(kind==='help')return `<h2 id="game-dialog-title">Полевой справочник</h2>${arena?'':(rules.factions||[]).map(f=>`<p><b>${safe(f.name)}</b> · ${safe(f.desc)}</p>`).join('')}<p>Нюхайте соль, собирайте дронов и удерживайте точки контроля (ретрансляторы). Выиграйте очками контроля или уничтожьте все здания противника. Через минуту после потери штаба оставшиеся здания видны врагам.</p><div class="game-help-grid"><div><b>Игра мышью</b><p>Обведите отряд левой кнопкой. Правой отправьте его к цели. «+ Группа» запоминает выделение. Двойной щелчок по номеру переносит камеру. ПКМ по номеру заменяет состав. Нажмите «Цеха» и щёлкните правой кнопкой по карточке для заказа трёх юнитов.</p></div><div><b>Управление отрядом</b><p><kbd>ЛКМ</kbd> Клик или рамка; <kbd>Shift</kbd> добавляет. В смешанном выделении <kbd>Shift</kbd> + клик по типу или <kbd>Shift + Enter</kbd> оставляет только своих раненых этого типа.</p><p><kbd>ПКМ</kbd> На землю — движение, на жилу — добыча, на врага — атака.</p><p>Сварщики Мартена: <kbd>ПКМ</kbd> по своей цели или кнопка «Сопровождать». После сближения ремонтируют на месте.</p><p><kbd>Ctrl</kbd> или <kbd>Shift</kbd> + <kbd>1…9</kbd> записать группу, <kbd>1…9</kbd> выбрать. Двойное нажатие перемещает камеру. При возврате в тот же матч группы восстанавливаются в этом браузере.</p><p><kbd>M</kbd> движение, <kbd>A</kbd> штурм, <kbd>H</kbd> держать позицию, <kbd>S</kbd> стоп. <kbd>Shift</kbd> + приказ добавляет шаг; Shift + клик по «Позиция» завершает маршрут. Backspace убирает последний ожидающий шаг, не прерывая текущий.</p><p><kbd>J</kbd> все рабочие. <kbd>Z</kbd> или клик по «Без приказа» — к следующему свободному. <kbd>Shift + Z</kbd> или Shift + клик — выбрать всех свободных без перемещения камеры.</p><p><kbd>V</kbd> разведчик. <kbd>C</kbd> + точка: патруль туда и обратно без огня; <kbd>S</kbd> отменяет. <kbd>B</kbd> стройка, <kbd>Q W R</kbd> выбор. У зданий: <kbd>ПКМ</kbd> по полю или радару ставит точку сбора, если выбраны только готовые производящие здания. При смешанном выборе <kbd>ПКМ</kbd> командует дронами, <kbd>F</kbd> ставит точку зданиям. <kbd>X</kbd> заказы, <kbd>U</kbd> технология. В производстве <kbd>Shift</kbd> + клик или клавиша карточки ${playsBastion()?'создаёт 3 заказа. В каждом Звене два дрона.':'заказывает сразу троих.'}</p>${touch?'':'<p><kbd>J → G</kbd> распределить свободных рабочих и добытчиков по видимым жилам у своего штаба.</p>'}${active?.config?.mode==='teams'&&[...players.values()].some(p=>p.id!==you&&allied(p.id))?'<p>Союзные склады: рабочий может сдать груз в готовый видимый склад союзника, если туда ближе по известному пути. Соль получает владелец рабочего.</p>':''}</div><div><b>Оборона и контрсостав</b><p>Разведчик заранее замечает налёт. Если вражеский боевой дрон виден в 9 клетках от вашего готового штаба, рабочие строят вышку в 6 клетках от него в 3,2 раза быстрее.</p>${playsBastion()?'<p>Штаб → «Юниты» → «Звено»: один оплаченный заказ Стража и Щитовика. Двигайте звено вместе по земле: разошедшиеся напарники не прикрывают друг друга. Для осады постройте Цех, он выпускает только «Геркулеса».</p>':'<p>Против группы Стражей попробуйте выпуск двух Стражей, затем Тарана и прикрытия. Один склад освобождает достаточно мест для первого смешанного отряда; второй цех можно строить после первого Тарана.</p>'}<b>Камера и сигналы</b><p>Край поля или стрелки — обзор. Колесо — масштаб к курсору; средняя кнопка — перетаскивание.</p><p><kbd>F2</kbd> выделяет всю армию, включая поддержку и защитников, без рабочих. <kbd>A</kbd> и щелчок по своей цели — огонь по своим. Вышки тоже могут атаковать по приказу. <kbd>X</kbd> отменяет стройку и возвращает 70% соли.  <kbd>Home</kbd> к базе, <kbd>Shift + H</kbd> выбрать штаб. <kbd>+</kbd> / <kbd>−</kbd> масштаб. <kbd>Пробел</kbd> к угрозе. <kbd>P</kbd> метка${teamSignals()?' союзникам':''}.</p>${teamSignals()?'<p>После <kbd>P</kbd>: <kbd>Q</kbd> атакую, <kbd>W</kbd> защищаю, <kbd>R</kbd> помощь. ЛКМ ставит метку, Esc отменяет. Нажмите ✓ на свежей метке союзника, чтобы дать ему знать «Принял».</p>':''}<p>Корпус показывает фракцию. Значок у здоровья: квадрат — ваш, круг — союзник, треугольник — противник. В командах цвет значка общий для стороны. Радар: ЛКМ перемещает камеру. В режиме «Удержание точек» кнопки под счётом переносят камеру к точкам контроля без приказа. В тумане показан только последний завершённый владелец. Янтарные точки — месторождения. Цвет ромба показывает владельца точки, пунктир — точка вне обзора. Красная волна — атака, голубая — метка.</p></div></div><button type="button" class="game-modal-primary" data-action="dismiss-modal" data-primary>К операции</button>`;
-  return `<h2 id="game-dialog-title">Параметры матча</h2><p>Открытое меню не ставит сетевую игру на паузу.</p>${qualityControls()}${cameraControls()}<button type="button" class="game-setting" data-action="help"><span>${icon('help')}<span><b>Полевой справочник</b><small>Мышь, клавиши и подсказки</small></span></span>${icon('chevron')}</button>${arena?'':`<button type="button" class="game-setting" data-action="reset-guide"><span>${icon('flag')}<span><b>Показать подсказки</b><small>Заново пройти краткое введение</small></span></span>${icon('chevron')}</button>`}<button type="button" class="game-modal-primary" data-action="dismiss-modal" data-primary>Продолжить</button>`;
+  if(kind==='help')return `<h2 id="game-dialog-title">Управление и правила</h2>
+   ${(rules.factions||[]).map(f=>`<p><b>${safe(f.name)}</b>: ${safe(f.desc)}</p>`).join('')}
+   <p>${elimination()?'Уничтожьте все здания противников. Лимита времени нет.':'Захватывайте и удерживайте точки бойцами. Победа по очкам или после уничтожения всех зданий противников.'} Через минуту после потери последнего готового главного здания оставшиеся здания становятся видны врагам. Новое готовое главное здание возвращает туман.</p>
+   <div class="game-help-grid">
+   <div><b>Выделение и движение</b>
+   <p><kbd>ЛКМ</kbd>: выберите объект или обведите отряд рамкой. <kbd>Shift</kbd> дополняет выбор. Пустой клик сохраняет выделение. <kbd>ПКМ</kbd> по земле направляет отряд, по врагу задаёт атаку.</p>
+   <p><kbd>M</kbd> движение, <kbd>A</kbd> штурм, <kbd>H</kbd> удержание позиции, <kbd>S</kbd> остановка. Удерживайте <kbd>Shift</kbd>, чтобы добавить до 10 следующих приказов. <kbd>Backspace</kbd> убирает последний ожидающий приказ. Патруль и удержание позиции в очередь не добавляются.</p>
+   <p><kbd>F2</kbd> выбирает армию, включая поддержку, без рабочих. <kbd>J</kbd> выбирает всех рабочих, <kbd>Z</kbd> следующего свободного, <kbd>Shift + Z</kbd> всех свободных. <kbd>V</kbd> выбирает разведчика, <kbd>C</kbd> и щелчок по точке задают патруль без огня.</p>
+   <p>«+ Группа» или <kbd>Ctrl</kbd>/<kbd>Shift</kbd> + <kbd>1…9</kbd> сохраняет выделение. Клик по номеру или клавиша выбирает группу; двойное нажатие переносит камеру. ПКМ по номеру заменяет состав. <kbd>Shift</kbd> + клик по типу юнита в группе выбирает раненых этого типа.</p></div>
+   <div><b>Добыча и строительство</b>
+   <p>Клепальщики, Курьеры и Муравьи добывают соль по ПКМ на жиле. Сдавайте груз только в своё готовое главное здание. Закладка, Буфер, Тайник и Пузо увеличивают лимит армии, но не принимают соль. ${rules?.sites?.prism?.siphon?'У Ириса соль добывают Сифоны. Ткачи закладывают фундамент и освобождаются. Каждый живой Ткач поддерживает одну стройку полной мощностью, при нехватке Ткачей мощность делится между стройками. Без Ткачей стройка ждёт. Сифоны строятся отдельно.':''}</p>
+   ${!touch&&!playsIris()?'<p><kbd>J → G</kbd> распределяет свободных рабочих и добытчиков по разведанным жилам рядом с базой.</p>':''}
+   <p>Выберите рабочего, нажмите «Строить» (<kbd>B</kbd>), нужную карточку и свободное разведанное место. Красные клетки перекрыты. <kbd>X</kbd> отменяет выбранную начатую стройку и возвращает 70% уплаченной соли. До закладки фундамента отмена запланированной стройки возвращает всю соль.</p>
+   <p>Сварщик ремонтирует свою цель за соль. Выберите его и нажмите ПКМ по своему повреждённому объекту или «Сопровождать». После сближения он ремонтирует на месте.</p></div>
+   <div><b>Армия и исследования</b>
+   <p>Боевые юниты выпускают Роддом Мартена, Сборщик Вельтов и Лоно Ириса. Матка Остова выращивает бойцов из личинок; другие здания Остова открывают новые заказы. Откройте «Юниты» и выберите нужную карточку. Если заказ недоступен, карточка объяснит причину.</p>
+   <p>Обычный производитель: ЛКМ заказывает одного юнита, ПКМ или <kbd>Shift</kbd> + клик делает три заказа. Выберите «Исследования» для доступного улучшения. <kbd>X</kbd> открывает список заказов; крестик отменяет только выбранный заказ. При выборе нескольких подходящих производителей заказы распределяются между ними.</p>
+   <p>Выберите готовое производящее здание и нажмите ПКМ по полю или миникарте, чтобы задать точку сбора. При смешанном выделении пользуйтесь <kbd>F</kbd> для точки сбора, ПКМ командует бойцами.</p>
+   ${playsBastion()?'<p>Постройте Яйцеклад для Паука и Короеда, изучите Симбиоз для Звена. Корневище открывает Трутня, Мутатор открывает Геркулеса и эволюции зданий. Одна свободная личинка сразу превращается в оплаченный кокон; без свободной личинки заказ не принимается. Серия из трёх требует трёх свободных личинок. Ручная отмена возвращает всю соль без личинки. Гибель кокона освобождает места без возврата. После гибели Матки свободные личинки живут ещё 15 с и могут начать выращивание; оплаченные коконы продолжают расти, пока остаются здания. Личинки, коконы и Носитель не считаются зданиями.</p>':''}
+   ${players.get(you)?.faction==='drift'?'<p>Сборщик с обычной точкой сбора выпускает недостроенный первый корпус. Он движется к точке, но до готовности не атакует, не даёт обзора и не захватывает точки. Уничтоженный корпус не возвращает соль; следующий оплаченный заказ начинается сразу. Отменить активный заказ можно в Сборщике.</p>':''}
+   ${playsIris()?'<p>Выберите готовый Исток и свободную видимую жилу его скопления, чтобы заказать Сифон. Новый Исток на новом скоплении даёт право на один бесплатный Сифон; повторная стройка на освоенном скоплении не даёт нового права.</p>':''}
+   </div><div><b>Камера, миникарта и пауза</b>
+   <p>Двигайте камеру стрелками, средней кнопкой мыши или курсором у края экрана (если включено). Колесо и <kbd>+</kbd>/<kbd>−</kbd> меняют масштаб. <kbd>Home</kbd> переносит к базе, <kbd>Shift + H</kbd> выбирает главное здание, <kbd>Пробел</kbd> переносит к угрозе.</p>
+   <p>На миникарте ЛКМ переносит камеру, ПКМ задаёт приказ или точку сбора. Янтарные точки показывают жилы, ромбы отмечают точки контроля. Цвет показывает владельца; квадрат у здоровья отмечает свой юнит, круг союзника, треугольник врага. Туман скрывает непроверенные сведения. <kbd>P</kbd> ставит метку.</p>
+   ${teamSignals()?'<p>После <kbd>P</kbd>: <kbd>Q</kbd> атакую, <kbd>W</kbd> защищаю, <kbd>R</kbd> нужна помощь. Щёлкните по месту метки. Нажмите ✓ на метке союзника, чтобы подтвердить её.</p>':''}
+   <p>В меню настроек матч не останавливается. Для общей паузы голосуйте кнопкой паузы. У двух подключённых игроков нужны оба голоса, у четырёх три. Голосуют только подключённые невыбывшие игроки, без ботов. Пауза без таймера; для продолжения голосуйте снова. На паузе новые приказы не принимаются, но доступны выбор объектов, камера, настройки и просмотр заказов.</p>
+   </div></div><button type="button" class="game-modal-primary" data-action="dismiss-modal" data-primary>Закрыть справку</button>`;
+  return `<h2 id="game-dialog-title">Параметры матча</h2><p>Меню меняет настройки, но не останавливает матч. Для общей паузы и продолжения нужна кнопка голосования.</p>${qualityControls()}${cameraControls()}<button type="button" class="game-setting" data-action="help"><span>${icon('help')}<span><b>Управление и правила</b><small>Мышь, клавиши и подсказки</small></span></span>${icon('chevron')}</button>${arena?'':`<button type="button" class="game-setting" data-action="reset-guide"><span>${icon('flag')}<span><b>Показать подсказки</b><small>Начать обучение заново</small></span></span>${icon('chevron')}</button>`}<button type="button" class="game-modal-primary" data-action="dismiss-modal" data-primary>Продолжить</button>`;
  }
- function openModal(kind){clearContextReceipt();interruptHomeContact();if(mode?.op==='ping'&&teamSignals())setMode(null);hideEntityTip();if(!modal)oldFocus=document.activeElement;modal=kind;if(arena)updateArenaSelection();keys.clear();pointer=null;hover=null;fields.modal.innerHTML=`<div class="game-modal-backdrop" data-action="dismiss-modal"><section class="game-modal" role="dialog" aria-modal="true" aria-labelledby="game-dialog-title"><button type="button" class="game-modal-close" data-action="dismiss-modal" aria-label="Закрыть">${icon('cancel')}</button><span class="game-overline">${safe(TITLE.toUpperCase())} · СИСТЕМЫ УПРАВЛЕНИЯ</span>${modalHtml(kind)}</section></div>`;fields.modal.querySelector(kind==='help'?'.game-modal-close':'[data-primary]')?.focus();}
+ function openModal(kind){dismissPurchaseTip();clearContextReceipt();interruptHomeContact();if(mode?.op==='ping'&&teamSignals())setMode(null);hideEntityTip();if(!modal)oldFocus=document.activeElement;modal=kind;if(arena)updateArenaSelection();keys.clear();pointer=null;hover=null;fields.modal.innerHTML=`<div class="game-modal-backdrop" data-action="dismiss-modal"><section class="game-modal" role="dialog" aria-modal="true" aria-labelledby="game-dialog-title"><button type="button" class="game-modal-close" data-action="dismiss-modal" aria-label="Закрыть">${icon('cancel')}</button><span class="game-overline">${safe(TITLE.toUpperCase())} · УПРАВЛЕНИЕ</span>${modalHtml(kind)}</section></div>`;fields.modal.querySelector(kind==='help'?'.game-modal-close':'[data-primary]')?.focus();}
  function closeModal(){modal=null;if(arena)updateArenaSelection();fields.modal.replaceChildren();if(oldFocus&&host.contains(oldFocus))oldFocus.focus({preventScroll:true});else surface.focus({preventScroll:true});oldFocus=null;}
  function setQuality(next){
   if(!Object.hasOwn(graphics,next)||quality===next)return;
@@ -1681,7 +2044,10 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
    fields.modal.querySelector(`[data-quality="${quality}"]`)?.focus({preventScroll:true});
   }
  }
- function execute(action,append=false){const [op,arg]=action.split(':');switch(op){
+ function execute(action,append=false){const [op,arg]=action.split(':');
+  if(op==='pause-vote'){votePause();return;}
+  if(active?.pause?.paused&&['special','relocate','build-menu','build','train','tech','cancel-order','cancel-brood','cancel-morph','clear-rally','cancel','rally','hold','undo-step','stop','split-mines','dismantle','support','mine','assault','patrol','move','ping-type','ping','ping-ack','touch-order'].includes(op)){toast('Матч на паузе. Сначала проголосуйте за продолжение.','warning');return;}
+  switch(op){
   case 'help':openModal('help');return;case 'menu':case 'perf':openModal('menu');return;case 'dismiss-modal':closeModal();return;
   case 'light':setQuality('light');return;
   case 'quality':setQuality(arg);return;
@@ -1692,7 +2058,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   case 'reset-guide':if(arena)return;stage=0;guideTarget=null;helpDone=false;storage.set('guide','');paintGuide();closeModal();return;case 'dismiss-guide':completeGuide();return;
   case 'score':scoresOpen=!scoresOpen;fields.score.hidden=!scoresOpen;scoreHeading.setAttribute('aria-expanded',String(scoresOpen));paintStations(state);return;
   case 'station':{const site=state?.objective==='control'&&state.stations?.[Number(arg)];if(site)smoothFocus(site.x,site.y);return;}
-  case 'radar-threat':{const t=!modal&&!document.hidden&&liveRadarThreat(performance.now());if(t)smoothFocus(t.x,t.y);return;}
+  case 'radar-threat':{const t=!modal&&!document.hidden&&liveRadarThreat(gameNow());if(t)smoothFocus(t.x,t.y);return;}
   case 'event':{const e=feed.find(x=>String(x.id)===arg);if(e)smoothFocus(e.x,e.y);return;}
   case 'ping-ack':acknowledgePing(arg);return;
   case 'save-group':for(let i=1;i<=9;i++)if(!groups.has(i)){group(i,true);break;}return;
@@ -1718,43 +2084,52 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   case 'special':{const b=own()[0];if(b)call({op,ids:[b.id],kind:arg});return;}
   case 'relocate':{const b=own()[0];if(b){setMode({op,id:b.id});toast('Выберите свободную точку по прямой')}return;}
   case 'build-menu':if(!workers().length){toast('Для стройки нужен рабочий','warning');return;}buildMenu=!buildMenu;
-   if(buildMenu&&!helpDone&&stage<=1&&workers().some(e=>e.action==='mine'))stage=2;
+   if(buildMenu&&!helpDone&&stage<=1&&(playsIris()||workers().some(e=>e.action==='mine')))stage=2;
    setMode(null);return;
   case 'build-back':buildMenu=false;setMode(null);return;
   case 'build':{if(!buildKinds.includes(arg)||!workers().length)return;const no=locked('build',arg);if(no){toast(no,'warning');return;}setMode(mode?.kind===arg?null:{op,kind:arg});return;}
   case 'production-tab':if((arg==='units'||arg==='research')&&fields['production-tabs']&&!fields['production-tabs'].hidden){productionTab=arg;syncProductionTabs();paintGuide();}return;
   case 'train':{
-   const prod=producers().filter(e=>canProduce(e,arg)),ready=prod.filter(e=>e.build>=.999);
+   const prod=producers().filter(e=>canProduce(e,arg)),ready=prod.filter(e=>e.build>=.999&&!e.dismantling&&!e.moving&&!e.morph);
    // Series eligibility is atomic in the match. Do not send three writes
    // or guess resources from a snapshot that can race another order.
+   if(arg==='siphon'){
+    if(ready.length!==1||prod.length!==1||append){toast('Выберите один готовый Исток для одного Сифона','warning');return;}
+    const no=locked('train',arg,prod);if(no){toast(no,'warning');return;}
+    setMode({op:'siphon',id:ready[0].id});toast('Выберите свободную жилу у Истока');return;
+   }
    const no=append&&ready.length?'':locked('train',arg,prod);
    if(no){toast(no,'warning');return;}
    call({op,ids:ready.map(e=>e.id),kind:arg,...(append?{count:3}:{})});return;
   }
-  case 'tech':{const t=personalTech(own());if(t?.id!==arg||techState(arg)?.state!=='available'||!own().some(e=>e.kind===t.building&&e.build>=.999))return;
-   if(state.ore<t.cost)toast(`Не хватает ${money(t.cost-state.ore)} соли`,'warning');else call({op,kind:arg});return;}
+  case 'tech':{const t=personalTech(own());if(t?.id!==arg||techState(arg)?.state!=='available'||!own().some(e=>e.kind===t.building&&e.build>=.999&&!e.dismantling))return;
+   if(t.id==='bastion_symbiosis'&&own().filter(e=>e.kind===t.building&&e.build>=.999).length!==1){toast('Выберите один Яйцеклад','warning');return;}
+   if(state.ore<t.cost)toast(`Не хватает ${money(t.cost-state.ore)} соли`,'warning');else call({op,kind:arg,...(arg==='bastion_symbiosis'?{ids:own().filter(e=>e.kind===t.building&&e.build>=.999).map(e=>e.id)}:{})});return;}
   case 'tech-info':{const t=personalTech(own());if(t)toast(t.desc);return;}
   case 'orders':if(canChoose()&&producers().length){queueOpen=!queueOpen;paintHUD();if(queueOpen)fields['queue-drawer'].querySelector('button')?.focus();else fields.queue.querySelector('button')?.focus();}return;
   case 'producer':{const b=entityById.get(+arg);if(self(b)&&buildings.has(b.kind)){smoothFocus(b.x,b.y+1);}}return;
+  case 'cancel-brood':{const a=own();if(a.length===1&&a[0].kind==='bastion_cocoon'&&a[0].broodOrderId)call({op:'cancel',ids:[a[0].id],target:a[0].broodOrderId});return;}
+  case 'cancel-morph':{const a=own();if(a.length===1&&a[0].morph&&a[0].morphOrderId&&playsBastion()&&rules.production?.bastion)call({op:'cancel',kind:'morph',ids:[a[0].id],target:a[0].morphOrderId});return;}
   case 'cancel-order':{const [id,target]=arg.split(',').map(Number),b=entityById.get(id);
    if(self(b)&&b.orders?.some(o=>o.id===target))call({op:'cancel',ids:[id],target});return;}
   case 'clear-rally':{const b=entityById.get(+arg);if(self(b)&&b.rally)call({op:'rally',ids:[b.id],kind:'clear'});return;}
-  case 'cancel':{const list=own(),b=list.length===1&&list[0];if(b&&buildings.has(b.kind)&&b.build<.999)call({op,ids:[b.id]}).then(ok=>{if(ok)toast('Возвращено '+Math.round(getSpec(b.kind).cost*.7)+' соли')});else if(!movers().length)execute('orders');return;}
-  case 'rally':if(!producers().some(e=>e.build>=.999)){toast('Выберите готовый штаб или цех','warning');return;}break;
-  case 'hold':{const ids=movers().map(e=>e.id);if(ids.length)call({op,ids,...(append?{append:true}:{})});else toast('Выберите своих дронов','warning');setMode(null);return;}
+  case 'cancel':{const list=own(),b=list.length===1&&list[0];if(b?.kind==='bastion_cocoon'&&b.broodOrderId){execute('cancel-brood');return;}if(b&&buildings.has(b.kind)&&b.build<.999)call({op,ids:[b.id]}).then(ok=>{if(ok)toast(b.kind==='siphon'?'Стройка Сифона отменена':'Возвращено '+Math.round(getSpec(b.kind).cost*.7)+' соли')});else if(!movers().length)execute('orders');return;}
+  case 'rally':if(!producers().some(e=>buildings.has(e.kind)&&e.build>=.999)){toast('Выберите готовый штаб или цех','warning');return;}break;
+  case 'hold':{if(append&&state.w>89){toast('Удержание позиции не добавляется в очередь','warning');return;}const ids=movers().map(e=>e.id);if(ids.length)call({op,ids,...(append?{append:true}:{})});else toast('Выберите своих юнитов','warning');setMode(null);return;}
   case 'undo-step':{
    if(modal||!canChoose()||undoStepPending)return;
    const ids=queuedMovers().map(e=>e.id);if(!ids.length)return;
    undoStepPending=true;paintHUD();
    call({op,ids}).then(()=>{undoStepPending=false;if(!destroyed)paintHUD();});return;
   }
-  case 'stop':{const ids=own().filter(e=>mobiles.has(e.kind)||e.kind==='tower').map(e=>e.id);if(ids.length)call({op,ids});else toast('Выберите своих дронов','warning');setMode(null);return;}
-  case 'split-mines':void splitMines();return;
-  case 'support':if(!movers().some(e=>e.kind==='repairer')){toast('Для сопровождения нужен ремонтник','warning');return;}break;
-  case 'mine':if(!workers().length){toast('Нюхать соль могут только рабочие','warning');return;}break;
-  case 'assault':if(!attackers().length&&!movers().length){toast('Нужен боевой дрон','warning');return;}break;
+  case 'stop':{const ids=own().filter(e=>mobiles.has(e.kind)||e.kind==='tower').map(e=>e.id);if(ids.length)call({op,ids});else toast('Выберите своих юнитов','warning');setMode(null);return;}
+  case 'split-mines':if(!playsIris())void splitMines();return;
+  case 'dismantle':if(workers().length!==1||players.get(you)?.faction!=='forge'){toast('Выберите одного Клепальщика','warning');return;}break;
+  case 'support':if(!movers().some(e=>e.kind==='repairer')){toast('Для сопровождения выберите Сварщика.','warning');return;}break;
+  case 'mine':if(playsIris())return;if(!workers().length){toast('Нюхать соль могут только рабочие','warning');return;}break;
+  case 'assault':if(!attackers().length&&!movers().length){toast('Нужен боевой юнит','warning');return;}break;
   case 'patrol':if(!scouts().length){toast('Для патруля выберите разведчиков','warning');return;}break;
-  case 'move':if(!movers().length){toast('Выберите своих подвижных дронов','warning');return;}break;
+  case 'move':if(!movers().length){toast('Выберите своих подвижных юнитов','warning');return;}break;
   case 'ping-type':if(teamSignals()&&canChoose()&&mode?.op==='ping')setMode(choosePingMode(mode,arg));return;
   case 'ping':if(teamSignals()){if(canChoose())setMode(choosePingMode(mode));return;}break;default:return;
   }setMode(mode?.op===op?null:{op});
@@ -1768,11 +2143,9 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   if(input.type==='pan'||(input.type==='touch'&&input.did&&!input.signed&&!mode&&!touchOrders)){camera.x=input.baseX-(p.x-input.x)/camera.z;camera.y=input.baseY-(p.y-input.y)/camera.z;clampCamera();}
  }refreshHover();}
  function mouseUp(e){if(!input||input.id!==e.pointerId)return;const p=point(e),q=input;input=null;clearTimeout(q.hold);try{surface.releasePointerCapture?.(e.pointerId);}catch{}
-  if(e.type==='pointercancel')return;
+  if(!worldReleaseAllowed(e,surface,(x,y)=>document.elementFromPoint(x,y)))return;
   if(q.type==='context'){
    if(mode){setMode(null);return;}
-   // Pointer capture keeps the event on the canvas even over the HUD.
-   if(document.elementFromPoint(e.clientX,e.clientY)!==surface)return;
    if(canChoose())order(toWorld(p.x,p.y),null,q.shift,false,true);
    return;
   }
@@ -1780,9 +2153,9 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   if(q.type==='touch'&&q.did)return;
   if(q.did&&mode?.op==='ping'&&teamSignals())return;
   if(mode||touchOrders){order(toWorld(p.x,p.y),mode,q.shift);return;}
-  if(q.did){const a=toWorld(Math.min(q.x,p.x),Math.min(q.y,p.y)),b=toWorld(Math.max(q.x,p.x),Math.max(q.y,p.y));const es=ownInView(a,b),m=es.filter(v=>mobiles.has(v.kind));changeSelection((m.length?m:es).map(v=>v.id),q.shift,false);return;}
+  if(q.did){const a=toWorld(Math.min(q.x,p.x),Math.min(q.y,p.y)),b=toWorld(Math.max(q.x,p.x),Math.max(q.y,p.y));const es=ownInView(a,b),m=es.filter(v=>mobiles.has(v.kind));const ids=worldSelectionTargets((m.length?m:es).map(v=>v.id),arena);if(ids)changeSelection(ids,q.shift,false);return;}
   const hit=nearby(toWorld(p.x,p.y),null,'mobile');const now=performance.now();if(hit&&self(hit)&&hit.kind===lastPick&&now-lastPickAt<300&&!q.shift){const es=ownInView(toWorld(0,0),toWorld(W,H),hit.kind);changeSelection(es.map(a=>a.id));lastPick=null;return;}
-  lastPick=hit?.kind||null;lastPickAt=now;if(hit)changeSelection([hit.id],q.shift,q.shift);else if(!q.shift)changeSelection([]);
+  lastPick=hit?.kind||null;lastPickAt=now;const ids=worldSelectionTargets(hit?[hit.id]:[],arena&&!q.shift);if(ids)changeSelection(ids,q.shift,q.shift);
  }
  function fromMini(e){const p=point(e,mini);const b=miniBoundsLast||miniBounds(mw,mh,state?.w,state?.h);if(!b.s)return null;return{x:clamp((p.x-b.x)/b.s,0,state.w-.001),y:clamp((p.y-b.y)/b.s,0,state.h-.001)};}
  function radarOre(p){const scale=(miniBoundsLast||miniBounds(mw,mh,state.w,state.h)).s;let best=null,dd=(3.5/Math.max(.5,scale))**2;
@@ -1815,6 +2188,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
  function miniMove(e){if(miniDrag===e.pointerId){const p=fromMini(e);if(p)smoothFocus(p.x,p.y);}}
  function wheel(e){if(!state||modal)return;e.preventDefault();if(e.deltaY)zoomAt(Math.exp(-clamp(e.deltaY*(e.deltaMode===1?19:1),-230,230)*.00145),point(e));}
  function keyDown(e){if(destroyed||e.isComposing)return;
+  if(e.key==='Escape')dismissPurchaseTip();
   if(modal){if(e.code==='Escape'){e.preventDefault();closeModal();}else if(e.code==='Tab'){const controls=[...fields.modal.querySelectorAll('button')];const first=controls[0],last=controls[controls.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}return;}
   if(['INPUT','SELECT','TEXTAREA'].includes(e.target?.tagName)||e.target?.isContentEditable)return;
   if(e.code==='Enter'&&e.shiftKey&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&e.target instanceof HTMLButtonElement&&e.target.matches('[data-stack-wounds]')){
@@ -1829,7 +2203,16 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   switch(e.code){
    case 'F2':e.preventDefault();selectAllUnits();return;
    case 'F1':e.preventDefault();openModal('help');return;
-   case 'Escape':e.preventDefault();if(queueOpen){execute('orders');}else if(mode||touchOrders){touchOrders=false;setMode(null);}else if(buildMenu){buildMenu=false;paintHUD();}else if(selected.size)changeSelection([]);else if(active.disposition!=='defeated')openModal('menu');return;
+   case 'Escape':{
+    e.preventDefault();
+    switch(hudEscapeAction({queueOpen,mode,touchOrders,buildMenu,selected:selected.size,defeated:active.disposition==='defeated',arena})){
+     case 'orders':execute('orders');break;
+     case 'cancel-mode':touchOrders=false;setMode(null);break;
+     case 'close-build':buildMenu=false;paintHUD();break;
+     case 'legacy-clear':changeSelection([]);break;
+     case 'menu':openModal('menu');break;
+    }
+    return;}
    case 'Space':if(e.target instanceof HTMLButtonElement&&e.target.matches(':focus-visible')&&(e.target.matches('.game-station,.game-score-heading,.game-radar-threat')||!lastThreat&&!homeCue))return;e.preventDefault();focusThreat();return;
    case 'Home':e.preventDefault();focusHQ(e.shiftKey);return;
    case 'KeyH':e.preventDefault();if(e.shiftKey)focusHQ(true);else if(canChoose()&&movers().length)execute('hold');else if(canChoose())focusHQ(false);return;
@@ -1846,14 +2229,14 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
  }
  function startFrame(){if(!frameId&&!destroyed&&!document.hidden)frameId=requestAnimationFrame(frame);}
  function resetFrameStats(){windowStart=0;drawSamples.clear();frameSamples.clear();lastFrame=0;lastStats=0;}
- function frame(now){frameId=0;if(destroyed||document.hidden)return;startFrame();const gap=lastFrame?now-lastFrame:0;const step=Math.min(40,gap||16.667);lastFrame=now;if(gap>0){frameSamples.push(gap);if(state&&W&&H)adaptResolution(now,gap);}
+ function frame(now){const visual=gameNow(now);frameId=0;if(destroyed||document.hidden)return;startFrame();const gap=lastFrame?now-lastFrame:0;const step=Math.min(40,gap||16.667);lastFrame=now;if(gap>0){frameSamples.push(gap);if(state&&W&&H)adaptResolution(now,gap);}
   if(state&&!modal){let vx=Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft')),vy=Number(keys.has('ArrowDown'))-Number(keys.has('ArrowUp'));if(edgeScroll&&pointer&&(!input||input.type==='select')&&window.innerWidth>700){const r=1.5,edge=15;const safeY=pointer.y>75&&pointer.y<H-120;if(safeY){if(pointer.x<edge)vx-=r*(1-clamp(pointer.x,0,edge)/edge);if(pointer.x>W-edge)vx+=r*(1-clamp(W-pointer.x,0,edge)/edge);}if(pointer.x>210&&pointer.x<W-210){if(pointer.y<8)vy-=r*(1-clamp(pointer.y,0,8)/8);if(pointer.y>H-8)vy+=r*(1-clamp(H-pointer.y,0,8)/8);}}
    if(vx||vy){const f=step*.42*cameraSpeed/camera.z;camera.x+=f*vx;camera.y+=f*vy;clampCamera();refreshHover();}
   }
-  for(let i=effects.length-1;i>=0;i--)if(now-effects[i].at>effects[i].ms)effects.splice(i,1);if(feed.some(e=>now-e.at>10500)){for(let j=feed.length-1;j>=0;j--)if(now-feed[j].at>10500)feed.splice(j,1);paintFeed();}
-  if(state&&W&&H){syncWorld();const d=performance.now();painter.draw({now,camera,W,H,dpr,selected,hover,drag:input?.type==='select'&&input.did&&!mode?input:null,effects,mode,rules,you,relation,quality});if(now-lastMini>graphics[quality].radarMS){lastMini=now;miniBoundsLast=painter.drawMini({W:mw,H:mh,dpr:miniDpr,camera,rules,you,relation,selected,effects,now,sceneW:W,sceneH:H,showOwnDestination:linked&&!radarRecovering&&canChoose()});paintRadarHeader(now);}const drawn=performance.now()-d;drawSamples.push(drawn);frameMetric(active,state,quality,lite,surface,gap,drawn,now);}
+  for(let i=effects.length-1;i>=0;i--)if(visual-effects[i].at>effects[i].ms)effects.splice(i,1);if(feed.some(e=>visual-e.at>10500)){for(let j=feed.length-1;j>=0;j--)if(visual-feed[j].at>10500)feed.splice(j,1);paintFeed();}
+  if(state&&W&&H){syncWorld();const d=performance.now();painter.draw({now:visual,camera,W,H,dpr,selected,hover,drag:input?.type==='select'&&input.did&&!mode?input:null,effects,mode,rules,you,relation,quality});if(now-lastMini>graphics[quality].radarMS){lastMini=now;miniBoundsLast=painter.drawMini({W:mw,H:mh,dpr:miniDpr,camera,rules,you,relation,selected,effects,now:visual,sceneW:W,sceneH:H,showOwnDestination:linked&&!radarRecovering&&canChoose()});paintRadarHeader(visual);}const drawn=performance.now()-d;drawSamples.push(drawn);if(!active?.pause?.paused)frameMetric(active,state,quality,lite,surface,gap,drawn,now,dpr);}
   if(now-lastStats>990){
-   if(miningRate.stale(now))clearMiningRate();
+   if(miningRate.stale(visual))clearMiningRate();
    if(idleWorkers.length&&!workerViewFresh())refreshIdleWorkers();
    lastStats=now;const avg=frameSamples.average();perf={fps:avg?Math.round(1000/avg):0,p95FrameMS:frameSamples.p95(),p95DrawMS:drawSamples.p95()};perfNode.textContent=`${graphics[quality].name.toUpperCase()} · ${perf.fps||'—'} FPS`;perfNode.title=`${perf.fps} FPS · поле ${surface.width}×${surface.height} · кадр P95 ${perf.p95FrameMS} мс · Canvas P95 ${perf.p95DrawMS} мс · нажмите для параметров`;}
  }
@@ -1874,7 +2257,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
  listen(surface,'pointerdown',mouseDown);listen(surface,'pointermove',mouseMove);listen(surface,'pointerup',mouseUp);listen(surface,'pointercancel',mouseUp);listen(surface,'pointerleave',()=>{if(!input){pointer=null;hover=null;hideEntityTip();if(mode?.kind)refreshBuildHint();}});listen(surface,'contextmenu',e=>e.preventDefault());listen(surface,'wheel',wheel,{passive:false});
  listen(mini,'pointerdown',miniDown);listen(mini,'pointermove',miniMove);listen(mini,'pointerup',()=>miniDrag=null);listen(mini,'pointercancel',()=>miniDrag=null);listen(mini,'contextmenu',e=>e.preventDefault());
  listen(host,'click',e=>{const t=e.target.closest('[data-action]');if(!t||!host.contains(t)||(t.classList.contains('game-modal-backdrop')&&e.target!==t))return;execute(t.dataset.action,e.shiftKey);});
- function clearInput(){keys.clear();clearTimeout(input?.hold);input=null;pointer=null;hover=null;hideEntityTip();if(mode?.kind)refreshBuildHint();miniDrag=null;lastFrame=0;}
+ function clearInput(){purchaseHover=null;purchaseFocus=null;dismissPurchaseTip();keys.clear();clearTimeout(input?.hold);input=null;pointer=null;hover=null;hideEntityTip();if(mode?.kind)refreshBuildHint();miniDrag=null;lastFrame=0;}
  listen(window,'keydown',keyDown);listen(window,'keyup',e=>keys.delete(e.code));listen(window,'blur',clearInput);listen(document,'visibilitychange',()=>{
   if(document.hidden){clearContextReceipt();interruptHomeContact();clearInput();cancelAnimationFrame(frameId);frameId=0;resetFrameStats();}
   else{resize();if(pendingSnap){const next=pendingSnap;pendingSnap=null;update(next,true);}startFrame();}
@@ -1883,7 +2266,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
  function unitProbe(id){
   const m=painter.displayed.get(id),e=entityById.get(id);
   if(!m||!e)return null;
-  return {authoritative:[e.x,e.y],rendered:m.rendered===painter.renderEpoch?[m.rx,m.ry]:null,windowMS:m.duration,reprojected:!!m.reappear&&performance.now()-m.reappear<155};
+  return {authoritative:[e.x,e.y],rendered:m.rendered===painter.renderEpoch?[m.rx,m.ry]:null,windowMS:m.duration,reprojected:!!m.reappear&&gameNow()-m.reappear<155};
  }
  Object.defineProperty(host,'gameProbe',{value:()=>({camera:{...camera},width:W,height:H,selected:[...selected],perf:{...perf},worldToScreen:fromWorld,unit:unitProbe,quality,dpr,miniDpr,low:quality==='light'||quality==='minimal'}),configurable:false,writable:false});
  return{update,setLink,destroy(){destroyed=true;cancelAnimationFrame(frameId);clearTimeout(toastTimer);clearTimeout(input?.hold);clearTimeout(splitPending?.timer);ro.disconnect();for(const off of listeners)off();painter.destroy();host.remove();}};

@@ -27,8 +27,12 @@ type webServer struct {
 	joins  map[string]*quota
 }
 
-func newWeb(game *hub, assets fs.FS, allowed map[string]bool) *webServer {
-	return &webServer{game: game, assets: precacheAssets(assets), allowed: allowed, joins: make(map[string]*quota)}
+func newWeb(game *hub, assets fs.FS, allowed map[string]bool, editionSources ...fs.FS) *webServer {
+	static := precacheAssets(assets)
+	for _, source := range editionSources {
+		addLiteAssets(static, source)
+	}
+	return &webServer{game: game, assets: static, allowed: allowed, joins: make(map[string]*quota)}
 }
 
 func putSecurity(w http.ResponseWriter) {

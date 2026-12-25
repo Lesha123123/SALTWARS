@@ -1,4 +1,4 @@
-import {lite} from './edition.js';
+import {lite,graphicsFor,preferredQuality,setQualityPreference,setEdition as chooseEdition} from './edition.js';
 import {shotTime,isSupportEffect,supportLifetime} from './combat.js';
 import {TITLE,objectiveNames} from './lore.js';
 import { crest,hullPortrait } from './faction-visual.js';
@@ -205,18 +205,6 @@ function storeGroup(scope,num,ids){
   const next=book.filter(e=>e.scope!==scope).slice(-7);
   next.push({scope,slots});localStorage.setItem(groupBookKey,JSON.stringify(next));return true;
  }catch{return false;}
-}
-const graphics={
- ultra:{name:'Ультра',note:'Детальные корпуса, объёмный рельеф, тени и подсветка.',scale:1,ceiling:1.5,pixels:2073600,radarMS:75},
- normal:{name:'Обычный',note:'Мягкий туман, рельеф и все эффекты.',scale:1,ceiling:1.35,pixels:2073600,radarMS:75},
- light:{name:'Лёгкий',note:'Туман без размытия, меньше мелких деталей и эффектов.',scale:.82,ceiling:1,pixels:1900000,radarMS:85},
- minimal:{name:'Минимальный',note:'Ниже разрешение поля и проще эффекты. Интерфейс и радар остаются чёткими.',scale:.65,ceiling:.85,pixels:1250000,radarMS:95},
-};
-if(lite){delete graphics.ultra;delete graphics.normal;graphics.light.scale=.75;graphics.light.pixels=1340000;graphics.light.radarMS=110;graphics.minimal.scale=.58;graphics.minimal.pixels=930000;graphics.minimal.radarMS=130;}
-function preferredQuality(){
- if(lite)return storage.get('lite-quality')==='minimal'?'minimal':'light';
- const saved=storage.get('quality');
- return Object.hasOwn(graphics,saved)?saved:storage.get('light')==='1'?'light':'normal';
 }
 const shortcut=(s)=>s?`<kbd>${safe(s)}</kbd>`:'';
 const numerals=new Intl.NumberFormat('ru-RU');
@@ -635,7 +623,8 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
  const keys=new Set(),groups=new Map(),eventIds=new Set(),effects=[],feed=[],drawSamples=sampleBuffer(),frameSamples=sampleBuffer(),mineWarnings=new Map();
  let input=null,miniDrag=null,pointer=null,hover=null,mode=null,selected=new Set(),lastGroup=null,lastGroupAt=0,lastPick=null,lastPickAt=0;
  const entityById=new Map(),players=new Map();
- const painter=new Battlefield(surface,mini,sideColor,id=>players.get(id)?.faction), entityTip=host.querySelector('[data-entity-tip]');painter.rules=rules;
+ const painter=new Battlefield(surface,mini,sideColor,id=>players.get(id)?.faction,lite), entityTip=host.querySelector('[data-entity-tip]');painter.rules=rules;
+ let graphics=graphicsFor(painter.lite);
  let pendingPatrol=null,undoStepPending=false;
  const latestMark=Array(9).fill(-1);
  let active=snap,you=+snap?.you||0,state=null,quality=preferredQuality(),pendingSnap=null,worldSnap=null,worldArrival=0,helpDone=arena||storage.get('guide')==='done',stage=0,guideTarget=null;
@@ -1275,7 +1264,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
  listen(window,'resize',refreshPurchaseTip);
  function actionLock(type,k,producer=[]){if(active?.pause?.paused)return {text:'Матч на паузе',label:'Пауза'};return productionLock(k==='siphon'&&producer.some(e=>e.build>=.999)?'build':type,getSpec(k),canChoose(),state,producer);}
  function locked(type,k,producer=[]){return actionLock(type,k,producer)?.text||'';}
- function markActions(){host.classList.toggle('game--light',quality==='light'||quality==='minimal');host.dataset.quality=quality;host.classList.toggle('game--aiming',!!(mode||touchOrders));host.querySelector('[data-action="touch-order"]').setAttribute('aria-pressed',String(touchOrders));}
+ function markActions(){host.classList.toggle('game--light',quality==='light'||quality==='minimal');host.dataset.quality=quality;host.dataset.edition=painter.lite?'lite':'full';host.classList.toggle('game--aiming',!!(mode||touchOrders));host.querySelector('[data-action="touch-order"]').setAttribute('aria-pressed',String(touchOrders));}
  const paintedResearch=new Set(["bastion:bastion_symbiosis","bastion:carrier","bastion:flesh","bastion:hatch","bastion:mother","bastion:overgrowth","bastion:queen","bastion:ridge","bastion:stinger","bastion:tumors","bastion:uterus","drift:interception","forge:armor","forge:field_repair","forge:line","prism:deep_sight","prism:gate"]);
  function researchMark(f,id){if(!paintedResearch.has(f+':'+id))return '';return `<i class="game-research-mark" data-game-research="${safe(f)}:${safe(id)}" aria-hidden="true"></i>`;}
  function button(action,symbol,title,key,{reason='',detail='',price=null,slots=0,active=false,pressed=null,purchase='',mark=''}={}){
@@ -2000,7 +1989,14 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   [...fields.modal.querySelectorAll('.game-camera-bank button')].find(e=>e.dataset.action===action)?.focus({preventScroll:true});
  }
  function qualityControls(){
-  return `<div class="game-quality-bank" role="group" aria-label="Графика"><span class="game-overline" title="При просадках меняется только разрешение поля. Цель — 40 FPS.">${lite?'LITE':'FULL'} · АВТОМАСШТАБ</span>${Object.entries(graphics).map(([id,g])=>`<button type="button" class="game-setting game-quality" data-quality="${id}" data-action="${id==='light'?'light':'quality:'+id}" aria-pressed="${id===quality}"><span>${icon('light')}<span><b>${g.name}</b><small>${g.note}</small></span></span>${id===quality?'<strong>ВЫБРАН</strong>':''}</button>`).join('')}</div>`;
+  return `<div class="game-quality-bank" role="group" aria-label="Графика">
+   <span class="game-overline">ГРАФИКА НА ЭТОМ ПК</span>
+   <div class="game-edition-bank" role="group" aria-label="Режим графики">
+    <button type="button" data-action="edition:full" data-edition-choice="full" aria-pressed="${!painter.lite}"><b>Full</b><small>Все эффекты и текстуры</small></button>
+    <button type="button" data-action="edition:lite" data-edition-choice="lite" aria-pressed="${painter.lite}"><b>Lite</b><small>Уменьшенные текстуры и нагрузка</small></button>
+   </div>
+   <p class="game-edition-note">Переключается сразу. Остальные игроки и матч не затрагиваются.</p>
+   <span class="game-overline" title="При просадках меняется только разрешение поля. Цель — 40 FPS.">${painter.lite?'LITE':'FULL'} · АВТОМАСШТАБ</span>${Object.entries(graphics).map(([id,g])=>`<button type="button" class="game-setting game-quality" data-quality="${id}" data-action="${id==='light'?'light':'quality:'+id}" aria-pressed="${id===quality}"><span>${icon('light')}<span><b>${g.name}</b><small>${g.note}</small></span></span>${id===quality?'<strong>ВЫБРАН</strong>':''}</button>`).join('')}</div>`;
  }
  function modalHtml(kind){
   if(kind==='help'&&arena)return `<h2 id="game-dialog-title">Справка Стычки</h2><p>Выделяйте бойцов левой кнопкой или рамкой, командуйте правой. «Штурм» даёт приказ идти и вступать в бой. Можно выбрать весь отряд одной кнопкой.</p><p>${teamArena?'У команды соперника не должно остаться бойцов.':'Уничтожьте отряд соперника.'} Через 50 секунд бой заканчивается вничью, если остались силы с обеих сторон. Перед следующим боем отряды выставляются заново.</p><p>В паузе можно заменить один слот или оставить состав. ${teamArena?'Союзник и соперники не видят ваш выбор.':'Соперник не видит ваш выбор.'} Всего до трёх боёв.</p><button type="button" class="game-modal-primary" data-action="dismiss-modal" data-primary>К бою</button>`;
@@ -2035,14 +2031,25 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
  }
  function openModal(kind){dismissPurchaseTip();clearContextReceipt();interruptHomeContact();if(mode?.op==='ping'&&teamSignals())setMode(null);hideEntityTip();if(!modal)oldFocus=document.activeElement;modal=kind;if(arena)updateArenaSelection();keys.clear();pointer=null;hover=null;fields.modal.innerHTML=`<div class="game-modal-backdrop" data-action="dismiss-modal"><section class="game-modal" role="dialog" aria-modal="true" aria-labelledby="game-dialog-title"><button type="button" class="game-modal-close" data-action="dismiss-modal" aria-label="Закрыть">${icon('cancel')}</button><span class="game-overline">${safe(TITLE.toUpperCase())} · УПРАВЛЕНИЕ</span>${modalHtml(kind)}</section></div>`;fields.modal.querySelector(kind==='help'?'.game-modal-close':'[data-primary]')?.focus();}
  function closeModal(){modal=null;if(arena)updateArenaSelection();fields.modal.replaceChildren();if(oldFocus&&host.contains(oldFocus))oldFocus.focus({preventScroll:true});else surface.focus({preventScroll:true});oldFocus=null;}
- function setQuality(next){
-  if(!Object.hasOwn(graphics,next)||quality===next)return;
-  resolution=1;windowStart=0;quality=next;storage.set(lite?'lite-quality':'quality',quality);if(!lite)storage.set('light',quality==='normal'||quality==='ultra'?'0':'1');
+ function applyGraphicsChoice(focus){
+  resolution=1;windowStart=0;perfFrames=slowFrames=fastWindows=0;
+  // Drop the crossing frame interval before either diagnostics collector
+  // observes a different edition/preset/DPR. Only rendering is resized.
   resetFrameStats();resize();markActions();
   if(modal==='menu'){
-   fields.modal.querySelector('.game-quality-bank').outerHTML=qualityControls();
-   fields.modal.querySelector(`[data-quality="${quality}"]`)?.focus({preventScroll:true});
+   const bank=fields.modal.querySelector('.game-quality-bank');if(bank)bank.outerHTML=qualityControls();
+   fields.modal.querySelector(focus)?.focus({preventScroll:true});
   }
+ }
+ function setQuality(next){
+  if(!Object.hasOwn(graphics,next)||quality===next||!setQualityPreference(next))return;
+  quality=next;applyGraphicsChoice(`[data-quality="${quality}"]`);
+ }
+ function switchEdition(next){
+  if(!chooseEdition(next))return;
+  graphics=graphicsFor(lite);quality=preferredQuality();
+  painter.setEdition(lite);
+  applyGraphicsChoice(`[data-edition-choice="${next}"]`);
  }
  function execute(action,append=false){const [op,arg]=action.split(':');
   if(op==='pause-vote'){votePause();return;}
@@ -2051,6 +2058,7 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   case 'help':openModal('help');return;case 'menu':case 'perf':openModal('menu');return;case 'dismiss-modal':closeModal();return;
   case 'light':setQuality('light');return;
   case 'quality':setQuality(arg);return;
+  case 'edition':switchEdition(arg);return;
   case 'zoom-in':zoomAt(1.13);return;case 'zoom-out':zoomAt(1/1.13);return;
   case 'edge-scroll':edgeScroll=!edgeScroll;storage.set('edge-scroll',edgeScroll?'1':'0');refreshCameraSettings('edge-scroll');return;
   case 'camera-rate':if(cameraRates.includes(+arg)){cameraSpeed=+arg;storage.set('camera-speed',cameraSpeed);refreshCameraSettings(action);}return;
@@ -2234,11 +2242,11 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
    if(vx||vy){const f=step*.42*cameraSpeed/camera.z;camera.x+=f*vx;camera.y+=f*vy;clampCamera();refreshHover();}
   }
   for(let i=effects.length-1;i>=0;i--)if(visual-effects[i].at>effects[i].ms)effects.splice(i,1);if(feed.some(e=>visual-e.at>10500)){for(let j=feed.length-1;j>=0;j--)if(visual-feed[j].at>10500)feed.splice(j,1);paintFeed();}
-  if(state&&W&&H){syncWorld();const d=performance.now();painter.draw({now:visual,camera,W,H,dpr,selected,hover,drag:input?.type==='select'&&input.did&&!mode?input:null,effects,mode,rules,you,relation,quality});if(now-lastMini>graphics[quality].radarMS){lastMini=now;miniBoundsLast=painter.drawMini({W:mw,H:mh,dpr:miniDpr,camera,rules,you,relation,selected,effects,now:visual,sceneW:W,sceneH:H,showOwnDestination:linked&&!radarRecovering&&canChoose()});paintRadarHeader(visual);}const drawn=performance.now()-d;drawSamples.push(drawn);if(!active?.pause?.paused)frameMetric(active,state,quality,lite,surface,gap,drawn,now,dpr);}
+  if(state&&W&&H){syncWorld();const d=performance.now();painter.draw({now:visual,camera,W,H,dpr,selected,hover,drag:input?.type==='select'&&input.did&&!mode?input:null,effects,mode,rules,you,relation,quality});if(now-lastMini>graphics[quality].radarMS){lastMini=now;miniBoundsLast=painter.drawMini({W:mw,H:mh,dpr:miniDpr,camera,rules,you,relation,selected,effects,now:visual,sceneW:W,sceneH:H,showOwnDestination:linked&&!radarRecovering&&canChoose()});paintRadarHeader(visual);}const drawn=performance.now()-d;drawSamples.push(drawn);if(!active?.pause?.paused)frameMetric(active,state,quality,painter.lite,surface,gap,drawn,now,dpr);}
   if(now-lastStats>990){
    if(miningRate.stale(visual))clearMiningRate();
    if(idleWorkers.length&&!workerViewFresh())refreshIdleWorkers();
-   lastStats=now;const avg=frameSamples.average();perf={fps:avg?Math.round(1000/avg):0,p95FrameMS:frameSamples.p95(),p95DrawMS:drawSamples.p95()};perfNode.textContent=`${graphics[quality].name.toUpperCase()} · ${perf.fps||'—'} FPS`;perfNode.title=`${perf.fps} FPS · поле ${surface.width}×${surface.height} · кадр P95 ${perf.p95FrameMS} мс · Canvas P95 ${perf.p95DrawMS} мс · нажмите для параметров`;}
+   lastStats=now;const avg=frameSamples.average();perf={fps:avg?Math.round(1000/avg):0,p95FrameMS:frameSamples.p95(),p95DrawMS:drawSamples.p95()};perfNode.textContent=`${painter.lite?'LITE':'FULL'} · ${graphics[quality].name.toUpperCase()} · ${perf.fps||'—'} FPS`;perfNode.title=`${perf.fps} FPS · поле ${surface.width}×${surface.height} · кадр P95 ${perf.p95FrameMS} мс · Canvas P95 ${perf.p95DrawMS} мс · нажмите для параметров`;}
  }
  listen(host,'dblclick',e=>{
   const action=e.target.closest('[data-action]')?.dataset.action;
@@ -2268,6 +2276,6 @@ export function mountGame(root,{rules,snap,send,leave,notice,disposition=null,co
   if(!m||!e)return null;
   return {authoritative:[e.x,e.y],rendered:m.rendered===painter.renderEpoch?[m.rx,m.ry]:null,windowMS:m.duration,reprojected:!!m.reappear&&gameNow()-m.reappear<155};
  }
- Object.defineProperty(host,'gameProbe',{value:()=>({camera:{...camera},width:W,height:H,selected:[...selected],perf:{...perf},worldToScreen:fromWorld,unit:unitProbe,quality,dpr,miniDpr,low:quality==='light'||quality==='minimal'}),configurable:false,writable:false});
+ Object.defineProperty(host,'gameProbe',{value:()=>({camera:{...camera},width:W,height:H,selected:[...selected],perf:{...perf},worldToScreen:fromWorld,unit:unitProbe,edition:painter.lite?'lite':'full',quality,dpr,miniDpr,low:quality==='light'||quality==='minimal'}),configurable:false,writable:false});
  return{update,setLink,destroy(){destroyed=true;cancelAnimationFrame(frameId);clearTimeout(toastTimer);clearTimeout(input?.hold);clearTimeout(splitPending?.timer);ro.disconnect();for(const off of listeners)off();painter.destroy();host.remove();}};
 }

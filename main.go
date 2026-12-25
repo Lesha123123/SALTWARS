@@ -22,11 +22,11 @@ import (
 	"time"
 )
 
-//go:embed web
+//go:embed web art/lite art/atlas-mobile
 var embedded embed.FS
 
 const homeAddr = "0.0.0.0:3000"
-const appVersion = "4.0.0"
+const appVersion = "4.1.0"
 const appDisplayName = "Кальд"
 
 func main() {
@@ -93,7 +93,7 @@ func main() {
 	game.replay = newReplayStore(standardReplayLimits)
 	go game.run(ctx.Done())
 	server := &http.Server{
-		Handler:           newWeb(game, content, allowed),
+		Handler:           newWeb(game, content, allowed, embedded),
 		ReadTimeout:       8 * time.Second,
 		ReadHeaderTimeout: 4 * time.Second,
 		IdleTimeout:       30 * time.Second,

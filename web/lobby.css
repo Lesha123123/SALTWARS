@@ -617,3 +617,15 @@ a.encyclopedia-trigger {color:#adead5}
 .local-perf-actions {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .local-perf-actions select {font:inherit;color:#dcf7ee;background:#132531;border:1px solid #47796f;border-radius:6px;padding:4px 8px;max-width:100%}
 .local-perf-actions button.shell-btn.tiny {white-space:normal;min-height:34px;padding:5px 9px}
+
+/* Lite paths are stable, separate from the Full textures/cache validators. */
+html[data-graphics-edition="lite"] .map-art[data-map="reservoir"]{background-image:url('./assets/lite/visual/reservoir-mini.webp')}
+html[data-graphics-edition="lite"] .map-art[data-map="ring"]{background-image:url('./assets/lite/visual/ring-mini.webp')}
+html[data-graphics-edition="lite"] .map-art[data-map="delta"]{background-image:url('./assets/lite/visual/delta-mini.webp')}
+html[data-graphics-edition="lite"] .map-art[data-map="quarry"]{background-image:url('./assets/lite/visual/quarry-mini.webp')}
+html[data-graphics-edition="lite"] .map-art[data-map="dams"]{background-image:url('./assets/lite/visual/dams-mini.webp')}
+.local-graphics-choice{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;font-weight:650;color:#d0e0df}
+.local-graphics-choice select{font:inherit;background:#152733;color:#eaf1f3;border:1px solid #506170;border-radius:7px;padding:5px 10px;cursor:pointer}
+.local-graphics-choice select:focus-visible{outline:2px solid #9ed5c6;outline-offset:2px}
+.settings-inner .local-graphics-choice{justify-content:space-between;margin:0 0 10px;padding-bottom:10px;border-bottom:1px solid #3c4c57}
+@media (max-width:620px){.home-bottom{gap:7px;flex-wrap:wrap;height:auto;min-height:60px;padding:9px 0}.home-bottom .local-graphics-choice span{font-size:11px}}

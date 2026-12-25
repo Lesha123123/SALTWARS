@@ -2,6 +2,7 @@ import {playerColor} from './player-color.js';
 import {displayResultReason} from './lore.js';
 import * as net from './net.js';
 import {Battlefield,miniBounds} from './game-world.js';
+import {lite,graphicsFor} from './edition.js';
 
 const scope='contour-replay-position-v1';
 const none=new Set(), noEffects=[];
@@ -98,7 +99,7 @@ export function mountReplay(root,{rules,snap,color,round=0,frame=0,ms,onExit}) {
  const field=k=>root.querySelector('[data-rp="'+k+'"]');
  const notice=field('notice'), library=field('library'), body=field('body'), controls=field('controls');
  const scene=field('scene'), mini=field('mini'), slider=field('timeline'), status=field('result');
- const camera={x:0,y:0,z:23}, geometry={W:0,H:0,dpr:1,miniW:0,miniH:0};
+ const camera={x:0,y:0,z:23}, geometry={W:0,H:0,dpr:1,miniDpr:1,miniW:0,miniH:0};
  const cache=new Map();
  let manifest=null, index=0, current=null, opening=null, pending=null, epoch=0;
  const replayInks=new Map();
@@ -128,7 +129,7 @@ export function mountReplay(root,{rules,snap,color,round=0,frame=0,ms,onExit}) {
    const st=current.game;
    const fx=playing?st.events.filter(e=>e.tick<=st.tick&&st.tick-e.tick<4).map(e=>({...e,at:now-(st.tick-e.tick)*100,ms:400})):noEffects;
    board.draw({now,camera,W:g.W,H:g.H,dpr:g.dpr,selected:none,hover:null,drag:null,effects:fx,mode:null,rules,you:manifest.you,relation,quality:'light'});
-   if(!terrainOnly)board.drawMini({now,camera,W:g.miniW,H:g.miniH,dpr:g.dpr,selected:none,effects:fx,rules,you:manifest.you,relation,sceneW:g.W,sceneH:g.H});
+   if(!terrainOnly)board.drawMini({now,camera,W:g.miniW,H:g.miniH,dpr:g.miniDpr,selected:none,effects:fx,rules,you:manifest.you,relation,sceneW:g.W,sceneH:g.H});
    lastDrawTime=now;
  }
  function paint(terrainOnly=false){
@@ -147,10 +148,11 @@ export function mountReplay(root,{rules,snap,color,round=0,frame=0,ms,onExit}) {
  }
  function fit(){
    if(destroyed||!current)return;
-   const g=geometry,d=Math.min(1.5,window.devicePixelRatio||1),r=scene.getBoundingClientRect(),m=mini.getBoundingClientRect();
-   [g.W,g.H,g.miniW,g.miniH,g.dpr]=[r.width,r.height,m.width,m.height,d];
-   for(const [c,w,h] of [[scene,r.width,r.height],[mini,m.width,m.height]]){
-     const a=Math.round(w*d),b=Math.round(h*d);
+   const g=geometry,device=window.devicePixelRatio||1,miniD=Math.min(1.5,device),r=scene.getBoundingClientRect(),m=mini.getBoundingClientRect();
+   const profile=graphicsFor(lite).light,d=lite?Math.min(profile.ceiling,Math.max(profile.scale,device*profile.scale),Math.sqrt(profile.pixels/Math.max(1,r.width*r.height))):miniD;
+   [g.W,g.H,g.miniW,g.miniH,g.dpr,g.miniDpr]=[r.width,r.height,m.width,m.height,d,miniD];
+   for(const [c,w,h,scale] of [[scene,r.width,r.height,d],[mini,m.width,m.height,miniD]]){
+     const a=Math.round(w*scale),b=Math.round(h*scale);
      if(c.width!==a||c.height!==b){c.width=a;c.height=b;}
    }
    paint();

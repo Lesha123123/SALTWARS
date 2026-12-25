@@ -1,13 +1,19 @@
 import {crest,hullPortrait} from "./faction-visual.js";
 import {factionNames,WORLD_LORE} from "./lore.js";
 import {lite} from "./edition.js";
-import {atlasMedia} from "./atlas-media.js";
+import {atlasMedia as originalAtlasMedia} from "./atlas-media.js";
 
 document.documentElement.classList.toggle('lite',lite);
 
 const byId=id=>document.getElementById(id);
 const catalog=byId('catalog'),detail=byId('detail'),query=byId('query'),category=byId('category');
 const staticMode=document.body.hasAttribute('data-static');
+// The host provides both art variants. The standalone/exported encyclopedia
+// retains its embedded or published art, never a missing LAN-only URL.
+const atlasMedia=lite&&!staticMode?Object.freeze(Object.fromEntries(Object.entries(originalAtlasMedia).map(([id,m])=>{
+ const small=path=>path.replace(/^\.\/assets\/atlas\//,'./assets/lite/atlas/');
+ return [id,{poster:small(m.poster),views:m.views.map(small)}];
+}))):originalAtlasMedia;
 // Presentation-only prototypes; routes, filters, schema and rendering rules remain shared.
 document.body.dataset.theme='front';
 const front=true;

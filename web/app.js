@@ -1,4 +1,4 @@
-import {lite as liteEdition} from './edition.js';
+import {lite as liteEdition,setEdition as chooseEdition,variantAsset} from './edition.js';
 // The menu owns phase changes. In-match state and drawing only exist while playing.
 import * as net from './net.js';
 import {crest,hullPortrait} from './faction-visual.js';
@@ -151,14 +151,26 @@ function setPhase(phase) {
 }
 // Pick once per page load. Returning from a room keeps the same scene.
 const chase = ['marten','velt','iris','ostov'][Math.floor(Math.random()*4)];
+const editionAsset=()=>variantAsset(chase+'.webp',liteEdition);
+function graphicsChoice(){
+  return `<label class="local-graphics-choice"><span>Графика этого ПК</span><select id="local-graphics-edition" aria-label="Режим графики этого компьютера"><option value="full"${!liteEdition?' selected':''}>Full</option><option value="lite"${liteEdition?' selected':''}>Lite</option></select></label>`;
+}
+function bindGraphicsChoice(){
+  const control=$('local-graphics-edition');if(!control)return;
+  control.onchange=()=>{
+    if(!chooseEdition(control.value))return;
+    // Keep typed names, room setup and all participants unchanged.
+    for(const element of app.querySelectorAll('.shell-scene.chase,.home'))element.style.setProperty('--chase',`url(${editionAsset()})`);
+  };
+}
 function home() {
   dropReplay();
   unwatch?.(); unwatch = null;
   snap = null; joining = false;
   setPhase('home');
   onStatus(true,'');
-  app.innerHTML = `<div class="shell-scene chase" style="--chase:url(/assets/${chase}.webp)" aria-hidden="true"></div>
-    <div class="home" style="--chase:url(/assets/${chase}.webp)">
+  app.innerHTML = `<div class="shell-scene chase" style="--chase:url(${editionAsset()})" aria-hidden="true"></div>
+    <div class="home" style="--chase:url(${editionAsset()})">
       <header class="shell-bar"><span class="shell-online"><i></i>Локальная сеть</span><div class="bar-btns">${encyclopediaBtn(false)}${archiveBtn}${helpBtn}</div></header>
       <section class="launcher" aria-label="Начать игру">
         <h1 class="wordmark"><img src="/assets/mark.svg" alt="" width="90" height="90"><img src="/assets/kald-wordmark.svg" alt="${TITLE}" width="556" height="90"></h1>
@@ -175,8 +187,9 @@ function home() {
         </form>
         <button type="button" id="training" class="shell-btn quiet train">${icon('bot',20)} Тренировка с ботом</button>
       </section>
-      <footer class="home-bottom"><span>Соль одна на всех</span><span class="deco-label">LAN <i></i> ${VERSION} · ${liteEdition?"LITE":"FULL"}</span></footer>
+      <footer class="home-bottom"><span>Соль одна на всех</span>${graphicsChoice()}<span class="deco-label">LAN <i></i> ${VERSION}</span></footer>
     </div>`;
+  bindGraphicsChoice();
   // Shared classroom PC: remember the nickname only in this tab.
   try { $('callsign').value = sessionStorage.getItem('contour-name') || ''; } catch {}
   if (inviteCode) $('join-code').value = inviteCode;
@@ -570,6 +583,7 @@ function renderLobby() {
       <section class="shell-panel settings">
         <div class="map-art" data-map="${h(cfg.map)}"><div class="map-stamp">${icon('map',14)} <span>${h(map.name)}<small>Зарисовка района</small></span></div></div>
         <div class="settings-inner">
+          ${graphicsChoice()}
           ${field('map','Карта',arena?[map]:rules.maps,cfg.map,!host||arena)}
           <p class="panel-desc" id="lobby-map-note">${h(map.desc)}</p>
           <div class="setting-row">${field('mode','Состав',arena?[teamArena?{id:'teams',name:'Команды 2×2'}:{id:'ffa',name:'Дуэль 1×1'}]:['ffa','teams'].map(id=>({id,name:modeName(id)})),cfg.mode,!host||arena)}
@@ -594,6 +608,7 @@ function renderLobby() {
   if (WORLD_LORE.maps[cfg.map]) $('lobby-map-note').textContent = WORLD_LORE.maps[cfg.map];
   $('leave').onclick = e => run(e.currentTarget,leave);
   setupMetrics($('sw-perf'),snap);
+  bindGraphicsChoice();
   $('replay-lobby').onclick=()=>void openReplay();
   const room = snap.code;
   $('copy-code').onclick = async () => {

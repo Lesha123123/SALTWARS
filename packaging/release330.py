@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a portable LAN pair and a reproducible Full source archive.
+"""Build one portable LAN release with both graphics modes and a reproducible source archive.
 
 --check-inputs stages and verifies inputs without Go builds, tests or ZIPs.
 Never run from a dirty tracked tree or overwrite an existing release.
@@ -90,7 +90,7 @@ def read_inputs(root):
                  if selected(name)}
         inputs = {"schema": 1, "revision": revision, "files": files}
     else:
-        # A Full source archive can be rebuilt offline without Git. Its
+        # A source archive can be rebuilt offline without Git. Its
         # generated inventory enumerates the exact previously checked bytes.
         inputs = json.loads((root / SOURCE_INPUTS).read_text(encoding="utf-8"))
         require(inputs.get("schema") == 1 and isinstance(inputs.get("files"), dict)
@@ -174,7 +174,18 @@ def verify_catalog_icons(folder):
             "Catalog icons must match the exact approved four logos and 17 painted research icons")
 
 
-def stage_sources(root, dest, lite):
+LITE_VARIANTS = {
+    "marten.webp", "velt.webp", "iris.webp", "ostov.webp",
+    "visual/sites.webp", "visual/growth.webp",
+    "visual/dams-mini.webp", "visual/dams65.webp", "visual/dams77.webp",
+    "visual/delta-mini.webp", "visual/delta65.webp", "visual/delta77.webp", "visual/delta89.webp",
+    "visual/quarry-mini.webp", "visual/quarry65.webp", "visual/quarry77.webp",
+    "visual/reservoir-mini.webp", "visual/reservoir.webp",
+    "visual/ring-mini.webp", "visual/ring65.webp", "visual/ring77.webp", "visual/ring89.webp",
+}
+
+
+def stage_sources(root, dest):
     inputs = read_inputs(root)
     dest.mkdir()
     for name, value in sorted(inputs["files"].items()):
@@ -184,42 +195,26 @@ def stage_sources(root, dest, lite):
         shutil.copy2(path, out)
         require(digest(out) == value, f"Source changed during staging: {name}")
     require(read_inputs(root) == inputs, "Source freeze changed during staging")
-    media, posters = verify_atlas(dest)
+    verify_atlas(dest)
     verify_catalog_icons(dest)
-    require((dest / "web/edition.js").read_text(encoding="utf-8").strip() == "export const lite=false;",
-            "Expected canonical Full sources before choosing edition")
-    if lite:
-        visual = dest / "web/assets/visual"
-        for path in [*visual.glob("ultra-*.png"), *visual.glob("*-stone.webp"), visual / "growth.png", visual / "sites.png"]:
-            path.unlink()
-        for path in sorted((dest / "art/lite").rglob("*")):
-            if not path.is_file():
-                continue
-            rel = path.relative_to(dest / "art/lite")
-            target = dest / "web/assets" / rel
-            require(path.suffix == ".webp" and (target.is_file() or rel.as_posix() in
-                    {"visual/sites.webp", "visual/growth.webp"}), f"Invalid Lite replacement: {rel}")
-            shutil.copyfile(path, target)
-        for name in sorted(posters):
-            shutil.copyfile(dest / "art/atlas-mobile" / name, dest / "web/assets/atlas" / name)
-            media[f"web/assets/atlas/{name}"] = media[f"art/atlas-mobile/{name}"]
-        (dest / ATLAS_SUMS).write_text("".join(f"{h}  {p}\n" for p, h in sorted(media.items())), encoding="utf-8")
-        verify_atlas(dest)
-        (dest / "web/edition.js").write_text("export const lite=true;\n", encoding="utf-8")
-        css = dest / "web/game.css"
-        css.write_text(css.read_text(encoding="utf-8").replace("sites.png", "sites.webp")
-                       .replace("growth.png", "growth.webp"), encoding="utf-8")
-        main = dest / "main.go"
-        # Preserve the machine-readable --version prefix; the human launch
-        # banner has the separately approved game name.
-        main.write_text(main.read_text(encoding="utf-8").replace('SALTWARS " + appVersion',
-                       'SALTWARS Lite " + appVersion').replace('const appDisplayName = "Кальд"',
-                       'const appDisplayName = "Кальд Lite"'), encoding="utf-8")
+    # Both immutable variants remain in their exact original source paths.
+    # Go embeds the Lite files under disjoint HTTP aliases; no copies or
+    # changes to the game, artwork or JS are made during packaging.
+    lite_dir = dest / "art/lite"
+    lite_files = {p.relative_to(lite_dir).as_posix() for p in lite_dir.rglob("*") if p.is_file()}
+    require(lite_files == LITE_VARIANTS, "Missing or unexpected Lite visual variants")
+    for rel in lite_files:
+        full = dest / "web/assets" / rel
+        if rel in ("visual/sites.webp", "visual/growth.webp"):
+            full = full.with_suffix(".png")
+        require(full.is_file() and digest(full) != digest(lite_dir / rel), f"Missing distinct Full/Lite asset: {rel}")
+    require((dest / "web/edition.js").is_file(), "Missing runtime graphics preferences")
+
     return inputs, hash_tree(dest)
 
 
-def output_paths(directory, release, lite):
-    names = ["LAN"] if lite else ["LAN", "source"]
+def output_paths(directory, release):
+    names = ["LAN", "source"]
     paths = {name: directory / f"{release}-{name}.zip" for name in names}
     for path in paths.values():
         require(not path.exists() and not path.is_symlink(), f"Release already exists: {path}")
@@ -250,27 +245,34 @@ def go_output(src, *args, target="linux"):
     return sp.check_output(["go", *args], cwd=src, env=dict(GO_ENV, GOOS=target))
 
 
-def build_release(src, lan, inputs, sources, output_dir, lite):
-    edition = "Lite" if lite else "Full"
+def build_release(src, lan, inputs, sources, output_dir):
+    edition = "Universal"
     ver = version(src)
-    release = f"SALTWARS-{ver}-{edition}"
-    outputs = output_paths(output_dir, release, lite)
-    sp.run(["go", "test", "-buildvcs=false", "-mod=readonly", "-p", "2", "./sim", ".",
-            "-run", "^(TestEncyclopedia|TestAtlasMediaLazyStatic)", "-count=1"],
-           cwd=src, env=GO_ENV, check=True)
+    release = f"SALTWARS-{ver}"
+    outputs = output_paths(output_dir, release)
+    # The staged tree is byte-identical to the checked source inventory.
+    # Run the gate in the frozen source path so Go can reuse its test cache;
+    # copying a large sim test package to a new path and recompiling it
+    # consumes memory without testing different bytes.
+    require(read_inputs(ROOT) == inputs and hash_tree(src) == sources, "Source freeze changed before tests")
+    for package in ("./sim", "."):
+        sp.run(["go", "test", "-mod=readonly", "-p", "1", package,
+                "-run", "^(TestEncyclopedia|TestAtlasMediaLazyStatic|TestUniversalGraphics)", "-count=1"],
+               cwd=ROOT, env=GO_ENV, check=True)
+    require(read_inputs(ROOT) == inputs and hash_tree(src) == sources, "Source freeze changed during tests")
     binaries = {}
     for platform, target in TARGETS.items():
         package = json.loads(go_output(src, "list", "-json", "-mod=readonly", "-buildvcs=false", ".", target=platform))
-        require(set(package.get("EmbedFiles", [])) == {p for p in sources if p.startswith("web/")},
+        require(set(package.get("EmbedFiles", [])) == {p for p in sources if p.startswith(("web/", "art/lite/", "art/atlas-mobile/"))},
                 f"Embedded web manifest mismatch: {platform}")
         exe = lan / target
         exe.parent.mkdir(parents=True, exist_ok=True)
-        sp.run(["go", "build", "-mod=readonly", "-p", "4", "-trimpath", "-buildvcs=false",
+        sp.run(["go", "build", "-mod=readonly", "-p", "1", "-trimpath", "-buildvcs=false",
                 "-ldflags=-s -w", "-o", str(exe), "."], cwd=src,
                env=dict(GO_ENV, GOOS=platform), check=True)
         binaries[target] = digest(exe)
     binary = lan / TARGETS["linux"]
-    expected = f"SALTWARS{' Lite' if lite else ''} {ver}"
+    expected = f"SALTWARS {ver}"
     require(sp.check_output([str(binary), "--version"], env=GO_ENV, text=True).strip() == expected,
             "Binary version differs from release metadata")
     for name in ["Start-Windows.cmd", "start-linux.sh"]:
@@ -293,29 +295,26 @@ def build_release(src, lan, inputs, sources, output_dir, lite):
     (lan / "VERSION.json").write_bytes(json_bytes(meta))
     (lan / "manifest.json").write_bytes(json_bytes(dict(meta, source_sha256=sources)))
     output_dir.mkdir(parents=True, exist_ok=True)
-    if not lite:
-        (src / SOURCE_INPUTS).write_bytes(json_bytes(inputs))
-        (src / "VERSION.json").write_bytes(json_bytes(meta))
+    (src / SOURCE_INPUTS).write_bytes(json_bytes(inputs))
+    (src / "VERSION.json").write_bytes(json_bytes(meta))
     pack(lan, outputs["LAN"], release)
-    if not lite:
-        pack(src, outputs["source"], release)
+    pack(src, outputs["source"], release)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--lite", action="store_true")
     parser.add_argument("--check-inputs", action="store_true")
     parser.add_argument("--output-dir", type=Path, default=ROOT.parent)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="saltwars-release-") as work:
         src = Path(work) / "src"
-        inputs, sources = stage_sources(ROOT, src, args.lite)
+        inputs, sources = stage_sources(ROOT, src)
         if args.check_inputs:
             fingerprint = hashlib.sha256(json_bytes(sources)).hexdigest()
-            print(f"PASS {version(src)} {'Lite' if args.lite else 'Full'}: revision {inputs['revision']}, "
+            print(f"PASS {version(src)} Universal: revision {inputs['revision']}, "
                   f"{len(sources)} checked files, input SHA256 {fingerprint}; no builds or ZIPs")
             return
-        build_release(src, Path(work) / "lan", inputs, sources, args.output_dir.resolve(), args.lite)
+        build_release(src, Path(work) / "lan", inputs, sources, args.output_dir.resolve())
 
 
 if __name__ == "__main__":

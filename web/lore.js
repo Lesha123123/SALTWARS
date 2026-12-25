@@ -1,6 +1,6 @@
 // Release presentation only. IDs, transport, recovery and command text are not renamed.
 export const TITLE='Кальд';
-export const VERSION='4.0.0';
+export const VERSION='4.1.0';
 export const objectiveNames=Object.freeze({control:'Удержание точек',elimination:'На выбывание',skirmish:'Стычка'});
 export const factionNames=Object.freeze({forge:'Мартен',drift:'Вельты',prism:'Ирис',bastion:'Остов'});
 const factionAdvice=Object.freeze({

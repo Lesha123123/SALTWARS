@@ -33,7 +33,7 @@ func newNetTest(t *testing.T, run bool) netTest {
 		t.Fatal(err)
 	}
 	h := newHub()
-	handler := newWeb(h, web, map[string]bool{"127.0.0.1": true, "192.168.53.20": true, "203.0.113.1": true})
+	handler := newWeb(h, web, map[string]bool{"127.0.0.1": true, "192.168.53.20": true, "203.0.113.1": true}, embedded)
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	if run {

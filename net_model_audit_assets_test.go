@@ -12,23 +12,17 @@ import (
 // client's cache validator must recognize the exact bytes.
 func TestModelAuditAssets(t *testing.T) {
 	n := newNetTest(t, false)
-	edition, err := embedded.ReadFile("web/edition.js")
-	if err != nil {
-		t.Fatal(err)
+	paths := map[string]string{
+		"/assets/visual/special-actors.webp": "web/assets/visual/special-actors.webp",
+		"/assets/visual/bastion.png":         "web/assets/visual/bastion.png",
+		"/assets/visual/ultra-bastion.png":   "web/assets/visual/ultra-bastion.png",
+		"/assets/visual/growth.png":          "web/assets/visual/growth.png",
+		"/assets/visual/sites.png":           "web/assets/visual/sites.png",
+		"/assets/lite/visual/growth.webp":    "art/lite/visual/growth.webp",
+		"/assets/lite/visual/sites.webp":     "art/lite/visual/sites.webp",
 	}
-	paths := []string{"/assets/visual/special-actors.webp", "/assets/visual/bastion.png"}
-	var omitted []string
-	switch string(bytes.TrimSpace(edition)) {
-	case "export const lite=false;":
-		paths = append(paths, "/assets/visual/ultra-bastion.png", "/assets/visual/growth.png", "/assets/visual/sites.png")
-	case "export const lite=true;":
-		paths = append(paths, "/assets/visual/growth.webp", "/assets/visual/sites.webp")
-		omitted = []string{"/assets/visual/ultra-bastion.png", "/assets/visual/growth.png", "/assets/visual/sites.png"}
-	default:
-		t.Fatalf("unrecognized edition %q", edition)
-	}
-	for _, path := range paths {
-		want, err := embedded.ReadFile("web" + path)
+	for path, source := range paths {
+		want, err := embedded.ReadFile(source)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -45,7 +39,7 @@ func TestModelAuditAssets(t *testing.T) {
 		if resp.StatusCode != http.StatusOK || !bytes.Equal(actual, want) || resp.Header.Get("ETag") == "" {
 			t.Fatalf("locked model bytes not served: %s (%d)", path, resp.StatusCode)
 		}
-		if (path == "/assets/visual/special-actors.webp" || path == "/assets/visual/growth.webp" || path == "/assets/visual/sites.webp") && resp.Header.Get("Content-Type") != "image/webp" {
+		if (path == "/assets/visual/special-actors.webp" || path == "/assets/lite/visual/growth.webp" || path == "/assets/lite/visual/sites.webp") && resp.Header.Get("Content-Type") != "image/webp" {
 			t.Fatalf("unexpected special sprite MIME %q", resp.Header.Get("Content-Type"))
 		}
 		q = n.req("GET", path, "", "")
@@ -59,18 +53,5 @@ func TestModelAuditAssets(t *testing.T) {
 			t.Fatalf("cache validation failed: %s", path)
 		}
 	}
-	for _, path := range omitted {
-		if _, e := embedded.ReadFile("web" + path); e == nil {
-			t.Fatalf("Full-only asset remained in Lite: %s", path)
-		}
-		resp, e := n.client.Do(n.req("GET", path, "", ""))
-		if e != nil {
-			t.Fatal(e)
-		}
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusNotFound {
-			t.Fatalf("Full-only path served in Lite: %s (%d)", path, resp.StatusCode)
-		}
-	}
-	t.Logf("%s: %d actual model assets served exactly; %d Full-only paths absent", bytes.TrimSpace(edition), len(paths), len(omitted))
+	t.Logf("%d exact shared, Full and Lite model assets served with independent validators", len(paths))
 }

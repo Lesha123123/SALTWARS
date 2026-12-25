@@ -617,10 +617,10 @@
 }
 
 .match-game .game-action:is([data-action="mine"],[data-action="split-mines"]) span b{white-space:normal;line-height:1.04;overflow-wrap:normal}
-.match-game[data-quality="ultra"] .fc-portrait[data-house="forge"]{background-image:url('./assets/visual/ultra-forge.png')}
-.match-game[data-quality="ultra"] .fc-portrait[data-house="prism"]{background-image:url('./assets/visual/ultra-prism.png')}
-.match-game[data-quality="ultra"] .fc-portrait[data-house="bastion"]{background-image:url('./assets/visual/ultra-bastion.png')}
-.match-game[data-quality="ultra"] .fc-portrait[data-house="drift"]{background-image:url('./assets/visual/ultra-drift.png')}
+.match-game[data-edition="full"][data-quality="ultra"] .fc-portrait[data-house="forge"]{background-image:url('./assets/visual/ultra-forge.png')}
+.match-game[data-edition="full"][data-quality="ultra"] .fc-portrait[data-house="prism"]{background-image:url('./assets/visual/ultra-prism.png')}
+.match-game[data-edition="full"][data-quality="ultra"] .fc-portrait[data-house="bastion"]{background-image:url('./assets/visual/ultra-bastion.png')}
+.match-game[data-edition="full"][data-quality="ultra"] .fc-portrait[data-house="drift"]{background-image:url('./assets/visual/ultra-drift.png')}
 
 /* Keep the split command within the two-row action bar. Its tooltip retains the full detail. */
 .match-game .game-action[data-action="split-mines"] small{display:none}
@@ -1186,3 +1186,13 @@
 .game-research-mark[data-game-research="bastion:flesh"]{background-image:url("./assets/research-icons/bastion-flesh.webp")}
 .game-research-mark[data-game-research="bastion:tumors"]{background-image:url("./assets/research-icons/bastion-tumors.webp")}
 .game-research-mark[data-game-research="bastion:overgrowth"]{background-image:url("./assets/research-icons/bastion-overgrowth.webp")}
+
+/* Local rendering edition, separate from the room and preset. */
+.match-game[data-edition="lite"] .fc-portrait.fc-sites{background-image:url('./assets/lite/visual/sites.webp')}
+.match-game[data-edition="lite"] .fc-portrait.fc-growth{background-image:url('./assets/lite/visual/growth.webp')}
+.match-game .game-edition-bank{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.match-game .game-edition-bank button{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-height:44px;text-align:left;background:#2c3540;border:1px solid #495665;border-radius:6px;color:#e3e7ec;padding:7px 10px}
+.match-game .game-edition-bank button[aria-pressed=true]{background:#e8bc85;color:#20242a;border-color:#f6cb90}
+.match-game .game-edition-bank button[aria-pressed=true] small{color:#20242a}
+.match-game .game-edition-bank button:focus-visible{outline:2px solid #f6cb90;outline-offset:2px}
+.match-game .game-edition-note{margin:5px 0 11px;font-size:12px}

@@ -1,12 +1,11 @@
 import {paintPlayerRing} from './player-color.js';
-import {lite} from './edition.js';
+import {lite,variantAsset} from './edition.js';
 import {makeCombat,isSupportEffect} from './combat.js';
 /* Contour: self-contained original 2D terrain, silhouettes and battlefield effects. */
 import {hullCell,hullColumns,hullRows,hullSlot,standardEvolutionSlot,standardVisualBoard} from './faction-visual.js';
 const extraUnit={rocket:12,star:13,borer:14,nurse:15};
 const steps=['mother','queen','hatch','flesh','glut','stomach','acid','spike','fungus','nerve'];
 const siteIndex=['hq','yard','depot','tower','node','lab'], houses=['forge','drift','prism','bastion'];
-const textures={};
 // Remove residual pale matte once, before sampling individual atlas cells.
 function cutMatte(image,authoredAlpha=false){
  const a=canvas();a.width=image.naturalWidth;a.height=image.naturalHeight;
@@ -147,26 +146,37 @@ function paintGrain(board,c,x,y,w,h,z){
 }
 
 
-function loadSheet(file){
+function releaseCanvas(c){if(c)c.width=c.height=0;}
+function releaseImage(image){
+ if(!image)return;
+ image.onload=image.onerror=null;
+ image.removeAttribute?.('src');
+}
+function releaseTile(tile){if(!tile)return;releaseCanvas(tile.small);releaseCanvas(tile.soil);releaseCanvas(tile);}
+function loadSheet(board,file){
+ const textures=board.textures;
  if(textures[file])return;
  const image=new Image();textures[file]=image;
  image.onload=()=>{
-  if(!image.naturalWidth||!image.naturalHeight)return image.onerror();
+  // The old load may already be queued when Full/Lite changes. Never bake
+  // an obsolete image into the new edition's canvas or cache.
+  if(board.textures!==textures||textures[file]!==image)return;
+  if(!image.naturalWidth||!image.naturalHeight)return image.onerror?.();
   const sheet=cutMatte(image,file==='special-actors'||file==='standard-evolutions');
-  textures[file]=sheet;
+  textures[file]=sheet;releaseImage(image);
  };
- image.onerror=()=>setTimeout(()=>{if(textures[file]===image)delete textures[file]},3000);
- image.src=new URL('./assets/visual/'+file+(lite||file==='special-actors'||file==='standard-evolutions'?'.webp':'.png'),import.meta.url).href;
+ image.onerror=()=>setTimeout(()=>{if(board.textures===textures&&textures[file]===image){delete textures[file];releaseImage(image);}},3000);
+ const shared=file==='special-actors'||file==='standard-evolutions';
+ image.src=new URL(variantAsset('visual/'+file+(board.lite||shared?'.webp':'.png'),board.lite&&!shared),import.meta.url).href;
 }
-function stamp(c,file,i,n,x,y,s){
- loadSheet(file);
- const im=textures[file];
+function stamp(board,c,file,i,n,x,y,s){
+ loadSheet(board,file);
+ const im=board.textures[file];
  if(im instanceof HTMLImageElement)return false;
  const cell=im.width/n;c.drawImage(im,i%n*cell,Math.floor(i/n)*cell,cell,cell,x,y,s,s);return true;
 }
 // Fixed world anchors. Precompose the plinth and the model once per asset,
 // irrespective of camera zoom, team, linkage, hit flash or selection.
-const groundedSprites=new Map();
 const lift=[.18,.16,.11,.08,.14,.18, .16,.10,.08,.16,.06,.18, .32,.19,.16,.28,.19,.32, .15,.10,.11,.19,.06,.20];
 function contact(c,w,h,y){
  const grad=c.createRadialGradient(0,0,.4,0,0,1);
@@ -249,12 +259,13 @@ function reliefSprites(image,id){
  return sprites;
 }
 function reliefLayer(board,c,x,y,w,h){
+ if(board.lite)return;
  const id=board.landKey.replace(/[0-9]/g,'');
  if(!['ring','delta','quarry'].includes(id))return;
  if(!board.outcrops){
   const image=new Image();board.outcrops={image};
   image.onload=()=>{
-   if(board.outcrops?.image!==image)return;
+   if(board.lite||board.outcrops?.image!==image)return;
    board.outcrops.sprites=reliefSprites(image,id);
    board.mapVersion++;board.fullGround=true;board.prevProjection=null;board.onLandscape?.();
   };
@@ -305,10 +316,10 @@ function planted(board,c,f,k,slot,stage,x,y,r,modern=-1){
  const rise=irisVisualRise(f,k,r);
  // While a cold new sheet loads, reuse the exact historical/base sprite.
  // Separate cache keys prevent Classic and Standard forms sharing a tile.
- if(modern>=0){loadSheet('standard-evolutions');if(textures['standard-evolutions'] instanceof HTMLImageElement)modern=-1;}
+ if(modern>=0){loadSheet(board,'standard-evolutions');if(board.textures['standard-evolutions'] instanceof HTMLImageElement)modern=-1;}
  const evolved=stage>=0||modern>=0;
  const key=modern>=0?64+modern:stage<0?slot:24+stage;
- let tile=groundedSprites.get(key);
+ let tile=board.groundedSprites.get(key);
  if(!tile){
   tile=canvas();tile.width=tile.height=256;
   const g=tile.getContext('2d');g.setTransform(80,0,0,80,128,128);
@@ -317,7 +328,7 @@ function planted(board,c,f,k,slot,stage,x,y,r,modern=-1){
   if(!buried&&f!=='bastion')platform(g,f,k,!!rise);
   const size=evolved?2.27:f==='prism'?2.23:2.41;
   const py=buried?0:evolved?-.14:f==='bastion'&&k!=='tower'?-.035:-lift[slot];
-  const ok=stamp(g,modern>=0?'standard-evolutions':stage>=0?'growth':'sites',modern>=0?modern:stage>=0?stage:slot,evolved?4:6,-size/2,py-size/2,size);
+  const ok=stamp(board,g,modern>=0?'standard-evolutions':stage>=0?'growth':'sites',modern>=0?modern:stage>=0?stage:slot,evolved?4:6,-size/2,py-size/2,size);
   if(!ok)return false;
   if(f!=='bastion'||!evolved)front(g,f,k);
   // Ground shadow remains at (x,y); do not bake it into a raised Iris hull.
@@ -325,7 +336,7 @@ function planted(board,c,f,k,slot,stage,x,y,r,modern=-1){
   const bed=canvas();bed.width=bed.height=256;const dirt=bed.getContext('2d');dirt.setTransform(80,0,0,80,128,128);
   rootBed(dirt,f,key);
   tile.soil=bed;
-  groundedSprites.set(key,tile);
+  board.groundedSprites.set(key,tile);
  }
  const edge=footing(board,x,y,r);
  const reach=1.6*r;
@@ -357,10 +368,9 @@ function planted(board,c,f,k,slot,stage,x,y,r,modern=-1){
  c.drawImage(tile,x-scale,y-scale-rise,scale*2,scale*2);return true;
 }
 
-let sporeBrush;
-function spores(){
- if(sporeBrush)return sporeBrush;
- const t=sporeBrush=canvas();t.width=t.height=64;
+function spores(field){
+ if(field.sporeBrush)return field.sporeBrush;
+ const t=field.sporeBrush=canvas();t.width=t.height=64;
  const g=t.getContext('2d'),v=g.createRadialGradient(32,32,1,32,32,32);
  v.addColorStop(0,'#677523cb');v.addColorStop(.51,'#545926a9');v.addColorStop(1,'#4e512200');
  circle(g,32,32,32,v);
@@ -395,7 +405,7 @@ function paintForbiddenSlime(c,board,left,top,right,bottom){
 function layer(field,raw,w,h){
  if(field.overlayKey===raw&&field.layerW===w&&field.layerH===h)return;
  field.layerW=w;field.layerH=h;field.overlayKey=raw;field.pools=[];
- if(!raw){field.moss=null;return}
+ if(!raw){releaseCanvas(field.moss);field.moss=null;field.bits=null;field.cellCount=0;return}
  const bits=new Uint8Array(w*h),cells=[];
  for(const run of raw.split(';')){
   if(!run)continue;
@@ -405,13 +415,13 @@ function layer(field,raw,w,h){
  }
  if(field.moss&&field.bits?.length===bits.length&&cells.length===field.cellCount&&cells.every(i=>field.bits[i]))return;
  field.bits=bits;field.cellCount=cells.length;
- const surface=field.moss||canvas(),scale=lite?12:20;
+ const surface=field.moss||canvas(),scale=field.lite?12:20;
  surface.width=w*scale;surface.height=h*scale;
  const ctx=surface.getContext('2d');field.moss=surface;
  const center=i=>[(i%w+.27+.46*hash(i,8))*scale,(Math.floor(i/w)+.27+.46*hash(i,13))*scale];
  for(const i of cells){
   const [x,y]=center(i);
-  if(!lite){const r=scale*(.89+hash(i,1)*.32);ctx.drawImage(spores(),x-r,y-r,2*r,2*r);continue}
+  if(!field.lite){const r=scale*(.89+hash(i,1)*.32);ctx.drawImage(spores(field),x-r,y-r,2*r,2*r);continue}
   circle(ctx,x,y,8+hash(i,1)*2,'#597b26');
   circle(ctx,x+hash(i,3)*5,y+hash(i,4)*4,4+hash(i,5)*4,'#698f2c');
  }
@@ -419,7 +429,7 @@ function layer(field,raw,w,h){
  for(const i of cells){
   const [x,y]=center(i);
   let j=bits[i-w]&&(!bits[i-1]||hash(i,7)>.49)?i-w:i-1;
-  if(!lite){
+  if(!field.lite){
    if(hash(i,78)<.19)continue;
    const diag=i-w+(hash(i,84)>.5?1:-1);
    if(i%w>0&&i%w<w-1&&bits[diag]&&hash(i,17)<.65)j=diag;
@@ -427,7 +437,7 @@ function layer(field,raw,w,h){
   if(!bits[j]||(j===i-1&&i%w===0))continue;
   const [a,b]=center(j);
   ctx.beginPath();ctx.moveTo(x,y);ctx.quadraticCurveTo((x+a)/2+hash(i,9)*8-4,(y+b)/2+hash(i,10)*8-4,a,b);
-  if(!lite){
+  if(!field.lite){
    const turn=hash(i,123)>.5?1:-1;
    const mx=(x+a)/2+turn*(b-y)*.22,my=(y+b)/2-turn*(a-x)*.22;
    ctx.beginPath();ctx.moveTo(x,y);
@@ -624,8 +634,9 @@ export function paintElevation(c,tags,w,h,p=4){
  }
 }
 export class Battlefield {
- constructor(surface,minimap,color,faction=()=>null){
-  loadSheet('sites');loadSheet('growth');
+ constructor(surface,minimap,color,faction=()=>null,isLite=lite){
+  this.lite=!!isLite;this.textures={};this.groundedSprites=new Map();this.ultraSheets=new Map();
+  loadSheet(this,'sites');loadSheet(this,'growth');
   this.canvas=surface;this.ctx=surface.getContext('2d',{alpha:false});this.mini=minimap;this.mc=minimap.getContext('2d',{alpha:false});
   this.displayed=new Map();this.color=color;this.faction=faction;this.actors=[];this.relays=[];this.sprites=new Map();this.rotations=new Map();this.rotationArea=0;this.routes=[[],[],[],[],[]];this.epoch=0;this.renderEpoch=0;
   this.combat=makeCombat(this.ctx);
@@ -637,23 +648,67 @@ export class Battlefield {
   this.groundBuffer=canvas();this.groundContext=this.groundBuffer.getContext('2d',{alpha:false});this.mapVersion=0;this.fogVersion=0;this.dirtyColumns=new Set();this.fullGround=true;
   this.theme=themes.ring;this.prevProjection=null;this.cachedVersion=-1;this.softVersion=-1;this.sitesMask=-1;
  }
+ // Release decoded images and backing canvases owned by the active
+ // renderer; shared small hull sheets are also used by the original Lite.
+ releaseEditionMedia(){
+  const old=this.textures;this.textures={};
+  for(const image of Object.values(old))if(image instanceof HTMLImageElement)releaseImage(image);else releaseCanvas(image);
+  for(const tile of this.groundedSprites.values())releaseTile(tile);
+  this.groundedSprites.clear();
+  for(const sheet of this.ultraSheets.values())releaseImage(sheet.image);
+  this.ultraSheets.clear();
+  for(const c of this.rotations.values())releaseCanvas(c);
+  this.rotations.clear();this.rotationArea=0;
+  for(const c of this.sprites.values())releaseCanvas(c);
+  this.sprites.clear();
+  releaseCanvas(this.sporeBrush);this.sporeBrush=null;
+ }
+ releaseLandscape(){
+  releaseImage(this.land);this.land=null;this.landReady=false;
+  if(this.outcrops){
+   releaseImage(this.outcrops.image);
+   for(const c of this.outcrops.sprites||[])releaseCanvas(c);
+   this.outcrops=null;
+  }
+  releaseCanvas(this.grain);this.grain=null;this.scars=null;
+  releaseCanvas(this.relief);this.relief=null;this.reliefTerrain=null;
+ }
+ loadLandscape(key){
+  this.releaseLandscape();this.landKey=key;this.patches=terrainPatches[key]||[];
+  if(key){
+   const image=this.land=new Image();
+   image.onload=()=>{
+    if(this.land!==image)return;
+    this.landReady=true;this.mapVersion++;this.fullGround=true;this.prevProjection=null;this.onLandscape?.();
+   };
+   image.src=new URL(variantAsset('visual/'+key+'.webp',this.lite),import.meta.url).href;
+  }
+ }
+ setEdition(isLite){
+  if(this.lite===!!isLite)return false;
+  this.lite=!!isLite;this.ultra=false;
+  this.releaseEditionMedia();this.loadLandscape(this.landKey);
+  releaseCanvas(this.groundBuffer);this.prevProjection=null;this.cachedVersion=-1;
+  this.fullGround=true;this.dirtyColumns.clear();this.mapVersion++;
+  // Rebuild the same visible organic overlay, not a new game snapshot.
+  // Never run the resized branch of set(), which resets interpolation.
+  const raw=this.overlayKey||'';releaseCanvas(this.moss);this.moss=null;
+  this.overlayKey=undefined;this.bits=null;this.cellCount=0;
+  if(this.w&&this.h)layer(this,raw,this.w,this.h);
+  releaseCanvas(this.fog);this.softVersion=-1;
+  if(!this.lite&&this.w&&this.h){this.fog.width=this.w*5;this.fog.height=this.h*5;}
+  loadSheet(this,'sites');loadSheet(this,'growth');
+  return true;
+ }
  set(state,map='ring',objectives=[],now=performance.now()){
   if(!state)return;const theme=themes[map]||themes.ring,w=state.w,h=state.h;if(!(w>0&&h>0))return;
   const key=terrainKey(map,w,h),switched=key!==this.landKey;
-  if(switched){
-   if(this.land)this.land.onload=null;
-   this.outcrops=null;this.scars=null;this.grain=null;this.landKey=key;this.land=null;this.landReady=false;this.patches=terrainPatches[key]||[];
-   if(key){
-    const image=this.land=new Image();
-    image.onload=()=>{this.landReady=true;this.mapVersion++;this.fullGround=true;this.prevProjection=null;this.onLandscape?.()};
-    image.src=new URL('./assets/visual/'+key+'.webp',import.meta.url).href;
-   }
-  }
+  if(switched)this.loadLandscape(key);
   const l=w*h,resized=switched||w!==this.w||h!==this.h,themeChanged=theme!==this.theme;this.theme=theme;
   if(resized){
    this.w=w;this.h=h;this.tile=key?4:Math.max(2,Math.min(P,Math.floor(2304/Math.max(w,h))));
    this.terrain.width=w*this.tile;this.terrain.height=h*this.tile;this.overview.width=w;this.overview.height=h;
-   this.fog.width=w*5;this.fog.height=h*5;this.fogPixels.width=w;this.fogPixels.height=h;this.decor.width=w*7;this.decor.height=h*7;
+   this.fog.width=this.lite?0:w*5;this.fog.height=this.lite?0:h*5;this.softVersion=-1;this.fogPixels.width=w;this.fogPixels.height=h;this.decor.width=w*7;this.decor.height=h*7;
    this.fogImage=this.pixelsCtx.createImageData(w,h);this.tileMarks=new Uint8Array(l);this.liveDeposits=new Uint8Array(l);this.displayed.clear();
   }
   const elevations=state.elevation||'';
@@ -678,7 +733,8 @@ export class Battlefield {
    const n=full?l:changed.length;
    for(let j=0;j<n;j++){
     const i=full?j:changed[j],x=i%w,y=Math.floor(i/w),ch=tr[i]||'?';marked[i]=0;
-    if(!this.landReady)paintTile(t,x,y,w,h,this.tile,tr,theme);
+    // Keep procedural fallback current while either landscape is loaded.
+    paintTile(t,x,y,w,h,this.tile,tr,theme);
     if(!key)paintDecor(d,x,y,w,h,tr);
     else {
      const X=x*7,Y=y*7;
@@ -813,7 +869,7 @@ export class Battlefield {
  }
  paintHull(c,kind,faction,x,y,sz,blink,shadow=0){
   const variant=factionOf(faction),slot=hullSlot(variant,kind,blink),atlas=slot===undefined?null:factionAtlas(variant);
-  if(this.ultra&&slot!==undefined&&ultraHull(c,variant,slot,x,y,sz))return;
+  if(this.ultra&&slot!==undefined&&ultraHull(this,c,variant,slot,x,y,sz))return;
   if(atlas?.ready){
    if(shadow)ellipse(c,x+sz*.5+.12*shadow,y+sz*.5+.26*shadow,1.08*shadow,.69*shadow,'#19283145');
    c.drawImage(atlas.image,slot%hullColumns*hullCell,Math.floor(slot/hullColumns)*hullCell,hullCell,hullCell,x,y,sz,sz);
@@ -837,7 +893,7 @@ export class Battlefield {
    const g=tile.getContext('2d');
    g.setTransform(scale,0,0,scale,side/2,side/2);g.rotate(turn*TAU/steps);
    if(extra!==undefined){
-    if(!stamp(g,'growth',extra,4,-sz*.5,-sz*.5,sz))return false;
+    if(!stamp(this,g,'growth',extra,4,-sz*.5,-sz*.5,sz))return false;
    }else this.paintHull(g,kind,house,-sz*.5,-sz*.5,sz,false);
    while(this.rotationArea+side*side>6291456||this.rotations.size>=1536){
     const first=this.rotations.keys().next().value,old=this.rotations.get(first);
@@ -862,7 +918,7 @@ export class Battlefield {
    ellipse(c,x+.15*r,y+.45*r,r*.83,r*.44,'#1c241d55');
    const lift=r*(.43+.06*Math.sin(now/620+m.e.id));
    c.save();c.translate(x,y-lift);c.scale(r,r);
-   if(!stamp(c,'special-actors',0,3,-1.2,-1.2,2.4)){
+   if(!stamp(this,c,'special-actors',0,3,-1.2,-1.2,2.4)){
     ellipse(c,0,0,.7,.85,'#6d8957','#253a24',.09);
     ellipse(c,0,-.22,.5,.56,'#aac77b','#4a6438',.065);
     for(const sign of [-1,1]){ellipse(c,sign*.67,.13,.36,.67,'#8ba85c','#324a2d',.08);line(c,sign*.24,-.58,sign*.62,.44,'#d7e1a3',.055)}
@@ -911,7 +967,7 @@ export class Battlefield {
   if(low&&!worker&&this.actors.length>=48&&this.cachedBody(c,m,e.kind,x,bodyY,sz,angle,thrust))return;
   c.save();c.translate(x,bodyY);c.rotate(angle+Math.PI*.5);if(thrust)c.translate(0,-thrust);
   if(drilling&&!minimal)c.translate(0,-r*.085*(1+Math.sin(now*.022)));
-  if(extraUnit[e.kind]===undefined||!stamp(c,'growth',extraUnit[e.kind],4,-sz*.5,-sz*.5,sz))this.paintHull(c,e.kind,this.faction(e.owner),-sz*.5,-sz*.5,sz,blink);
+  if(extraUnit[e.kind]===undefined||!stamp(this,c,'growth',extraUnit[e.kind],4,-sz*.5,-sz*.5,sz))this.paintHull(c,e.kind,this.faction(e.owner),-sz*.5,-sz*.5,sz,blink);
   if(worker&&e.action==='kit-deliver'){
    // Compact carried construction case, distinct from yellow salt cargo.
    // Action is owner-only; no foreign target/source or path is disclosed.
@@ -938,7 +994,7 @@ export class Battlefield {
  drawBuilding(c,e,k,x,y,r,faction,flash=false,ownWork=null,now=0,low=false,minimal=false){
   if(k==='bastion_tumor'){
    c.save();c.translate(x,y);c.scale(r,r);
-   if(!stamp(c,'special-actors',1,3,-1.2,-1.2,2.4)){
+   if(!stamp(this,c,'special-actors',1,3,-1.2,-1.2,2.4)){
     for(const a of [0,Math.PI*.5,Math.PI,Math.PI*1.5])line(c,0,0,Math.cos(a)*1.1,Math.sin(a)*.75,'#607943',.23);
     ellipse(c,0,.19,1.15,.66,'#31472c77');ellipse(c,0,0,.85,.77,'#77924e','#344725',.1);
     ellipse(c,-.12,-.33,.38,.32,'#b3c97c','#4d6438',.08);
@@ -952,7 +1008,7 @@ export class Battlefield {
    // Floating prism dish, with the same world attachment and separate income cues.
    c.save();c.translate(x,bodyY);c.scale(r,r);
    if(!rise)ellipse(c,0,.29,1.02,.52,'#17243d55');
-   if(!stamp(c,'special-actors',2,3,-1.2,-1.2,2.4)){
+   if(!stamp(this,c,'special-actors',2,3,-1.2,-1.2,2.4)){
     ellipse(c,0,-.17,.9,.49,null,'#8bddeb',.13);
     for(const dx of [-1,1])path(c,[[.75*dx,-.60],[1.02*dx,-.13],[.80*dx,.17],[.57*dx,-.12]],'#594f83','#bddff4',.07);
     diamond(c,0,-.55,.29,'#c7feff','#54457b',.07);
@@ -994,7 +1050,7 @@ export class Battlefield {
    if(faction==='forge'){c.strokeStyle='#ffae52';c.lineWidth=.07;c.strokeRect(x-r,y-r,2*r,2*r)}
   }
   const cocoon=e?.morph||(!built&&faction==='bastion');
-  const ok=built&&!e?.moving?planted(this,c,faction,k,slot,e?.morph?11:n,x,y,r,modern):cocoon||n>=0?stamp(c,'growth',cocoon?11:n,4,x-size*.5,py-size*.5,size):stamp(c,'sites',slot,6,x-size*.5,py-size*.5,size);
+  const ok=built&&!e?.moving?planted(this,c,faction,k,slot,e?.morph?11:n,x,y,r,modern):cocoon||n>=0?stamp(this,c,'growth',cocoon?11:n,4,x-size*.5,py-size*.5,size):stamp(this,c,'sites',slot,6,x-size*.5,py-size*.5,size);
   if(!ok)this.paintHull(c,k,faction,x-sz*.5,bodyY-sz*.5,sz,false,rise?0:r);
   if(e?.moving){for(const i of [-1,1])rect(c,x-.63*r,y+i*.68*r,r*1.26,.14*r,'#254360')}
   if(e?.linked)diamond(c,x,y+r*.82,r*.115,e.mod==='gate'?'#fff07b':'#e6baff','#53316b',.024*r);
@@ -1006,18 +1062,18 @@ export class Battlefield {
   if(flash)ellipse(c,x,bodyY+r*.06,r*1.14,r*.75,null,'#ffd586',r*.085);
  }
  destroy(){
-  this.outcrops=null;this.forbiddenSlime=null;this.forbiddenFog=null;this.forbiddenKey=null;if(this.land){this.land.onload=null;this.land=null}this.onLandscape=null;
-  if(this.relief){this.relief.width=this.relief.height=0;this.relief=null;}
-  this.displayed.clear();this.actors.length=0;this.relays.length=0;this.sprites.clear();this.rotations.clear();
+  this.releaseLandscape();this.releaseEditionMedia();releaseCanvas(this.moss);this.moss=null;
+  this.forbiddenSlime=null;this.forbiddenFog=null;this.forbiddenKey=null;this.onLandscape=null;
+  this.displayed.clear();this.actors.length=0;this.relays.length=0;
   if(this.elevationLayer){this.elevationLayer.width=this.elevationLayer.height=0;this.elevationLayer=null;}this.prevElevation=undefined;
   for(const c of [this.groundBuffer,this.terrain,this.overview,this.decor,this.fog,this.fogPixels])c.width=c.height=0;
  }
  draw({now,camera,W,H,dpr,selected,hover,drag,effects,mode,rules,you,relation,quality='normal'}){
-  const c=this.ctx,z=camera.z,left=camera.x-W/2/z,top=camera.y-H/2/z,right=left+W/z,bottom=top+H/z,low=quality==='light'||quality==='minimal',minimal=quality==='minimal';
+  const c=this.ctx,z=camera.z,left=camera.x-W/2/z,top=camera.y-H/2/z,right=left+W/z,bottom=top+H/z,low=this.lite||quality==='light'||quality==='minimal',minimal=quality==='minimal';
   if(this.zoomPixels!==z*dpr){this.zoomPixels=z*dpr;this.rotations.clear();this.rotationArea=0}
   this.fastTiles=low;this.bakes=18;
   if(!low&&this.rotations.size){this.rotations.clear();this.rotationArea=0}
-  const ultra=quality==='ultra';
+  const ultra=!this.lite&&quality==='ultra';
   if(this.ultra!==ultra){
    this.ultra=ultra;this.prevProjection=null;this.cachedVersion=-1;
    if(!ultra&&this.relief){this.relief.width=this.relief.height=0;this.relief=null;}
@@ -1048,9 +1104,9 @@ export class Battlefield {
   c.setTransform(dpr*z,0,0,dpr*z,-left*dpr*z,-top*dpr*z);
   if(ultra&&dpr*z>20)landscapeMotion(this,c,now,left,top,right,bottom);
   if(this.moss){
-   c.globalAlpha=lite?.54:.76;c.drawImage(this.moss,0,0,this.w,this.h);c.globalAlpha=1;
+   c.globalAlpha=this.lite?.54:.76;c.drawImage(this.moss,0,0,this.w,this.h);c.globalAlpha=1;
    for(const [kind,x,y] of this.pools){
-    if(kind==='larva')stamp(c,'growth',10,4,x-.48,y-.48,.96);
+    if(kind==='larva')stamp(this,c,'growth',10,4,x-.48,y-.48,.96);
     else if(kind==='salt'){circle(c,x,y,.32,'#ffb024','#623700',.06);circle(c,x-.08,y-.09,.12,'#fff8be')}
     else circle(c,x,y,2,'#b3ff336b','#a8f351',.045);
    }
@@ -1184,12 +1240,12 @@ export class Battlefield {
     if(hpFlash)ellipse(c,0,0,1.08,1.05,null,'#ffd586',.10);c.restore();
    }else if(mobile)this.drawDrone(c,m,x,y,r,now,low,minimal,hpFlash);
    else if(e.kind==='ore'){
-    if(!(this.ultra&&ultraNeutral(c,0,x,y,r))&&!blitNeutral(c,0,x,y,r)){const sz=r*spriteSpan;c.drawImage(this.sprite('ore'),x-sz*.5,y-sz*.5,sz,sz);}
+    if(!(this.ultra&&ultraNeutral(this,c,0,x,y,r))&&!blitNeutral(c,0,x,y,r)){const sz=r*spriteSpan;c.drawImage(this.sprite('ore'),x-sz*.5,y-sz*.5,sz,sz);}
     if(!low&&Math.sin(now/523+e.id)>.8){line(c,x-.12*r,y-.75*r,x-.12*r,y-.58*r,'#fff0b0',.033*r);line(c,x-.19*r,y-.67*r,x-.05*r,y-.67*r,'#fff0b0',.033*r);}
    }
    else if(building)this.drawBuilding(c,e,e.kind,x,y,r,this.faction(e.owner),hpFlash,e.owner===you?m:null,now,low,minimal);
    else if(e.kind==='relay'){
-    const baked=(this.ultra&&ultraNeutral(c,1,x,y,r))||blitNeutral(c,1,x,y,r);
+    const baked=(this.ultra&&ultraNeutral(this,c,1,x,y,r))||blitNeutral(c,1,x,y,r);
     c.save();c.translate(x,y);c.scale(r,r);relay(c,e.owner?t:'#d5b275',now,low,e,baked);c.restore();
    }
    // Use actual ground anchor, not the sprite center (which may bob/rotate).
@@ -1712,8 +1768,9 @@ function effect(c,fx,now,low){const p=Math.min(1,Math.max(0,(now-fx.at)/fx.ms));
  c.restore();}
 
 // Ultra uses the original hull UV layout. Do not fetch these sheets at lower settings.
-const ultraSheets=new Map();
-function ultraHull(c,name,slot,x,y,size){
+function ultraHull(board,c,name,slot,x,y,size){
+ if(board.lite)return false;
+ const ultraSheets=board.ultraSheets;
  const cols=name==='neutral'?2:4,rows=name==='neutral'?1:3,N=192;
  let sheet=ultraSheets.get(name);
  if(!sheet){
@@ -1721,15 +1778,15 @@ function ultraHull(c,name,slot,x,y,size){
   sheet={image,ready:false};ultraSheets.set(name,sheet);
   image.decoding='async';
   image.src=new URL('./assets/visual/ultra-'+name+'.png',import.meta.url).href;
-  image.decode().then(()=>{sheet.ready=image.naturalWidth===N*cols&&image.naturalHeight===N*rows;},()=>{});
+  image.decode().then(()=>{if(board.ultraSheets.get(name)===sheet&&!board.lite)sheet.ready=image.naturalWidth===N*cols&&image.naturalHeight===N*rows;},()=>{});
  }
  if(!sheet.ready)return false;
  c.drawImage(sheet.image,(slot%cols)*N,Math.floor(slot/cols)*N,N,N,x,y,size,size);
  return true;
 }
-function ultraNeutral(c,slot,x,y,r){
+function ultraNeutral(board,c,slot,x,y,r){
  const side=r*spriteSpan;
- return ultraHull(c,'neutral',slot,x-side/2,y-side/2,side);
+ return ultraHull(board,c,'neutral',slot,x-side/2,y-side/2,side);
 }
 let shadowStamp;
 function castShadow(c,x,y,r,tall){

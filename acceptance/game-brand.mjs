@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises';
 import {TITLE,VERSION} from '../web/lore.js';
 
 assert.equal(TITLE,'Кальд');
-assert.equal(VERSION,'4.0.0');
+assert.equal(VERSION,'4.1.0');
 const load=path=>readFile(new URL('../'+path,import.meta.url),'utf8');
 const [app,index,mark,atlas]=await Promise.all([
  load('web/app.js'),load('web/index.html'),load('web/assets/kald-wordmark.svg'),load('web/encyclopedia.html')

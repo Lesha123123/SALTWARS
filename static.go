@@ -97,6 +97,49 @@ func (a *lazyAtlasAsset) serve(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, a.name, time.Time{}, reader)
 }
 
+// Both graphic variants are immutable paths. Keep the high assets lazy too:
+// a host playing in Lite does not copy or hash Full textures at startup.
+func gameVisualMediaType(name string) string {
+	if !fs.ValidPath(name) {
+		return ""
+	}
+	if path.Dir(name) == "assets/visual" {
+		switch path.Ext(name) {
+		case ".png":
+			return "image/png"
+		case ".webp":
+			return "image/webp"
+		}
+	}
+	switch name {
+	case "assets/marten.webp", "assets/velt.webp", "assets/iris.webp", "assets/ostov.webp":
+		return "image/webp"
+	}
+	return ""
+}
+
+// Existing checked Lite art is embedded once from its canonical source.
+// The public names never overlap the Full originals or permit traversal.
+func addLiteAssets(out map[string]webAsset, source fs.FS) {
+	for _, spec := range []struct{ root, public string }{
+		{"art/lite", "assets/lite/"},
+		{"art/atlas-mobile", "assets/lite/atlas/"},
+	} {
+		_ = fs.WalkDir(source, spec.root, func(name string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || path.Ext(name) != ".webp" || !fs.ValidPath(name) {
+				return nil
+			}
+			relative := strings.TrimPrefix(name, spec.root+"/")
+			if !fs.ValidPath(relative) {
+				return nil
+			}
+			public := spec.public + relative
+			out[public] = webAsset{mime: "image/webp", lazy: &lazyAtlasAsset{source: source, name: name, mime: "image/webp"}}
+			return nil
+		})
+	}
+}
+
 func tagFor(body []byte) string {
 	h := sha256.Sum256(body)
 	return "\"" + hex.EncodeToString(h[:]) + "\""
@@ -107,7 +150,11 @@ func precacheAssets(source fs.FS) map[string]webAsset {
 		if walkErr != nil || d.IsDir() {
 			return nil
 		}
-		if mime := atlasLazyMediaType(name); mime != "" {
+		mime := atlasLazyMediaType(name)
+		if mime == "" {
+			mime = gameVisualMediaType(name)
+		}
+		if mime != "" {
 			out[name] = webAsset{mime: mime, lazy: &lazyAtlasAsset{source: source, name: name, mime: mime}}
 			return nil
 		}

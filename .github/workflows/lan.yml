@@ -1,0 +1,99 @@
+name: SALTWARS 4.4.0 LAN
+on:
+  push:
+    branches: [build-4.4.0-lan]
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      SALTWARS_METRICS_URL: "off"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6172a5da7bfcd21781acd274cd9253db9db67216
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.13'
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.14.0'
+      - name: Check source and game
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "6172a5da7bfcd21781acd274cd9253db9db67216"
+          python3 packaging/release330.py --check-inputs
+          node acceptance/game-brand.mjs
+          node acceptance/lan-menu.mjs
+          node acceptance/build-cell-preview.mjs
+          node acceptance/local-metrics-continuity.mjs
+          node acceptance/fog-memory.mjs
+          node acceptance/universal-graphics.mjs
+          go test . -run '^Test(LANOpenRoomsNoCodeInputOrPrivateFields|LANDiscoveryWireBoundAndLocalSubnet|UniversalGraphicsAssets|AtlasRaceSceneLazyStatic|MetricLocal|ModelAuditAssets|AuthoredMapNativeRoom|RoundedPricePublicRulesAndGuide|BastionCoverPersonalGzipDeltaAndReturn)' -count=1
+      - name: Build and verify LAN package
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/packages"
+          mkdir -p "$OUT"
+          python3 packaging/release330.py --output-dir "$OUT"
+          base="SALTWARS-4.4.0"
+          unzip -q "$OUT/$base-LAN.zip" -d "$RUNNER_TEMP/check"
+          cd "$RUNNER_TEMP/check/$base"
+          sha256sum --quiet -c SHA256SUMS
+          test -s Windows/SALTWARS.exe
+          test -x Linux/saltwars-linux-amd64
+          test "$(Linux/saltwars-linux-amd64 --version)" = "SALTWARS 4.4.0"
+          test "$(jq -r .version VERSION.json)" = "4.4.0"
+          test "$(jq -r .revision VERSION.json)" = "6172a5da7bfcd21781acd274cd9253db9db67216"
+          test "$(jq -r .edition VERSION.json)" = "Universal"
+          cp 'Полевой справочник.html' "$OUT/$base-Atlas-HD.html"
+          echo 'dc15da86d836ad4e50eb75041c11e2db59b6a5fb3121f15b15cf4048ce420e47  SALTWARS-4.4.0-Atlas-HD.html' > "$OUT/atlas-expected.sha256"
+          cd "$OUT"
+          sha256sum -c atlas-expected.sha256
+          sha256sum "$base-LAN.zip" "$base-Atlas-HD.html" | tee SHA256SUMS.txt
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/packages"
+          test "$(git rev-parse HEAD)" = "6172a5da7bfcd21781acd274cd9253db9db67216"
+          refs=$(git ls-remote --tags origin refs/tags/v4.4.0 'refs/tags/v4.4.0^{}')
+          if test -n "$refs"; then echo 'Tag v4.4.0 exists; refusing to overwrite.' >&2; exit 1; fi
+          cat >"$RUNNER_TEMP/notes.md" <<'NOTES'
+          ### Игра
+          
+          - Акведук, Вершинная роща и Ущелья. Две карты перенесены из авторских карт SC2, с сохранением рельефа и мест для баз. Резервуар и Две дамбы остались.
+          - Туман войны: рельеф и ресурсы видны с начала матча, разведка открывает текущие объекты.
+          - Исправлено поведение армии при приказе на атаку через A-клик. Уменьшена нагрузка на сервер при поиске маршрутов.
+          - Пересмотрены цены боевых юнитов. Скарабей получил 260 здоровья и отдельный восстанавливаемый запас прикрытия Богомола.
+          
+          ### Атлас
+          
+          - Новые арты и иконки Остова, обновлённые карточки всех четырёх рас.
+          - Сравнение сохраняет обе выбранные записи при переходах и обновлении. Исправлены неточные описания и характеристики.
+          
+          Распакуйте LAN-архив. На Windows запустите `Start-Windows.cmd`, на Linux `start-linux.sh`. Остальные игроки подключаются к хосту через браузер. Full и Lite переключаются прямо в матче.
+          
+          [Источники карт и изменения](https://github.com/Lesha123123/SALTWARS/blob/v4.4.0/docs/MAP-CREDITS.md).
+          NOTES
+          gh release create v4.4.0 "$OUT/SALTWARS-4.4.0-LAN.zip" "$OUT/SALTWARS-4.4.0-Atlas-HD.html" "$OUT/SHA256SUMS.txt" --target 6172a5da7bfcd21781acd274cd9253db9db67216 --title "SALTWARS 4.4.0" --notes-file "$RUNNER_TEMP/notes.md" --latest
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/v4.4.0" > "$RUNNER_TEMP/published-release.json"
+          python3 - "$OUT" "$RUNNER_TEMP/published-release.json" <<'PY'
+          import hashlib, json, sys
+          from pathlib import Path
+          folder, receipt = map(Path, sys.argv[1:])
+          meta = json.loads(receipt.read_text())
+          assert meta["tag_name"] == "v4.4.0" and not meta["draft"] and not meta["prerelease"]
+          assets = {x["name"]: x for x in meta["assets"]}
+          assert set(assets) == {"SALTWARS-4.4.0-LAN.zip","SALTWARS-4.4.0-Atlas-HD.html","SHA256SUMS.txt"}
+          for name, a in sorted(assets.items()):
+              p = folder / name
+              assert p.stat().st_size == a["size"] and a["state"] == "uploaded"
+              assert "sha256:"+hashlib.sha256(p.read_bytes()).hexdigest() == a["digest"]
+              print(a["name"], a["size"], a["digest"])
+          PY

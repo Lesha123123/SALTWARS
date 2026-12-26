@@ -1,6 +1,8 @@
 :root{color-scheme:dark;--bg:#0b1017;--panel:#172029;--line:#36434b;--muted:#aab8bf;--ink:#f2f4ee;--thread:#f0d7a1;--mat:#293438;--fog:#22323b;font:16px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif}
 *{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--bg)}[hidden]{display:none!important}
-:focus-visible{outline:2px solid var(--thread);outline-offset:3px}input,select,button{font:inherit}button,select,summary{cursor:pointer}a{color:inherit}button{color:inherit}img{display:block;max-width:100%}h1,h2,h3,h4,p,dl,dd,figure{margin:0}button,a,input,select{touch-action:manipulation}.visually-hidden{position:absolute;height:1px;width:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}body[data-house=forge],[data-house=forge]{--thread:#ffd099;--mat:#4d3324;--fog:#38261f}body[data-house=drift],[data-house=drift]{--thread:#9ce7ef;--mat:#193c4a;--fog:#102c38}body[data-house=prism],[data-house=prism]{--thread:#e7bcff;--mat:#3a254a;--fog:#261f3a}body[data-house=bastion],[data-house=bastion]{--thread:#e4eca8;--mat:#3b4629;--fog:#293222}
+:focus-visible{outline:2px solid color-mix(in srgb,var(--ink) 82%,var(--thread));outline-offset:3px}
+body[data-atlas-input=pointer] :focus:not(input):not(select):not(textarea){outline:none}
+.detail :is(h2,h3)[tabindex="-1"]:focus{outline:none}input,select,button{font:inherit}button,select,summary{cursor:pointer}a{color:inherit}button{color:inherit}img{display:block;max-width:100%}h1,h2,h3,h4,p,dl,dd,figure{margin:0}button,a,input,select{touch-action:manipulation}.visually-hidden{position:absolute;height:1px;width:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}body[data-house=forge],[data-house=forge]{--thread:#ffd099;--mat:#4d3324;--fog:#38261f}body[data-house=drift],[data-house=drift]{--thread:#9ce7ef;--mat:#193c4a;--fog:#102c38}body[data-house=prism],[data-house=prism]{--thread:#e7bcff;--mat:#3a254a;--fog:#261f3a}body[data-house=bastion],[data-house=bastion]{--thread:#e4eca8;--mat:#3b4629;--fog:#293222}
 .codex-bar{display:flex;align-items:center;gap:18px;padding:12px clamp(14px,4vw,82px);background:#101820;border-bottom:1px solid var(--line);min-height:56px}.brand{display:flex;align-items:center;gap:8px}.brand img:first-child{width:24px}.page-title{display:flex;align-items:center;gap:8px}.page-title h1{font-size:13px;font-weight:650}.page-title span,.static-note{font-size:11px;color:var(--muted)}.static-note,.lobby-link{margin-left:auto}.lobby-link{padding:7px 12px;color:var(--thread);text-decoration:none;background:transparent;border:1px solid var(--line);border-radius:4px}
 main{width:min(100%,1730px);margin:auto;padding:0 clamp(14px,4vw,82px) 25px}.loading,.room-context{margin:16px 0}.atlas-tools{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:15px 0 16px}.factions,.filters{display:flex;align-items:center;gap:5px;flex-wrap:wrap}.faction{display:inline-flex;align-items:center;gap:6px;min-height:37px;padding:6px 11px;text-decoration:none;color:#c5d3d8;border-bottom:2px solid transparent;font-size:14px;font-weight:580}.faction[data-active]{border-color:var(--thread);color:#fff}.faction:hover{background:#1c2830}.faction svg{color:var(--thread)}.filters label{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}.filters input,.filters select,.filters button,.catalog-head button{height:39px;background:#17212b;border:1px solid #3c4855;color:var(--ink);padding:4px 10px;border-radius:4px;font-size:13px}.filters input{width:clamp(170px,18vw,290px);min-width:0}.filters input::placeholder{color:#abbaC4}.filters select{max-width:184px}.filters button,.catalog-head button{background:#27343e;font-weight:650}.workspace{position:relative;display:block;height:auto;min-width:0}.detail{min-width:0;display:block;overflow:visible}.catalog{display:none}.index-open .catalog{display:block;margin:10px 0 20px;background:#14212a;border:1px solid #374957;border-radius:8px;overflow:hidden}.catalog-head{display:flex;gap:12px;align-items:center;padding:11px 15px;border-bottom:1px solid #344550}.catalog-head h2{font-size:16px}.catalog-head span{font-size:13px;color:var(--muted)}.catalog-head button{margin-left:auto}.index-open #catalog{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr));align-content:start;max-height:min(43svh,420px);overflow:auto;padding:6px}.catalog a{display:flex;align-items:center;gap:8px;padding:7px;border-radius:4px;text-decoration:none}.catalog a:hover,.catalog a[aria-current]{background:#2b3c44}.catalog strong,.catalog small{display:block;font-size:14px}.catalog small{font-size:11px;color:var(--muted)}.empty{padding:15px}.insignia{display:grid;place-items:center;flex:none;width:38px;height:38px;background:radial-gradient(at 45% 28%,#354047,#172126);color:var(--thread);border:1px solid #44515a;border-radius:5px}.insignia:empty::after{content:'◇'}
 .fc-portrait{display:block;width:100%;height:100%;background-size:400% 300%;background-repeat:no-repeat;background-position:var(--portrait-x) var(--portrait-y)}
@@ -132,7 +134,8 @@ main{width:min(100%,1730px);margin:auto;padding:0 clamp(14px,4vw,82px) 25px}.loa
 
 
 /* Keep long illustrated card titles intact instead of splitting at arbitrary letters. */
-@media (min-width:621px){.art-dossier[data-long-title] .dossier-copy{container-type:inline-size}.art-dossier[data-long-title] h2{font-size:min(clamp(34px,5vw,86px),13cqw);overflow-wrap:normal;word-break:normal}}
+.art-dossier .dossier-copy{container-type:inline-size}
+.art-dossier h2{font-size:clamp(18px,calc(100cqw/var(--title-fit,5.2)),67px);max-width:100%;min-width:0;overflow-wrap:normal;word-break:normal;hyphens:none;text-wrap:balance}
 
 /* Keep Cyrillic diacritics clear of the category line. */
 .art-dossier h2{line-height:1.10;margin-top:.14em}
@@ -148,7 +151,8 @@ main{width:min(100%,1730px);margin:auto;padding:0 clamp(14px,4vw,82px) 25px}.loa
 /* Остов / V4. The organic surface is a separate, reusable baked layer,
    never a screenshot: the three cards below are real catalog links. */
 body[data-house=bastion]{--thread:#d7e5a8;--mat:#394b2b;--fog:#243221;--ink:#f0f3db;--muted:#bdc4ad;--line:#485644;--ostov-bark:url("./assets/atlas/ostov-v4/ostov-membrane.webp");background:#151e17;position:relative;isolation:isolate;overflow-x:clip}
-body[data-house=bastion]::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;background-color:#17221a;background-image:var(--ostov-bark);background-position:center;background-repeat:no-repeat;background-size:cover}
+body[data-house=bastion]{background:radial-gradient(ellipse at 55% 7%,#2a3a29 0%,#18271c 40%,#151e17 78%)}
+body[data-house=bastion]::before{content:none}
 body[data-house=bastion] .codex-bar{position:relative;z-index:6;background:#121c16f5;border-color:#485744;padding-inline:clamp(20px,5.45vw,110px)}
 body[data-house=bastion] main{width:min(100%,1920px);padding-inline:clamp(22px,5.45vw,110px)}
 body[data-house=bastion] .atlas-tools{position:relative;z-index:6;margin:8px 0 4px;padding:5px 0;gap:12px;background:transparent}
@@ -186,20 +190,14 @@ body[data-house=bastion] .ostov-feature-card:not([data-specimen=hq]) .ostov-name
 body[data-house=bastion] .ostov-description{display:block;font:480 clamp(13px,1.01vw,18px)/1.38 system-ui,sans-serif;color:#c8d0bc;max-width:61ch;margin-top:4px}
 body[data-house=bastion] .ostov-arrow{display:block;position:absolute;right:clamp(12px,1.14vw,22px);top:clamp(33px,2.9vw,54px);width:clamp(15px,1.1vw,22px);height:clamp(15px,1.1vw,22px);color:#bccab0;background:linear-gradient(to top right,transparent 46%,currentColor 47% 54%,transparent 55%);pointer-events:none}
 body[data-house=bastion] .ostov-arrow::before{content:'';position:absolute;top:0;right:0;width:58%;height:58%;border-top:2px solid currentColor;border-right:2px solid currentColor}
-/* Actual V4 overlay transforms from the artist's 1920×1080 coordinate
-   manifest. X/width are relative to the live card, and Y is a percentage
-   of each proportional overlay's own height, so caption wrapping cannot
-   pull a tissue edge into the artwork. All are siblings of the mask. */
-body[data-house=bastion] .ostov-tissue{display:none;position:absolute;z-index:2;pointer-events:none;background-repeat:no-repeat;background-size:contain;background-position:center;top:0;}
-@media(min-width:1021px){
- body[data-house=bastion] .ostov-feature-card[data-specimen=depot] .ostov-lobe{display:block;left:-9.179%;width:134.3%;aspect-ratio:556/532;transform:translateY(-96.6172%);background-image:url("./assets/atlas/ostov-v4/ostov-principal-mantle.webp");filter:drop-shadow(1px 14px 14px rgba(0,0,0,.34));z-index:3;}
- body[data-house=bastion] .ostov-feature-card[data-specimen=hq] .ostov-lobe{display:block;left:87.386%;width:44.225%;aspect-ratio:291/275;transform:translateY(-49.8193%);background-image:url("./assets/atlas/ostov-v4/ostov-queen-sleeve.webp");filter:drop-shadow(1px 14px 14px rgba(0,0,0,.34));z-index:3;}
- body[data-house=bastion] .ostov-feature-card[data-specimen=hq] .ostov-contact-one{display:block;left:-0.608%;width:17.173%;aspect-ratio:113/55;transform:translateY(-43.6296%);background-image:url("./assets/atlas/ostov-v4/ostov-matka-upper.webp");filter:drop-shadow(0 3px 4px rgba(0,0,0,.30));}
- body[data-house=bastion] .ostov-feature-card[data-specimen=hq] .ostov-contact-two{display:block;left:95.289%;width:11.246%;aspect-ratio:74/108;transform:translateY(275.0076%);background-image:url("./assets/atlas/ostov-v4/ostov-matka-side.webp");filter:drop-shadow(0 3px 4px rgba(0,0,0,.30));}
- body[data-house=bastion] .ostov-feature-card[data-specimen=yard] .ostov-contact-one{display:block;left:2.736%;width:25.124%;aspect-ratio:101/68;transform:translateY(-50.0030%);background-image:url("./assets/atlas/ostov-v4/ostov-brood-upper.webp");filter:drop-shadow(0 3px 4px rgba(0,0,0,.30));}
- body[data-house=bastion] .ostov-feature-card[data-specimen=depot] .ostov-contact-one{display:block;left:6.28%;width:28.261%;aspect-ratio:117/74;transform:translateY(-56.7584%);background-image:url("./assets/atlas/ostov-v4/ostov-puzo-upper.webp");filter:drop-shadow(0 3px 4px rgba(0,0,0,.30));}
- body[data-house=bastion] .ostov-feature-card[data-specimen=depot] .ostov-contact-two{display:block;left:92.995%;width:8.454%;aspect-ratio:35/114;transform:translateY(95.6166%);background-image:url("./assets/atlas/ostov-v4/ostov-puzo-side.webp");filter:drop-shadow(0 3px 4px rgba(0,0,0,.30));}
-}
+/* V4 foreground geometry lives in atlas-scene.css. The same native masks
+   shape only the outward decorative collar, never the poster or caption. */
+body[data-house=bastion] .ostov-tissue{display:none;position:absolute;z-index:2;pointer-events:none;background-repeat:no-repeat;background-size:contain;background-position:center;}
+body[data-house=bastion] .ostov-feature-card::before{content:'';position:absolute;inset:-7px;z-index:-1;pointer-events:none;mask-size:100% 100%;mask-repeat:no-repeat;mask-position:center;
+ background:linear-gradient(144deg,#81946c4a,#1428193a),var(--ostov-bark);background-repeat:no-repeat;background-size:100% 100%,285% 188%;background-position:center,8% 63%;filter:drop-shadow(0 4px 5px #07130bbe)}
+body[data-house=bastion] .ostov-feature-card[data-specimen=hq]::before{mask-image:url("./assets/atlas/ostov-v4/ostov-mask-matka.webp")}
+body[data-house=bastion] .ostov-feature-card[data-specimen=yard]::before{mask-image:url("./assets/atlas/ostov-v4/ostov-mask-brood.webp");background-size:100% 100%,455% 260%;background-position:center,59% 92%}
+body[data-house=bastion] .ostov-feature-card[data-specimen=depot]::before{mask-image:url("./assets/atlas/ostov-v4/ostov-mask-puzo.webp");background-size:100% 100%,440% 257%;background-position:center,94% 81%}
 /* Other Ostov pages retain the same reading and navigation structure. The
    photographic surface stops at the panel, never over a paragraph/control. */
 body[data-house=bastion] .detail>h3,body[data-house=bastion] .stat-group h4{color:#e9efcd;text-shadow:0 1px 5px #0a140c}
@@ -212,67 +210,22 @@ body[data-house=bastion] :is(.stats,.highlights)>div{background:#1b2b20f8;color:
 body[data-house=bastion] :is(.stats,.highlights) dt{color:#c4cdb9}
 body[data-house=bastion] .highlights dd{color:#d4e4ae}
 body[data-house=bastion] .dossier:not(.ostov-intro){background:#16241bf7;border-color:#5a6c4e;border-radius:13px 19px 16px 21px;box-shadow:none}
-body[data-house=bastion] .dossier.art-dossier{grid-template-columns:minmax(0,35%) minmax(0,1fr);overflow:visible;border:0;isolation:isolate}
+body[data-house=bastion] .dossier.art-dossier{grid-template-columns:minmax(0,40%) minmax(0,1fr);overflow:hidden;border:1px solid #56664b;isolation:isolate}
 body[data-house=bastion] .art-dossier .dossier-copy{background:#142018f7;border-left-color:#819761;padding:clamp(18px,2.7vw,52px);border-radius:13px 0 0 21px}
 body[data-house=bastion] .art-dossier .hero-poster{width:100%;height:auto;max-height:none;object-fit:contain;align-self:start;justify-self:stretch;border-radius:0 19px 16px 0}
-body[data-house=bastion] .art-dossier::after{content:'';position:absolute;right:-1%;top:-2%;width:12%;height:9%;z-index:2;pointer-events:none;background:url("./assets/atlas/ostov-v4/ostov-puzo-upper.webp") no-repeat center/contain}
+body[data-house=bastion] .art-dossier::after{content:none}
 body[data-house=bastion] .compare-picker input,body[data-house=bastion] .compare-results{background:#111d16;color:#e6ecd4;border-color:#627257}
 body[data-house=bastion] .compare-option:is(:hover,[aria-selected=true]){background:#365034}
-body[data-house=bastion] .chapter-specimen:is(:hover,:focus-visible),body[data-house=bastion] .overview a:is(:hover,:focus-visible),body[data-house=bastion] .forms a:is(:hover,:focus-visible){border-color:#bcd38a}
-@media (hover:hover) and (prefers-reduced-motion:no-preference){body[data-house=bastion] .ostov-feature-card{transition:transform .28s ease,filter .28s ease}body[data-house=bastion] .ostov-feature-card:is(:hover,:focus-visible){transform:translateY(-3px) scale(1.025);filter:brightness(1.035);z-index:4}}
+body[data-house=bastion] .chapter-specimen:hover,body[data-house=bastion] .overview a:hover,body[data-house=bastion] .forms a:hover{border-color:#6b8259}
+@media (hover:hover) and (prefers-reduced-motion:no-preference){body[data-house=bastion] .ostov-feature-card{transition:transform .28s ease,filter .28s ease}body[data-house=bastion] .ostov-feature-card:hover,body[data-house=bastion][data-atlas-input=keyboard] .ostov-feature-card:focus-visible{transform:translateY(-3px) scale(1.025);filter:brightness(1.035);z-index:4}}
 @media (prefers-reduced-motion:reduce){body[data-house=bastion] .ostov-feature-card,body[data-house=bastion] .ostov-feature-card *{transition:none!important;animation:none!important}body[data-house=bastion] .ostov-feature-card{transform:none!important}}
-/* No phone-specific redesign: preserve a readable ordinary narrow fallback. */
-@media(max-width:1020px){body[data-house=bastion] .ostov-features{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}body[data-house=bastion] .ostov-feature-card[data-specimen=hq]{grid-column:1/-1;max-width:680px}body[data-house=bastion] .ostov-feature-card:is([data-specimen=yard],[data-specimen=depot]){margin-top:0}body[data-house=bastion] .ostov-lobe{display:none}body[data-house=bastion] .ostov-intro .chapter-action{position:static;margin-top:12px}body[data-house=bastion] .ostov-intro h2{font-size:clamp(60px,10vw,110px)}}
-@media(max-width:620px){body[data-house=bastion] main{padding-inline:13px}body[data-house=bastion] .ostov-features{grid-template-columns:minmax(0,1fr)}body[data-house=bastion] .ostov-tissue{display:none}body[data-house=bastion] .art-dossier:not(.ostov-intro){display:flex;flex-direction:column}body[data-house=bastion] .art-dossier .hero-poster{border-radius:10px 10px 0 0}}
-
-/* Alpha boundaries from the approved V4 sculpt; only the outer card skin has
-   a silhouette mask, while the actual poster retains its complete aspect. */
-@media(min-width:1021px){
-body[data-house=bastion] .ostov-surface{border-radius:0;box-shadow:none;-webkit-mask-size:100% 100%;-webkit-mask-repeat:no-repeat;-webkit-mask-position:center;mask-mode:alpha;mask-size:100% 100%;mask-repeat:no-repeat;mask-position:center}
-body[data-house=bastion] .ostov-feature-card .ostov-surface{border-radius:0}
-body[data-house=bastion] .ostov-feature-card[data-specimen=hq] .ostov-surface{border-radius:0;box-shadow:none;-webkit-mask-image:url("./assets/atlas/ostov-v4/ostov-mask-matka.webp");mask-image:url("./assets/atlas/ostov-v4/ostov-mask-matka.webp")}
-body[data-house=bastion] .ostov-feature-card[data-specimen=yard] .ostov-surface{border-radius:0;box-shadow:none;-webkit-mask-image:url("./assets/atlas/ostov-v4/ostov-mask-brood.webp");mask-image:url("./assets/atlas/ostov-v4/ostov-mask-brood.webp")}
-body[data-house=bastion] .ostov-feature-card[data-specimen=depot] .ostov-surface{border-radius:0;box-shadow:none;-webkit-mask-image:url("./assets/atlas/ostov-v4/ostov-mask-puzo.webp");mask-image:url("./assets/atlas/ostov-v4/ostov-mask-puzo.webp")}
-}
-
-/* Compact university-sized desktop viewport: retain the V4 composition
-   without hiding the useful controls or squeezing the three art surfaces. */
-@media (min-width:1021px) and (max-height:820px){
- body[data-house=bastion] .ostov-stage{padding-top:2px;padding-bottom:38px}
- body[data-house=bastion] .dossier.ostov-intro{padding:5px 0 4px}
- body[data-house=bastion] .ostov-intro h2{font-size:clamp(65px,7.1vw,106px);margin-top:5px}
- body[data-house=bastion] .ostov-intro .faction-caption{margin-top:6px;line-height:1.25}
- body[data-house=bastion] .ostov-feature-card[data-specimen=yard]{margin-top:clamp(50px,9vw,140px)}
- body[data-house=bastion] .ostov-feature-card[data-specimen=depot]{margin-top:clamp(38px,6.45vw,103px)}
-}
-
-/* Map the original V4 1920-wide scene to the real layout, including its
-   actual three recessed positions. The site has one extra live toolbar;
-   the membrane follows the section, not the viewport or a baked UI. */
-@media (min-width:1021px){
- body[data-house=bastion].is-house:not(.is-tree)::before{background-image:none}
- body[data-house=bastion] .ostov-stage{--ostov-scene-width:min(100vw,1920px);display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:calc(var(--ostov-scene-width)*.146875) auto;padding-top:0;padding-bottom:calc(var(--ostov-scene-width)*.065);}
- body[data-house=bastion] .ostov-stage::before{content:'';position:absolute;z-index:-1;pointer-events:none;left:50%;top:calc(var(--ostov-scene-width)*-.0369791667);width:var(--ostov-scene-width);height:calc(var(--ostov-scene-width)*.5625);transform:translateX(-50%);background:var(--ostov-bark) no-repeat center/100% 100%;mask-image:linear-gradient(#000 0 93%,transparent 100%);}
- body[data-house=bastion] .dossier.ostov-intro{grid-column:1;grid-row:1;align-self:start;position:relative;z-index:4;padding:calc(var(--ostov-scene-width)*.021) 0 4px;}
- body[data-house=bastion] .ostov-section-label{grid-column:1;grid-row:1;align-self:end;position:relative;z-index:4;margin:0 0 14px}
- body[data-house=bastion] .ostov-features{grid-column:1;grid-row:2;grid-template-columns:minmax(0,658fr) minmax(0,102fr) minmax(0,402fr) minmax(0,134fr) minmax(0,414fr);gap:0;}
- body[data-house=bastion] .ostov-feature-card[data-specimen=hq]{grid-column:1}
- body[data-house=bastion] .ostov-feature-card[data-specimen=yard]{grid-column:3;margin-top:calc(var(--ostov-scene-width)*.1166666667)}
- body[data-house=bastion] .ostov-feature-card[data-specimen=depot]{grid-column:5;margin-top:calc(var(--ostov-scene-width)*.0838541667)}
- body[data-house=bastion] .ostov-caption{min-height:calc(var(--ostov-scene-width)*.0583333333);padding:clamp(8px,.72vw,14px) clamp(12px,1.05vw,20px) clamp(10px,.72vw,14px);}
- body[data-house=bastion] .ostov-feature-card:not([data-specimen=hq]) .ostov-caption{min-height:calc(var(--ostov-scene-width)*.0614583333)}
- body[data-house=bastion] .ostov-name{font-size:clamp(23px,2.1vw,40px);margin-top:4px;margin-bottom:3px;}
- body[data-house=bastion] .ostov-feature-card:not([data-specimen=hq]) .ostov-name{font-size:clamp(20px,1.89vw,36px)}
-}
-@media(min-width:1021px) and (max-height:820px){body[data-house=bastion] .dossier.ostov-intro{padding-top:calc(var(--ostov-scene-width)*.013)}}
-
 /* Approved small catalog symbols only: preserve the entire V4 composition,
    canonical data, cinematic posters and all old gameplay sprite art. */
 .atlas-race-logo,.atlas-research-glyph{display:block;flex:none;background-repeat:no-repeat;background-position:center;background-size:contain;pointer-events:none}
 .atlas-race-logo{width:var(--atlas-mark-size,24px);height:var(--atlas-mark-size,24px)}
 .atlas-research-glyph{width:100%;height:100%}
 .atlas-research-role{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.atlas-research-role .atlas-research-glyph{width:28px;height:28px}
+.atlas-research-role .atlas-research-glyph{width:clamp(28px,2.5cqw,38px);height:clamp(28px,2.5cqw,38px);flex:none}
 .chapter-crest .atlas-race-logo{width:clamp(32px,4.7vw,72px);height:clamp(32px,4.7vw,72px)}
 @media(max-width:820px){.chapter-crest .atlas-race-logo{width:36px;height:36px}}
 @media(max-width:620px){.faction .atlas-race-logo{width:15px;height:15px}.tile-mark .atlas-race-logo{width:16px;height:16px}.chapter-crest .atlas-race-logo{width:29px;height:29px}}
@@ -297,3 +250,25 @@ body[data-house=bastion] .ostov-feature-card[data-specimen=depot] .ostov-surface
 .atlas-research-glyph[data-atlas-research="bastion:stinger"]{background-image:url("./assets/research-icons/bastion-stinger.webp")}
 .atlas-research-glyph[data-atlas-research="bastion:tumors"]{background-image:url("./assets/research-icons/bastion-tumors.webp")}
 .atlas-research-glyph[data-atlas-research="bastion:overgrowth"]{background-image:url("./assets/research-icons/bastion-overgrowth.webp")}
+
+/* Atlas 4.4: semantic links and topic-sized media. */
+.insignia .atlas-object-icon{display:block;width:100%;height:100%;object-fit:contain;border-radius:3px}
+.art-dossier .hero-research-art{grid-column:2;grid-row:1;display:block;align-self:center;justify-self:center;width:min(calc(100% - 28px),430px);height:auto;max-height:min(57svh,430px);aspect-ratio:1;object-fit:contain;margin:14px auto;border-radius:6px}
+.art-dossier .hero-research-art.atlas-research-glyph{background-size:contain;background-position:center;background-repeat:no-repeat;min-width:0}
+.dossier.research-dossier{grid-template-columns:minmax(0,45%) minmax(0,1fr)}
+.dossier.art-dossier .dossier-copy{min-width:0;max-width:100%;padding:clamp(16px,2.3vw,38px);overflow-wrap:anywhere}
+.dossier.art-dossier .hero-poster{margin:0;width:100%;height:auto;max-height:min(67svh,730px);object-fit:contain}
+.dossier.art-dossier h2{max-width:100%;min-width:0}
+.dossier .atlas-research-role:empty{display:none}
+.related.requirements{display:grid;gap:5px;justify-items:start}
+.requirements li{max-width:100%;min-width:0;padding:5px 0;line-height:1.65;color:var(--ink);overflow-wrap:anywhere}
+.requirement-link.object-link{display:inline-flex;align-items:center;vertical-align:middle;min-height:30px;max-width:100%;gap:6px;padding:2px 7px;border-radius:5px;line-height:1.2;background:color-mix(in srgb,var(--fog) 72%,#13212a);border-color:var(--line)}
+.requirement-link .insignia{width:23px;height:23px;flex:0 0 23px;border-radius:4px}
+.requirement-link strong{font-size:13px;font-weight:650;white-space:normal;overflow-wrap:anywhere}
+.requirement-link:hover{background:color-mix(in srgb,var(--mat) 62%,#152329);border-color:var(--line)}
+@container(max-width:690px){
+ .dossier.art-dossier,.dossier.research-dossier,body[data-house=bastion] .dossier.art-dossier{display:flex;flex-direction:column;align-items:stretch}
+ .dossier.art-dossier .dossier-copy{order:1}
+ .dossier.art-dossier .hero-poster,.dossier.art-dossier .hero-research-art,body[data-house=bastion] .art-dossier .hero-poster{order:0;margin:0 auto;max-width:100%;height:auto;max-height:54svh}
+ .dossier.art-dossier .hero-research-art{width:min(82%,420px);margin:16px auto}
+}

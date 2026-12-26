@@ -16,19 +16,19 @@
  position:relative;isolation:isolate;aspect-ratio:var(--scene-aspect);width:100%;max-width:100%;
  overflow:hidden;min-width:0;margin:0 0 24px;border-radius:8px;
  background-position:center;background-size:100% 100%;background-repeat:no-repeat;
- box-shadow:0 12px 35px #0004
+ box-shadow:0 6px 18px #0003
 }
 .race-scene-stage[data-scene-house=forge]{
  --scene-ink:#f1e7d6;--scene-soft:#d0bb9f;--scene-accent:#e2a35d;--scene-surface:#181d1d;
- background-color:#242b2b;background-image:url('./assets/atlas/race-scenes/forge/back.webp')
+ background-color:#242b2b;background-image:linear-gradient(to bottom,#0b1017 0%,transparent 3%,transparent 95%,#0b1017 100%),url('./assets/atlas/race-scenes/forge/back.webp')
 }
 .race-scene-stage[data-scene-house=drift]{
  --scene-ink:#e8f3f5;--scene-soft:#b7c8d1;--scene-accent:#82d8e4;--scene-surface:#14222b;
- background-color:#213340;background-image:url('./assets/atlas/race-scenes/drift/back.webp')
+ background-color:#213340;background-image:linear-gradient(to bottom,#0b1017 0%,transparent 3%,transparent 95%,#0b1017 100%),url('./assets/atlas/race-scenes/drift/back.webp')
 }
 .race-scene-stage[data-scene-house=prism]{
  --scene-ink:#f0eaff;--scene-soft:#c9bbdf;--scene-accent:#b5a1ff;--scene-surface:#17102d;
- background-color:#241c3b;background-image:url('./assets/atlas/race-scenes/prism/back.webp')
+ background-color:#241c3b;background-image:linear-gradient(to bottom,#0b1017 0%,transparent 3%,transparent 95%,#0b1017 100%),url('./assets/atlas/race-scenes/prism/back.webp')
 }
 .race-scene-label{position:absolute;top:var(--label-y);left:var(--label-x);z-index:3;display:flex;align-items:center;gap:clamp(6px,1cqw,16px);
  font:750 clamp(12px,1.55cqw,23px)/1.2 system-ui,sans-serif;letter-spacing:.07em;text-transform:uppercase;
@@ -68,21 +68,140 @@
 .race-scene-feature[data-scene-house=prism][data-specimen=hq] .race-scene-front{background-image:url('./assets/atlas/race-scenes/prism/contact-hq.webp')}
 .race-scene-feature[data-scene-house=prism][data-specimen=yard] .race-scene-front{background-image:url('./assets/atlas/race-scenes/prism/contact-yard.webp')}
 .race-scene-feature[data-scene-house=prism][data-specimen=node] .race-scene-front{background-image:url('./assets/atlas/race-scenes/prism/contact-node.webp')}
-/* Existing Ostov v4 geometry is untouched. Relative to its new reading column
-   rather than viewport: the old viewport-scaled skin spilled over navigation. */
-@media(min-width:1021px){
- body[data-house=bastion] .race-chapter .ostov-stage{
-  --ostov-scene-width:100cqw;padding-inline:clamp(12px,4.2cqw,68px);
-  grid-template-rows:max(125px,14.7cqw) auto;overflow-x:clip
+/* Ostov V4: a single 1920x1080 coordinate space. All anchors use the
+ * actual baked surface coordinates, not viewport units or nested grid clips.
+ * Matka [105,353,658], brood [865,577,402], Puzo [1401,514,414].
+ * The original seven transparent foreground pieces follow their own card;
+ * only the outer stage limits the scene. The full posts are separate.
+ */
+body[data-house=bastion] .race-chapter .ostov-stage{
+ position:relative;display:block;isolation:isolate;aspect-ratio:1920/1080;
+ width:100%;max-width:100%;min-width:0;margin:0 0 21px;padding:0;
+ background:linear-gradient(155deg,#19291d,#17251c 65%,#18271c);
+ border-radius:9px;overflow:clip
+}
+body[data-house=bastion] .race-chapter .ostov-stage::before,
+body[data-house=bastion] .race-chapter .ostov-stage::after{
+ content:'';position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:-1;transform:none;
+ background-repeat:no-repeat;background-position:center;background-size:100% 100%;
+ mask-image:linear-gradient(to bottom,transparent 0,#000 4%,#000 94%,transparent 100%)
+}
+body[data-house=bastion] .race-chapter .ostov-stage::before{
+ /* The approved membrane already includes a dark rectangular text recess.
+  * A broad vignette smooths its lower baked boundary into the actual tissue
+  * without replacing or flattening any foreground lobes. */
+ background-image:linear-gradient(to right,#19291d 0%,transparent 2%,transparent 98%,#17251c 100%),radial-gradient(ellipse 56% 60% at 12% 0%,#121f19 0%,#121f19 49%,#17251cdd 65%,#17251c52 83%,transparent 100%),var(--ostov-bark)
+}
+body[data-house=bastion] .race-chapter .ostov-stage::after{
+ background-image:url('./assets/atlas/race-scenes/bastion/membrane-glow.webp');opacity:.58
+}
+body[data-house=bastion] .race-chapter .ostov-intro{
+ position:absolute;top:5.4%;left:5.47%;width:52%;max-width:52%;z-index:6;padding:0;margin:0
+}
+body[data-house=bastion] .race-chapter .ostov-intro .dossier-copy{padding:0;max-width:100%}
+body[data-house=bastion] .race-chapter .ostov-intro .meta{font-size:clamp(10px,.85cqw,14px)}
+body[data-house=bastion] .race-chapter .ostov-intro h2{
+ width:auto;max-width:100%;font-size:clamp(37px,6.35cqw,112px);transform:none;line-height:.95;
+ margin:clamp(4px,.45cqw,8px) 0 0;letter-spacing:-.055em
+}
+body[data-house=bastion] .race-chapter .ostov-intro .faction-caption{
+ font-size:clamp(13px,1.5cqw,24px);margin-top:5px;line-height:1.27
+}
+body[data-house=bastion] .race-chapter .ostov-intro .chapter-action{
+ position:static;min-height:0;font-size:clamp(11px,1.05cqw,15px);padding:5px 11px;margin-top:8px
+}
+body[data-house=bastion] .race-chapter .ostov-intro .chapter-crest{display:none}
+body[data-house=bastion] .race-chapter .ostov-section-label{
+ position:absolute;left:5.47%;top:27%;margin:0;line-height:1.2;
+ font-size:clamp(12px,1.08cqw,17px);z-index:6
+}
+body[data-house=bastion] .race-chapter .ostov-features{
+ position:absolute;inset:0;display:block;isolation:isolate;overflow:visible;z-index:1;padding:0;pointer-events:none
+}
+body[data-house=bastion] .race-chapter .ostov-feature-card{
+ position:absolute;isolation:isolate;z-index:1;min-width:0;pointer-events:auto;margin:0;
+ border-radius:15px 10px 17px 11px;box-shadow:0 10px 18px #09110b77
+}
+body[data-house=bastion] .race-chapter .ostov-feature-card[data-specimen=hq]{left:5.46875%;top:32.685185%;width:34.270833%}
+body[data-house=bastion] .race-chapter .ostov-feature-card[data-specimen=yard]{left:45.052083%;top:53.425926%;width:20.9375%}
+body[data-house=bastion] .race-chapter .ostov-feature-card[data-specimen=depot]{left:72.96875%;top:47.592593%;width:21.5625%}
+body[data-house=bastion] .race-chapter .ostov-surface{
+ display:flex;flex-direction:column;position:relative;isolation:isolate;overflow:visible;z-index:1;
+ border-radius:13px 9px 16px 10px;background:#142019;box-shadow:inset 0 0 0 1px #6b815245,0 2px 8px #0c170fa0
+}
+body[data-house=bastion] .race-chapter .ostov-picture{padding:clamp(4px,.48cqw,9px);padding-bottom:0;border-radius:13px 9px 0 0;background:#142019}
+body[data-house=bastion] .race-chapter .ostov-poster{width:100%;height:auto;aspect-ratio:3/2;object-fit:contain;border-radius:6px 5px 2px 3px}
+body[data-house=bastion] .race-chapter .ostov-caption{
+ position:relative;z-index:4;display:grid;gap:1px;min-height:0;
+ padding:clamp(5px,.63cqw,12px) clamp(7px,.9cqw,16px) clamp(7px,.73cqw,13px);
+ background:linear-gradient(135deg,#253928,#142019 70%);border-radius:0 0 16px 10px;
+ border-top:1px solid #a0b77b36;overflow-wrap:anywhere
+}
+body[data-house=bastion] .race-chapter .ostov-meta{font-size:clamp(9px,.83cqw,13px);gap:6px}
+body[data-house=bastion] .race-chapter .ostov-name{
+ margin:3px 18px 0 0;max-width:100%;font-size:clamp(19px,2.4cqw,42px);letter-spacing:-.018em;
+ overflow-wrap:anywhere;text-transform:none;line-height:1.08
+}
+body[data-house=bastion] .race-chapter .ostov-feature-card:not([data-specimen=hq]) .ostov-name{font-size:clamp(16px,1.85cqw,30px)}
+body[data-house=bastion] .race-chapter .ostov-description{
+ margin:2px 0 0;max-width:100%;font-size:clamp(10px,1cqw,16px);line-height:1.28;overflow-wrap:anywhere
+}
+body[data-house=bastion] .race-chapter .ostov-arrow{right:9px;top:38%;width:clamp(12px,1.05cqw,18px);height:clamp(12px,1.05cqw,18px)}
+body[data-house=bastion] .race-chapter .ostov-tissue{display:block;position:absolute;top:0;z-index:2;pointer-events:none;filter:drop-shadow(0 3px 5px #08120b7a)}
+body[data-house=bastion] .race-chapter .ostov-feature-card[data-specimen=depot] .ostov-lobe{
+ left:-9.179%;width:134.3%;aspect-ratio:556/532;transform:translateY(-96.6172%);
+ background-image:url("./assets/atlas/ostov-v4/ostov-principal-mantle.webp");z-index:3;
+ mask-image:linear-gradient(to bottom,transparent 0,#000 7%,#000 100%)
+}
+body[data-house=bastion] .race-chapter .ostov-feature-card[data-specimen=hq] .ostov-lobe{
+ left:87.386%;width:44.225%;aspect-ratio:291/275;transform:translateY(-49.8193%);
+ background-image:url("./assets/atlas/ostov-v4/ostov-queen-sleeve.webp");z-index:3
+}
+body[data-house=bastion] .race-chapter .ostov-feature-card[data-specimen=hq] .ostov-contact-one{
+ left:-.608%;width:17.173%;aspect-ratio:113/55;transform:translateY(-43.6296%);
+ background-image:url("./assets/atlas/ostov-v4/ostov-matka-upper.webp")
+}
+body[data-house=bastion] .race-chapter .ostov-feature-card[data-specimen=hq] .ostov-contact-two{
+ left:95.289%;width:11.246%;aspect-ratio:74/108;transform:translateY(275.0076%);
+ background-image:url("./assets/atlas/ostov-v4/ostov-matka-side.webp");z-index:0
+}
+body[data-house=bastion] .race-chapter .ostov-feature-card[data-specimen=yard] .ostov-contact-one{
+ left:2.736%;width:25.124%;aspect-ratio:101/68;transform:translateY(-50.003%);
+ background-image:url("./assets/atlas/ostov-v4/ostov-brood-upper.webp")
+}
+body[data-house=bastion] .race-chapter .ostov-feature-card[data-specimen=yard] :is(.ostov-lobe,.ostov-contact-two){display:none}
+body[data-house=bastion] .race-chapter .ostov-feature-card[data-specimen=depot] .ostov-contact-one{
+ left:6.28%;width:28.261%;aspect-ratio:117/74;transform:translateY(-56.7584%);
+ background-image:url("./assets/atlas/ostov-v4/ostov-puzo-upper.webp")
+}
+body[data-house=bastion] .race-chapter .ostov-feature-card[data-specimen=depot] .ostov-contact-two{
+ left:92.995%;width:8.454%;aspect-ratio:35/114;transform:translateY(95.6166%);
+ background-image:url("./assets/atlas/ostov-v4/ostov-puzo-side.webp");z-index:0
+}
+/* At a narrow real reading column, including browser zoom, keep live
+ * content readable; no viewport-based false desktop layout. The dark
+ * material remains continuous, but large absolute overhangs are disabled.
+ */
+@container(max-width:870px){
+ body[data-house=bastion] .race-chapter .ostov-stage{aspect-ratio:auto;padding:20px 16px 22px;overflow:visible}
+ body[data-house=bastion] .race-chapter .ostov-stage::before,
+ body[data-house=bastion] .race-chapter .ostov-stage::after{background-size:cover;opacity:.48;border-radius:9px}
+ body[data-house=bastion] .race-chapter .ostov-intro{position:relative;inset:auto;width:100%;max-width:100%;margin-bottom:22px}
+ body[data-house=bastion] .race-chapter .ostov-intro h2{font-size:clamp(37px,9cqw,77px)}
+ body[data-house=bastion] .race-chapter .ostov-section-label{position:relative;inset:auto;margin-bottom:12px}
+ body[data-house=bastion] .race-chapter .ostov-features{position:relative;inset:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+ body[data-house=bastion] .race-chapter .ostov-feature-card:is([data-specimen=hq],[data-specimen=yard],[data-specimen=depot]){
+  position:relative;inset:auto;width:100%;max-width:none;margin:0
  }
- body[data-house=bastion] .race-chapter .ostov-intro h2{font-size:clamp(40px,5.65cqw,90px);line-height:.99}
- body[data-house=bastion] .race-chapter .ostov-intro .faction-caption{font-size:clamp(12px,1.25cqw,17px);line-height:1.2;margin-top:5px}
- body[data-house=bastion] .race-chapter .ostov-intro .chapter-action{font-size:clamp(11px,1.05cqw,15px);padding:5px 10px;margin-top:5px}
- body[data-house=bastion] .race-chapter .ostov-intro .chapter-crest{display:none}
- body[data-house=bastion] .race-chapter .ostov-caption{padding:clamp(7px,.9cqw,15px);min-height:calc(var(--ostov-scene-width)*.063)}
- body[data-house=bastion] .race-chapter .ostov-name{font-size:clamp(18px,2.25cqw,36px)}
- body[data-house=bastion] .race-chapter .ostov-feature-card:not([data-specimen=hq]) .ostov-name{font-size:clamp(14px,1.65cqw,29px)}
- body[data-house=bastion] .race-chapter .ostov-description{font-size:clamp(11px,1.04cqw,17px);line-height:1.27}
+ body[data-house=bastion] .race-chapter .ostov-feature-card[data-specimen=hq]{grid-column:1/-1}
+ body[data-house=bastion] .race-chapter .ostov-tissue{display:none!important}
+ body[data-house=bastion] .race-chapter .ostov-name{font-size:clamp(20px,4.1cqw,32px)}
+ body[data-house=bastion] .race-chapter .ostov-feature-card:not([data-specimen=hq]) .ostov-name{font-size:clamp(17px,3.1cqw,26px)}
+ body[data-house=bastion] .race-chapter .ostov-caption{padding:9px 11px}
+ body[data-house=bastion] .race-chapter .ostov-description{font-size:12px}
+}
+@container(max-width:400px){
+ body[data-house=bastion] .race-chapter .ostov-features{grid-template-columns:minmax(0,1fr)}
 }
 /* Repeatable compact catalogue materials (independent, true alpha details). */
 .race-card-decorated{position:relative;isolation:isolate;overflow:visible;z-index:0;
@@ -90,11 +209,29 @@
 .race-card-decorated[data-scene-house=forge]{--race-card-accent:#db9f58;--race-card-surface:#202624;background:#202624 url('./assets/atlas/race-scenes/forge/catalog-material.webp') center/cover}
 .race-card-decorated[data-scene-house=drift]{--race-card-accent:#6cc3d3;--race-card-surface:#192c37;background:#192c37 url('./assets/atlas/race-scenes/drift/catalog-material.webp') center/cover}
 .race-card-decorated[data-scene-house=prism]{--race-card-accent:#ac98f3;--race-card-surface:#221a3b;background:#221a3b url('./assets/atlas/race-scenes/prism/catalog-material.webp') center/cover}
-.race-card-decorated[data-scene-house=bastion]{--race-card-accent:#b1c98b;--race-card-surface:#1b291b;background:#1b291b url('./assets/atlas/ostov-v4/ostov-membrane.webp') center/cover}
+.race-card-decorated[data-scene-house=bastion]{--race-card-accent:#b1c98b;--race-card-surface:#1b291b;background:#1b291b}
 .race-card-decorated[data-scene-house=forge]{background-image:url('./assets/atlas/race-scenes/forge/catalog-slot.webp')}
 .race-card-decorated[data-scene-house=drift]{background-image:url('./assets/atlas/race-scenes/drift/catalog-slot.webp')}
 .race-card-decorated[data-scene-house=prism]{background-image:url('./assets/atlas/race-scenes/prism/catalog-slot.webp')}
-.race-card-decorated.race-catalog-card{padding:clamp(6px,.8vw,11px);background-size:100% 100%}
+.race-card-decorated.race-catalog-card{padding:clamp(7px,.8vw,11px);background-size:100% 100%;box-shadow:0 4px 11px #0003;border-radius:7px 10px 8px 6px}
+.race-card-decorated.race-catalog-card[data-scene-house=bastion]:not([data-category=research]){
+ background-image:linear-gradient(145deg,#19281c15,#17281c92),url("./assets/atlas/ostov-v4/ostov-membrane.webp");background-size:100% 100%,410% auto;
+ background-position:center,72% 74%;border:1px solid #57714f50;border-radius:12px 6px 13px 8px
+}
+.race-card-decorated[data-scene-house=bastion]:not([data-category=research])::before{
+ content:'';position:absolute;inset:-4px;z-index:-1;pointer-events:none;
+ background:linear-gradient(138deg,#67805327,#1b321ec0),url('./assets/atlas/ostov-v4/ostov-membrane.webp');background-size:100% 100%,380% auto;background-position:center,70% 76%;
+ mask:url("./assets/atlas/ostov-v4/ostov-mask-matka.webp") center/100% 100% no-repeat
+}
+.race-card-decorated[data-scene-house=bastion]:not([data-category=research]):nth-child(3n+2)::before{
+ mask-image:url("./assets/atlas/ostov-v4/ostov-mask-brood.webp")
+}
+.race-card-decorated[data-scene-house=bastion]:not([data-category=research]):nth-child(3n+3)::before{
+ mask-image:url("./assets/atlas/ostov-v4/ostov-mask-puzo.webp")
+}
+.race-card-decorated[data-scene-house=bastion]:not([data-category=research]):nth-child(2n){
+ background-position:center,36% 86%
+}
 .race-card-decorated .race-catalog-art{background:linear-gradient(170deg,#10171bb3,#070e17e5);overflow:hidden}
 .race-card-decorated .race-catalog-art img{object-fit:contain;transform:none}
 .race-card-decorated .race-catalog-copy{
@@ -110,19 +247,23 @@
 .race-card-decorated[data-scene-house=forge] .race-card-contact{background-image:url('./assets/atlas/race-scenes/forge/catalog-contact.webp')}
 .race-card-decorated[data-scene-house=drift] .race-card-contact{background-image:url('./assets/atlas/race-scenes/drift/catalog-contact.webp')}
 .race-card-decorated[data-scene-house=prism] .race-card-contact{background-image:url('./assets/atlas/race-scenes/prism/catalog-contact.webp');width:min(24%,76px);top:-4%;aspect-ratio:1.35}
-.race-card-decorated[data-scene-house=bastion] .race-card-contact{background-image:url('./assets/atlas/ostov-v4/ostov-queen-sleeve.webp');width:min(26%,84px);right:-1.5%;top:-3.5%;aspect-ratio:291/275}
+.race-card-decorated[data-scene-house=bastion] .race-card-contact{background-image:url('./assets/atlas/ostov-v4/ostov-queen-sleeve.webp');width:min(20%,58px);right:-3%;top:-3.5%;aspect-ratio:291/275}
+.race-card-decorated[data-scene-house=bastion]:nth-child(3n+2) .race-card-contact{background-image:url('./assets/atlas/ostov-v4/ostov-matka-upper.webp');left:-2%;right:auto;top:-2%;aspect-ratio:113/55}
+.race-card-decorated[data-scene-house=bastion]:nth-child(3n+3) .race-card-contact{background-image:url('./assets/atlas/ostov-v4/ostov-brood-upper.webp');right:-2%;top:-2.5%;aspect-ratio:101/68}
 .race-card-foot{position:absolute;z-index:3;pointer-events:none;right:-1%;bottom:-2%;width:min(19%,68px);
  aspect-ratio:1.25;background-position:center;background-repeat:no-repeat;background-size:contain;filter:drop-shadow(0 2px 2px #0008)}
 .race-card-decorated[data-scene-house=forge] .race-card-foot{background-image:url('./assets/atlas/race-scenes/forge/catalog-foot.webp')}
 .race-card-decorated[data-scene-house=drift] .race-card-foot{background-image:url('./assets/atlas/race-scenes/drift/catalog-foot.webp');aspect-ratio:1.75}
 .race-card-decorated[data-scene-house=prism] .race-card-foot{background-image:url('./assets/atlas/race-scenes/prism/catalog-foot.webp');right:auto;left:-1.5%;bottom:15%;width:min(12%,42px);aspect-ratio:1/1.6}
-.race-card-decorated[data-scene-house=bastion] .race-card-foot{background-image:url('./assets/atlas/ostov-v4/ostov-puzo-side.webp');right:-2%;bottom:3%;width:min(10%,31px);height:37%;aspect-ratio:35/114}
+.race-card-decorated[data-scene-house=bastion] .race-card-foot{background-image:url('./assets/atlas/ostov-v4/ostov-puzo-side.webp');right:-2.8%;bottom:5%;width:min(8%,25px);height:27%;aspect-ratio:35/114}
+.race-card-decorated[data-scene-house=bastion]:nth-child(3n+2) .race-card-foot{background-image:url('./assets/atlas/ostov-v4/ostov-matka-side.webp');right:-3%;aspect-ratio:74/108;width:min(16%,41px);height:auto;bottom:0}
+.race-card-decorated[data-scene-house=bastion]:nth-child(3n+3) .race-card-foot{left:-2%;right:auto;transform:scaleX(-1)}
 
-.race-scene-feature:focus-visible,.race-card-decorated:focus-visible{outline:2px solid var(--scene-accent,var(--race-card-accent));outline-offset:3px;z-index:5}
-.race-scene-feature:focus-visible .race-scene-surface,.race-card-decorated:focus-visible{box-shadow:0 0 0 2px #ffffff22,0 6px 18px #0008}
+body[data-atlas-input=keyboard] :is(.race-scene-feature,.race-card-decorated,.ostov-feature-card):focus-visible{outline:2px solid color-mix(in srgb,var(--ink) 84%,var(--thread));outline-offset:3px;z-index:5}
+body[data-atlas-input=keyboard] .race-scene-feature:focus-visible .race-scene-surface,body[data-atlas-input=keyboard] .race-card-decorated:focus-visible{box-shadow:0 0 0 1px #ffffff22,0 6px 18px #0008}
 @media(prefers-reduced-motion:no-preference){
  .race-scene-feature,.race-card-decorated{transition:transform .24s ease,box-shadow .24s ease;transform-origin:center}
- .race-scene-feature:focus-visible,.race-card-decorated:focus-visible{transform:translateY(-3px) scale(1.024)}
+ body[data-atlas-input=keyboard] :is(.race-scene-feature,.race-card-decorated):focus-visible{transform:translateY(-3px) scale(1.024)}
  @media(hover:hover){.race-scene-feature:hover,.race-card-decorated:hover{transform:translateY(-3px) scale(1.024);z-index:5}}
 }
 @media(prefers-reduced-motion:reduce){.race-scene-feature,.race-card-decorated{transform:none!important;transition:none!important}}
@@ -152,21 +293,13 @@
 .race-scene-feature[data-scene-house=prism][data-specimen=hq] .race-scene-front-light{background-image:url('./assets/atlas/race-scenes/prism/glow-hq.webp')}
 .race-scene-feature[data-scene-house=prism][data-specimen=yard] .race-scene-front-light{background-image:url('./assets/atlas/race-scenes/prism/glow-yard.webp')}
 .race-scene-feature[data-scene-house=prism][data-specimen=node] .race-scene-front-light{background-image:url('./assets/atlas/race-scenes/prism/glow-node.webp')}
-@media(min-width:1021px){
- body[data-house=bastion] .race-chapter .ostov-stage::after{
-  content:'';position:absolute;z-index:-1;pointer-events:none;left:50%;top:calc(var(--ostov-scene-width)*-.0369791667);
-  width:var(--ostov-scene-width);height:calc(var(--ostov-scene-width)*.5625);transform:translateX(-50%);
-  background:url('./assets/atlas/race-scenes/bastion/membrane-glow.webp') no-repeat center/100% 100%;
-  mask-image:linear-gradient(#000 0 93%,transparent 100%);opacity:.58
- }
-}
 @keyframes atlas-local-emission{0%,100%{opacity:.44}50%{opacity:.76}}
 @media(prefers-reduced-motion:no-preference){
  .race-scene-stage[data-scene-visible=true] :is(.race-scene-light,.race-scene-front-light){animation:atlas-local-emission 7.8s ease-in-out infinite}
  .race-scene-stage[data-scene-visible=true] .race-scene-front-light{animation-delay:-2.1s}
  body[data-house=bastion] .race-chapter .ostov-stage[data-scene-visible=true]::after{animation:atlas-local-emission 8.4s ease-in-out infinite}
- body[data-house=bastion] .race-chapter .ostov-feature-card:focus-visible{
-  transform:translateY(-3px) scale(1.023);z-index:4;outline:2px solid #bfdba0;outline-offset:3px
+ body[data-house=bastion][data-atlas-input=keyboard] .race-chapter .ostov-feature-card:focus-visible{
+  transform:translateY(-3px) scale(1.023);z-index:4
  }
 }
 @media(prefers-reduced-motion:reduce){
@@ -181,3 +314,15 @@ html.lite :is(.race-scene-light,.race-scene-front-light),html.lite body[data-hou
 }
 html.lite .race-scene-ambient-art{display:none}
 html.lite :is(.race-scene-front,.race-card-contact,.race-card-foot){filter:none}
+
+.race-card-decorated.race-catalog-card[data-category=research]{
+ background:color-mix(in srgb,var(--race-card-surface),#10191d 24%);background-image:none;
+ padding:6px;border-radius:8px;box-shadow:0 4px 10px #0003
+}
+.race-card-decorated[data-category=research] .race-catalog-art{background:none;z-index:1;padding:0}
+.race-card-decorated[data-category=research] .race-catalog-copy{padding-right:8px;border-radius:0 0 6px 6px}
+.race-card-decorated[data-category=research] :is(.race-card-contact,.race-card-foot){display:none}
+.race-card-decorated.race-catalog-card:not([data-category=research]) .race-catalog-copy{padding-right:14%}
+.race-card-decorated:not([data-category=research]) .race-catalog-art{
+ box-shadow:inset 0 0 0 1px #ffffff12
+}

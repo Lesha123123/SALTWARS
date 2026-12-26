@@ -12,6 +12,24 @@ func standardDurability(faction, kind string, s Spec) Spec {
 	case "worker":
 		s.Damage, s.Range = 5, 1.1
 	}
+	// Retune only existing Standard roles. The same spec path is used
+	// for orders, spawned actors, the public Rules and Atlas.
+	balanceFaction := faction
+	if faction == "" {
+		// A uniquely owned combatant has the same neutral catalog fallback;
+		// common scouts/guards/heavies remain generic until an owner is known.
+		for _, f := range []string{"forge", "drift", "prism", BastionFaction} {
+			if kind != "heavy" {
+				if _, ok := standardUnitBalance[f][kind]; ok {
+					balanceFaction = f
+					break
+				}
+			}
+		}
+	}
+	if values, ok := standardUnitBalance[balanceFaction][kind]; ok {
+		s.HP, s.Shield, s.Damage = values.hp, values.shield, values.damage
+	}
 	if faction == "forge" {
 		switch kind {
 		case "hq", "tower", "heavy", "bulwark":
@@ -28,6 +46,27 @@ func standardDurability(faction, kind string, s Spec) Spec {
 		}
 	}
 	return s
+}
+
+type balancedBody struct{ hp, shield, damage int }
+
+var standardUnitBalance = map[string]map[string]balancedBody{
+	"forge": {
+		"repairer": {130, 0, 0}, "bulwark": {200, 0, 12},
+		"suppressor": {140, 0, 21}, "heavy": {360, 0, 45},
+	},
+	"drift": {
+		"guide": {90, 0, 0}, "interceptor": {100, 0, 19},
+		"rocket": {140, 0, 26}, "heavy": {340, 0, 44},
+	},
+	"prism": {
+		"pulse": {75, 35, 10}, "observer": {60, 30, 0},
+		"star": {100, 45, 17}, "heavy": {260, 80, 45},
+	},
+	BastionFaction: {
+		"borer": {150, 0, 12}, "nurse": {120, 0, 0},
+		bastionShield: {260, 0, 0}, "heavy": {380, 0, 44},
+	},
 }
 
 const buildingShieldPause = 10 * Hz

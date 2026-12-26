@@ -178,7 +178,7 @@ func TestRecoveryBroodTreeSymbiosisAndPairs(t *testing.T) {
 	own2.Morph = 0
 	fieldCmd(t, g, p.ID, Command{Op: "train", Kind: spiderPair, IDs: []int{h.ID}})
 	fieldCmd(t, g, p.ID, Command{Op: "train", Kind: bastionPair, IDs: []int{h.ID}})
-	if g.freeBroodCount(h) != 1 || p.ore != 1620 {
+	if g.freeBroodCount(h) != 1 || p.ore != 1570 {
 		t.Fatal("one larva each; exact paired price", g.freeBroodCount(h), p.ore)
 	}
 	// Paid results survive loss of a tech gate, but new spider pairs do not.
@@ -257,8 +257,8 @@ func TestRecoveryBroodExactOracle(t *testing.T) {
 		pop            int
 		dep, mod, tech string
 	}{
-		"worker": {50, 10, 1, "", "", ""}, "scout": {60, 13, 1, "yard", "", ""}, "borer": {90, 13, 2, "yard", "", ""},
-		bastionPair: {160, 28, 3, "", "", symbiosis.ID}, "nurse": {100, 16, 2, "node", "", ""}, "heavy": {200, 25, 3, "lab", "", ""}, spiderPair: {110, 13, 2, "yard", "hatch", ""},
+		"worker": {50, 10, 1, "", "", ""}, "scout": {60, 13, 1, "yard", "", ""}, "borer": {120, 13, 2, "yard", "", ""},
+		bastionPair: {210, 28, 3, "", "", symbiosis.ID}, "nurse": {120, 16, 2, "node", "", ""}, "heavy": {230, 25, 3, "lab", "", ""}, spiderPair: {110, 13, 2, "yard", "hatch", ""},
 	}
 	rules := StandardRules()
 	doc := Encyclopedia("brood-a")

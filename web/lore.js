@@ -1,6 +1,6 @@
 // Release presentation only. IDs, transport, recovery and command text are not renamed.
 export const TITLE='SALTWARS';
-export const VERSION='4.3.0';
+export const VERSION='4.4.0';
 export const objectiveNames=Object.freeze({control:'Удержание точек',elimination:'На выбывание',skirmish:'Стычка'});
 export const factionNames=Object.freeze({forge:'Мартен',drift:'Вельты',prism:'Ирис',bastion:'Остов'});
 const factionAdvice=Object.freeze({
@@ -106,8 +106,9 @@ export function routeStartProblem(id,mode,objective,seats,mapRule){
   if(mapRule?.formats?.length){
     const format=mapRule.formats.find(f=>f.mode===mode),name=mapRule.name||'Карта';
     const a=seats.filter(p=>p.team===1).length,b=seats.filter(p=>p.team===2).length;
-    if(mode==='teams'&&(!format?.players.includes(seats.length)||a!==b||a+b!==seats.length))return '«'+name+'»: нужны две равные команды от 1×1 до 4×4.';
-    return format?.players.includes(seats.length)?'':'«'+name+'»: нужно от 2 до 8 игроков.';
+    const max=routeSeatLimit(id,mapRule);
+    if(mode==='teams'&&(!format?.players.includes(seats.length)||a!==b||a+b!==seats.length))return '«'+name+'»: нужны две равные команды от 1×1 до '+max/2+'×'+max/2+'.';
+    return format?.players.includes(seats.length)?'':'«'+name+'»: нужно от 2 до '+max+' игроков.';
   }
   if(!routeSeatLimit(id,mapRule))return '';
   if(id==='reservoir'&&mode!=='teams')return seats.length>=2&&seats.length<=4?'':'«Резервуар»: нужно от 2 до 4 игроков.';

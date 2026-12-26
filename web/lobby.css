@@ -593,3 +593,11 @@ html[data-graphics-edition="lite"] .map-art[data-map="dams"]{background-image:ur
 .local-graphics-choice select:focus-visible{outline:2px solid #9ed5c6;outline-offset:2px}
 .settings-inner .local-graphics-choice{justify-content:space-between;margin:0 0 10px;padding-bottom:10px;border-bottom:1px solid #3c4c57}
 @media (max-width:620px){.home-bottom{gap:7px;flex-wrap:wrap;height:auto;min-height:60px;padding:9px 0}.home-bottom .local-graphics-choice span{font-size:11px}}
+
+/* Real source-authored map materials, original illustrative textures. */
+.map-art[data-map="aqueduct"]{background:#334c38 url(./assets/visual/aqueduct-mini.webp) center/cover no-repeat}
+html[data-graphics-edition="lite"] .map-art[data-map="aqueduct"]{background-image:url('./assets/lite/visual/aqueduct-mini.webp')}
+.map-art[data-map="pinnacle-grove"]{background:#314a3c url(./assets/visual/pinnacle-grove-mini.webp) center/cover no-repeat}
+html[data-graphics-edition="lite"] .map-art[data-map="pinnacle-grove"]{background-image:url('./assets/lite/visual/pinnacle-grove-mini.webp')}
+.map-art[data-map="gorges"]{background:#a78964 url(./assets/visual/gorges-mini.webp) center/cover no-repeat}
+html[data-graphics-edition="lite"] .map-art[data-map="gorges"]{background-image:url('./assets/lite/visual/gorges-mini.webp')}

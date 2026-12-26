@@ -16,14 +16,20 @@ func TestOstovAtlasThemeLazyMedia(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	css, err := fs.ReadFile(source, "encyclopedia.css")
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The same V4 layers are now split between the base theme and the
+	// composed scene stylesheet. Keep their full lazy/size/HTTP witness.
+	styles := map[string][]byte{}
 	named := map[string]bool{}
 	pattern := regexp.MustCompile(`\./assets/atlas/ostov-v4/[a-z0-9-]+\.webp`)
-	for _, name := range pattern.FindAll(css, -1) {
-		named[string(name[2:])] = true
+	for _, file := range []string{"encyclopedia.css", "atlas-scene.css"} {
+		css, err := fs.ReadFile(source, file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		styles[file] = css
+		for _, name := range pattern.FindAll(css, -1) {
+			named[string(name[2:])] = true
+		}
 	}
 	if len(named) < 4 {
 		t.Fatal("missing actual organic layers", len(named))
@@ -60,8 +66,10 @@ func TestOstovAtlasThemeLazyMedia(t *testing.T) {
 			t.Fatal("game root references atlas theme", route, w.Code)
 		}
 	}
-	if w := req("/encyclopedia.css"); w.Code != 200 || !bytes.Equal(w.Body.Bytes(), css) {
-		t.Fatal("current live stylesheet unavailable")
+	for file, css := range styles {
+		if w := req("/" + file); w.Code != 200 || !bytes.Equal(w.Body.Bytes(), css) {
+			t.Fatal("current live stylesheet unavailable", file)
+		}
 	}
 	if traced.atlasOpens != 0 {
 		t.Fatal("theme read before a targeted image request")

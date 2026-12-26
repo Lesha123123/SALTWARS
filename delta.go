@@ -13,33 +13,35 @@ import (
 )
 
 type deltaFrame struct {
-	ForbiddenBuild  *string           `json:"fb,omitempty"`
-	BuildBlocked    *string           `json:"bb,omitempty"`
-	Pause           *pauseView        `json:"pv,omitempty"`
-	Field           *string           `json:"fld,omitempty"`
-	Base            uint64            `json:"base"`
-	Seq             uint64            `json:"seq"`
-	Coalesced       int               `json:"c,omitempty"`
-	Tick            int               `json:"t"`
-	ViewRev         uint64            `json:"v,omitempty"`
-	Host            *int              `json:"h,omitempty"`
-	Players         []publicSeat      `json:"p,omitempty"`
-	Resources       *[3]int           `json:"r,omitempty"`
-	Fog             [][2]any          `json:"f,omitempty"`
-	Terrain         [][2]any          `json:"a,omitempty"`
-	PackedFog       string            `json:"fg,omitempty"`
-	PackedTerrain   string            `json:"tr,omitempty"`
-	Entities        []sim.Entity      `json:"u,omitempty"`
-	Motion          [][3]int          `json:"m,omitempty"`
-	PackedMotion    []byte            `json:"q,omitempty"`
-	RemoveEntities  []int             `json:"x,omitempty"`
-	EntityOrder     []int             `json:"o,omitempty"`
-	Events          []sim.Event       `json:"e,omitempty"`
-	RemoveEvents    []int             `json:"z,omitempty"`
-	Scores          *[]sim.Score      `json:"s,omitempty"`
-	Stations        *[]sim.Station    `json:"st,omitempty"`
-	Technologies    *[]sim.TechState  `json:"te,omitempty"`
-	PlacementBlocks *[]sim.KnownBlock `json:"pb,omitempty"`
+	ForbiddenBuild      *string                   `json:"fb,omitempty"`
+	BuildBlocked        *string                   `json:"bb,omitempty"`
+	Pause               *pauseView                `json:"pv,omitempty"`
+	Field               *string                   `json:"fld,omitempty"`
+	Base                uint64                    `json:"base"`
+	Seq                 uint64                    `json:"seq"`
+	Coalesced           int                       `json:"c,omitempty"`
+	Tick                int                       `json:"t"`
+	ViewRev             uint64                    `json:"v,omitempty"`
+	Host                *int                      `json:"h,omitempty"`
+	Players             []publicSeat              `json:"p,omitempty"`
+	Resources           *[3]int                   `json:"r,omitempty"`
+	Fog                 [][2]any                  `json:"f,omitempty"`
+	Terrain             [][2]any                  `json:"a,omitempty"`
+	PackedFog           string                    `json:"fg,omitempty"`
+	PackedTerrain       string                    `json:"tr,omitempty"`
+	Entities            []sim.Entity              `json:"u,omitempty"`
+	Motion              [][3]int                  `json:"m,omitempty"`
+	PackedMotion        []byte                    `json:"q,omitempty"`
+	RemoveEntities      []int                     `json:"x,omitempty"`
+	EntityOrder         []int                     `json:"o,omitempty"`
+	Events              []sim.Event               `json:"e,omitempty"`
+	RemoveEvents        []int                     `json:"z,omitempty"`
+	Scores              *[]sim.Score              `json:"s,omitempty"`
+	Stations            *[]sim.Station            `json:"st,omitempty"`
+	Technologies        *[]sim.TechState          `json:"te,omitempty"`
+	PlacementBlocks     *[]sim.KnownBlock         `json:"pb,omitempty"`
+	OreMemory           *[]int                    `json:"om,omitempty"`
+	RememberedBuildings *[]sim.RememberedBuilding `json:"rb,omitempty"`
 
 	// Outer nil means no change; inner nil explicitly removes private status.
 	IrisConstruction **sim.IrisConstructionState `json:"ic,omitempty"`
@@ -52,7 +54,7 @@ func (d *deltaFrame) clockOnly() bool {
 	return d.IrisConstruction == nil && d.ForbiddenBuild == nil && d.BuildBlocked == nil && d.Pause == nil && d.Field == nil && d.Host == nil && len(d.Players) == 0 && d.Resources == nil &&
 		len(d.Fog) == 0 && len(d.Terrain) == 0 && d.PackedFog == "" && d.PackedTerrain == "" && len(d.Entities) == 0 && len(d.Motion) == 0 && len(d.PackedMotion) == 0 && len(d.RemoveEntities) == 0 &&
 		len(d.EntityOrder) == 0 && len(d.Events) == 0 && len(d.RemoveEvents) == 0 &&
-		d.Scores == nil && d.Stations == nil && d.Technologies == nil && d.PlacementBlocks == nil
+		d.Scores == nil && d.Stations == nil && d.Technologies == nil && d.PlacementBlocks == nil && d.OreMemory == nil && d.RememberedBuildings == nil
 }
 func (d *deltaFrame) canHoldClock(old *sim.State) bool {
 	if old.EndTick == 0 {
@@ -88,7 +90,7 @@ func (d *deltaScratch) build(old, cur snapshot, base uint64) (*deltaFrame, bool)
 	if a.W != b.W || a.H != b.H || a.EndTick != b.EndTick || a.Over != b.Over ||
 		a.Winner != b.Winner || a.Reason != b.Reason || b.Tick < a.Tick ||
 		a.Objective != b.Objective || a.Goal != b.Goal || !slices.Equal(a.Deposits, b.Deposits) || !slices.Equal(a.BaseSites, b.BaseSites) ||
-		len(a.Fog) != len(b.Fog) || len(a.Terrain) != len(b.Terrain) || a.Elevation != b.Elevation {
+		len(a.Fog) != len(b.Fog) || len(a.Terrain) != len(b.Terrain) || a.Elevation != b.Elevation || a.PublicTerrain != b.PublicTerrain {
 		return nil, false
 	}
 	// Only the stream goroutine owns this scratch. Encode/flush (or suppress
@@ -153,6 +155,20 @@ func (d *deltaScratch) build(old, cur snapshot, base uint64) (*deltaFrame, bool)
 			blocks = []sim.KnownBlock{}
 		}
 		next.PlacementBlocks = &blocks
+	}
+	if !slices.Equal(a.OreMemory, b.OreMemory) {
+		ore := b.OreMemory
+		if len(ore) == 0 {
+			ore = []int{}
+		}
+		next.OreMemory = &ore
+	}
+	if !slices.Equal(a.RememberedBuildings, b.RememberedBuildings) {
+		buildings := b.RememberedBuildings
+		if len(buildings) == 0 {
+			buildings = []sim.RememberedBuilding{}
+		}
+		next.RememberedBuildings = &buildings
 	}
 	next.Fog = diffCells(next.Fog, a.Fog, b.Fog)
 	next.Terrain = diffCells(next.Terrain, a.Terrain, b.Terrain)
@@ -303,7 +319,7 @@ func equalEntityNonPosition(a, b *sim.Entity) bool {
 		slices.Equal(a.Produces, b.Produces) && slices.Equal(a.Orders, b.Orders) &&
 		slices.Equal(a.NextOrders, b.NextOrders) && equalValue(a.Plan, b.Plan) && equalValue(a.Rally, b.Rally) && equalValue(a.Patrol, b.Patrol) &&
 		a.Target == b.Target && a.Action == b.Action && a.DX == b.DX && a.DY == b.DY &&
-		a.Mod == b.Mod && a.Morph == b.Morph && a.MorphTotal == b.MorphTotal && a.MorphOrderID == b.MorphOrderID && a.Linked == b.Linked && a.Moving == b.Moving && a.Cover == b.Cover && a.Holding == b.Holding && a.Reserve == b.Reserve && a.ReserveSec == b.ReserveSec
+		a.Mod == b.Mod && a.Morph == b.Morph && a.MorphTotal == b.MorphTotal && a.MorphOrderID == b.MorphOrderID && a.Linked == b.Linked && a.Moving == b.Moving && a.Cover == b.Cover && a.CoverPool == b.CoverPool && a.CoverPoolMax == b.CoverPoolMax && a.Holding == b.Holding && a.Reserve == b.Reserve && a.ReserveSec == b.ReserveSec
 }
 
 // X and Y in sim.View already have centicell precision. Compact only when

@@ -23,6 +23,15 @@ func (g *Game) SpectatorView(id int) (State, bool) {
 	// accounts, command queues, research, goals, events or production.
 	s.Fog = strings.Repeat("2", s.W*s.H)
 	s.Terrain = string(g.world.terrain)
+	s.RememberedBuildings = nil
+	if s.PublicTerrain != "" {
+		s.OreMemory = make([]int, len(g.deposits))
+		for i, id := range g.depositActors {
+			if a := g.alive(id); a != nil {
+				s.OreMemory[i] = a.HP
+			}
+		}
+	}
 	s.Ore, s.Pop, s.Cap = 0, 0, 0
 	s.Technologies = nil
 	s.Events = []Event{}

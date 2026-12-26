@@ -11,9 +11,13 @@ import (
 const BastionFaction = "bastion"
 
 const (
-	bastionPair   = "bastion_pair"
-	bastionShield = "shield"
-	coverDistance = 2.4
+	bastionPair             = "bastion_pair"
+	bastionShield           = "shield"
+	coverDistance           = 2.4
+	standardBastionPairCost = 210
+	bastionReserveMax       = 80
+	bastionReservePause     = 5 * Hz
+	bastionReserveRate      = 10 // points/second, Hz=10, one point/tick
 )
 
 func isBastion(p *playerState) bool { return p != nil && p.Faction == BastionFaction }
@@ -144,4 +148,114 @@ func (g *Game) bastionHits() []coverHit {
 		out = append(out, coverHit{h.source, c.shield, n})
 	}
 	return out
+}
+
+// Standard Shield is a distinct reserve, never Scarab HP. Snap all direct
+// Scarab damage before deciding which pairs can cover this salvo. A Scarab
+// killed in this simultaneous salvo cannot protect its mate, regardless of
+// hit insertion order, as in the previous direct-lethal priority rule.
+// Only the order of hits on the same paired guard is canonicalized; other
+// combatants keep their existing damage ordering.
+func (g *Game) standardBastionHits() {
+	type pairedDamage struct {
+		shield  *actor
+		guard   *actor
+		indices []int
+	}
+	var pairs []pairedDamage
+	byGuard := map[int]int{}
+	for i, h := range g.hits {
+		t := h.target
+		if t.Kind != "guard" || t.partner <= 0 || t.HP <= 0 {
+			continue
+		}
+		if n, ok := byGuard[t.ID]; ok {
+			pairs[n].indices = append(pairs[n].indices, i)
+			continue
+		}
+		s := g.coverPartner(t)
+		if s == nil || s.coverReserve <= 0 || !g.coverInReach(t, s) {
+			continue
+		}
+		byGuard[t.ID] = len(pairs)
+		pairs = append(pairs, pairedDamage{shield: s, guard: t, indices: []int{i}})
+	}
+	if len(pairs) == 0 {
+		return
+	}
+	direct := map[int]int{}
+	for _, p := range pairs {
+		direct[p.shield.ID] = 0
+	}
+	for _, h := range g.hits {
+		if sum, ok := direct[h.target.ID]; ok {
+			direct[h.target.ID] = sum + h.damage
+		}
+	}
+	for _, p := range pairs {
+		if direct[p.shield.ID] >= p.shield.HP {
+			continue
+		}
+		ordered := make([]hit, len(p.indices))
+		for i, idx := range p.indices {
+			ordered[i] = g.hits[idx]
+		}
+		slices.SortStableFunc(ordered, func(a, b hit) int {
+			if d := cmp.Compare(a.source.ID, b.source.ID); d != 0 {
+				return d
+			}
+			if d := cmp.Compare(a.damage, b.damage); d != 0 {
+				return d
+			}
+			return cmp.Compare(a.slowUntil, b.slowUntil)
+		})
+		hp := p.guard.HP
+		for i, idx := range p.indices {
+			h := ordered[i]
+			protect := min(p.shield.coverReserve, h.damage/3)
+			// Never spend a reserve on a shot that would still kill this
+			// guard even with the full possible protection, or on overkill.
+			if protect > 0 && hp > h.damage-protect {
+				h.damage -= protect
+				p.shield.coverReserve -= protect
+				p.shield.coverSpentAt = g.tick
+			}
+			hp = max(0, hp-h.damage)
+			g.hits[idx] = h
+		}
+	}
+}
+
+func (g *Game) rechargeBastionReserve(s *actor) {
+	// Only a living, mutually linked pair can regenerate. A fresh hit on
+	// either body, the mantis firing, or expenditure restarts the quiet
+	// interval. No regeneration across obstacles or while separated.
+	if s.HP <= 0 || s.coverReserve >= bastionReserveMax {
+		return
+	}
+	m := g.coverPartner(s)
+	if m == nil || !g.coverInReach(m, s) || g.tick < max(s.lastHit, m.lastHit, m.lastShot, s.coverSpentAt)+bastionReservePause {
+		return
+	}
+	// The simulation advances 10 ticks/sec; integer accumulation also
+	// keeps the intended rate if Hz changes in the future.
+	gain := (g.tick*bastionReserveRate)/Hz - ((g.tick-1)*bastionReserveRate)/Hz
+	s.coverReserve = min(bastionReserveMax, s.coverReserve+gain)
+}
+
+func (g *Game) writeBastionCover(e *actor, v *Entity) {
+	v.Cover = g.bastionCoverState(e)
+	if !g.standard {
+		return
+	}
+	s := e
+	if e.Kind != bastionShield {
+		s = g.coverPartner(e)
+	}
+	if s != nil && s.Kind == bastionShield {
+		v.CoverPool, v.CoverPoolMax = s.coverReserve, bastionReserveMax
+		if v.Cover == "near" && v.CoverPool == 0 {
+			v.Cover = "empty"
+		}
+	}
 }

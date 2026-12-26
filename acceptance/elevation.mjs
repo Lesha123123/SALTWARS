@@ -57,8 +57,6 @@ const ctx={setTransform:noop,fillRect:noop,drawImage(img){images.push(img)},save
 const mapLayer={},elevLayer={},fogLayer={};
 const b=Object.create(Battlefield.prototype);Object.assign(b,{mc:ctx,w:N,h:N,theme:{mini:'#000'},overview:mapLayer,elevationLayer:elevLayer,fogPixels:fogLayer,baseSites:fixedSites,deposits:[],objectives:[],prevFog:full.fog,displayed:new Map(),color:()=>{throw new Error('marker attempted owner lookup')}});
 const opts={W:200,H:200,dpr:1,camera:{x:77,y:77,z:26},rules:{},you:1,relation:()=>0,selected:new Set(),effects:[],now:0,sceneW:1000,sceneH:700};
-b.drawMini(opts);assert.deepEqual(images,[mapLayer,elevLayer,fogLayer]);assert.equal(markers.length,16);
-const a=miniBounds(200,200,N,N);
-for(const p of fixedSites)assert(markers.some(v=>Math.abs(v[0]-(a.x+a.s*p.x-3.1))<1e-8&&Math.abs(v[1]-(a.y+a.s*p.y-3.1))<1e-8));
+b.drawMini(opts);assert.deepEqual(images,[mapLayer,elevLayer,fogLayer]);assert.equal(markers.length,0);
 images.length=markers.length=0;delete b.elevationLayer;delete b.baseSites;b.drawMini(opts);assert.deepEqual(images,[mapLayer,fogLayer]);assert.equal(markers.length,0);
-console.log('PASS fixed Quarry154 exact native tag hash, all 16 client pad footprints, height+site delta preservation, actual minimap layer below fog and public markers; old replay no height or markers. Node mock only.');
+console.log('PASS fixed Quarry154 exact native tag hash, no visible HQ pad markers, height+site delta preservation, actual minimap layer below fog; old replay no height or markers. Node mock only.');

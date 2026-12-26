@@ -64,7 +64,7 @@ func (g *Game) Command(id int, c Command) error {
 	q := vec{c.X, c.Y}
 	switch c.Op {
 	case "relocate", "move", "assault", "build", "ping", "rally", "patrol":
-		if (c.Op != "rally" || c.Kind != "clear") && (math.IsNaN(q.x) || math.IsNaN(q.y) || g.world.cell(q) < 0 || q.x < 1 || q.y < 1 || q.x >= float64(g.world.width())-1 || q.y >= float64(g.world.width())-1) {
+		if (c.Op != "rally" || c.Kind != "clear") && (math.IsNaN(q.x) || math.IsNaN(q.y) || g.world.cell(q) < 0 || !g.world.playableAt(q) || q.x < 1 || q.y < 1 || q.x >= float64(g.world.width())-1 || q.y >= float64(g.world.width())-1) {
 			return fmt.Errorf("Выберите клетку на карте.")
 		}
 	}
@@ -324,6 +324,9 @@ func (g *Game) Command(id int, c Command) error {
 			return fmt.Errorf("У Ириса соль добывают Сифоны")
 		}
 		if g.standard {
+			if c.Target == 0 && g.publicTerrain != "" {
+				return g.commandMineSite(p, sel, c, q)
+			}
 			t := g.alive(c.Target)
 			if !g.canSee(p, t) || t.Kind != "ore" {
 				return fmt.Errorf("Укажите видимую жилу соли")
@@ -546,6 +549,10 @@ func (g *Game) formationGoal(p *playerState, e *actor, q vec, k int) vec {
 	}
 	s.x = max(1.5, min(float64(g.world.width())-1.5, s.x))
 	s.y = max(1.5, min(float64(g.world.width())-1.5, s.y))
+	if r := g.world.playableRect; r != [4]int{} {
+		s.x = max(float64(r[0])+.5, min(float64(r[2])-.5, s.x))
+		s.y = max(float64(r[1])+.5, min(float64(r[3])-.5, s.y))
+	}
 	if airborne(e) {
 		return s
 	}

@@ -736,7 +736,7 @@ func (h *hub) enter(name, code string, now time.Time) (sessionReply, error) {
 		}
 		r = &room{
 			code: code, phase: "lobby", host: 1, replay: h.replay, store: h.store,
-			config: lobbyConfig{Map: defaultOption(h.rules.Maps, "ring"), Mode: "ffa", Minutes: 15, Objective: "control"},
+			config: lobbyConfig{Map: defaultOption(h.rules.Maps, "reservoir"), Mode: "ffa", Minutes: 15, Objective: "control"},
 		}
 		h.rooms[code] = r
 	} else if r == nil {
@@ -1355,7 +1355,18 @@ func gameCommand(in wireCommand) (sim.Command, error) {
 		if len(in.IDs) != 1 || in.Target <= 0 || in.Kind != "" || in.X != nil || in.Y != nil {
 			return sim.Command{}, issue(400, "Выберите одного Клепальщика и постройку для разбора.")
 		}
-	case "attack", "mine", "deliver", "force-fire":
+	case "mine":
+		if in.Target == 0 {
+			// Coordinates are a public authored resource marker, not an ID
+			// chosen by looking into the concealed world.
+			if in.X == nil || in.Y == nil || !validCoordinate(*in.X) || !validCoordinate(*in.Y) || in.Kind != "" {
+				return sim.Command{}, issue(400, "Укажите отмеченную жилу соли.")
+			}
+			out.X, out.Y = *in.X, *in.Y
+		} else if in.Target < 0 {
+			return sim.Command{}, issue(400, "Не выбрана цель команды.")
+		}
+	case "attack", "deliver", "force-fire":
 		if in.Target <= 0 {
 			return sim.Command{}, issue(400, "Не выбрана цель команды.")
 		}

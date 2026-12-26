@@ -25,6 +25,7 @@ var starts = [8]vec{
 const maxWorldSize = 178
 
 type world struct {
+	playableRect              [4]int // optional source-map playable bounds, not terrain raster dimensions
 	size                      int
 	terrain                   []byte
 	sightCache                map[int][]uint16
@@ -42,19 +43,24 @@ type world struct {
 func idx(x, y int) int    { return y*worldSize + x }
 func xy(i int) (x, y int) { return i % worldSize, i / worldSize }
 func center(i int) vec    { x, y := xy(i); return vec{float64(x) + .5, float64(y) + .5} }
-func cell(v vec) int      { return (world{size: worldSize}).cell(v) }
+func cell(v vec) int      { return (&world{size: worldSize}).cell(v) }
 
-func (w world) width() int {
+func (w *world) playableAt(q vec) bool {
+	r := w.playableRect
+	return r == [4]int{} || q.x >= float64(r[0]) && q.y >= float64(r[1]) && q.x < float64(r[2]) && q.y < float64(r[3])
+}
+
+func (w *world) width() int {
 	if w.size == 0 {
 		return worldSize
 	}
 	return w.size
 }
-func (w world) idx(x, y int) int    { return y*w.width() + x }
-func (w world) xy(i int) (int, int) { n := w.width(); return i % n, i / n }
-func (w world) center(i int) vec    { x, y := w.xy(i); return vec{float64(x) + .5, float64(y) + .5} }
-func (w world) middle() vec         { m := float64(w.width()) / 2; return vec{m, m} }
-func (w world) cell(v vec) int {
+func (w *world) idx(x, y int) int    { return y*w.width() + x }
+func (w *world) xy(i int) (int, int) { n := w.width(); return i % n, i / n }
+func (w *world) center(i int) vec    { x, y := w.xy(i); return vec{float64(x) + .5, float64(y) + .5} }
+func (w *world) middle() vec         { m := float64(w.width()) / 2; return vec{m, m} }
+func (w *world) cell(v vec) int {
 	size := float64(w.width())
 	if v.x < 0 || v.y < 0 || v.x >= size || v.y >= size || math.IsNaN(v.x) || math.IsNaN(v.y) {
 		return -1
@@ -110,7 +116,7 @@ func mapOf(id string, setup ...int) mapLayout {
 }
 
 func homeOre(h vec, mapID string) [2]vec {
-	return homeOreAt(h, (world{size: worldSize}).middle(), mapID)
+	return homeOreAt(h, (&world{size: worldSize}).middle(), mapID)
 }
 
 func homeOreAt(h, m vec, mapID string) [2]vec {
@@ -157,7 +163,7 @@ func newWorld(mapID string, setup ...int) world {
 	w := world{size: size, terrain: make([]byte, size*size), sightCache: make(map[int][]uint16)}
 	m, d := w.middle(), float64(size-65)/12
 	for i, old := range starts {
-		out := old.sub((world{size: worldSize}).middle()).unit()
+		out := old.sub((&world{size: worldSize}).middle()).unit()
 		w.starts[i] = m.add(out.scale(25 + 5*d))
 	}
 	var local [8][2]vec

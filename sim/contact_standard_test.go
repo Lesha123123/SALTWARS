@@ -64,7 +64,7 @@ func TestStandardExactContactAndFootprint(t *testing.T) {
 		a, b := contactProfileDigest(w)
 		exact := map[string][2]string{
 			"dams":      {"e0e62f9a77140479bfda36ee7d7aa61df64eede40b7a78dd7adfebb793ac56eb", "753262e7358b2bf9dd96e396878c0b0d18f6869edd18beb97824a47bc25a3457"},
-			"reservoir": {"5f528c1f1d61fc52565584278bb1a3e5b40e249d9544b7dd9ebfb6adae21bd8b", "65bc515177460ef0f881ca5f564058bbf479e7d8e3163bb6f16173170bec416d"},
+			"reservoir": {"5e87ec2fb57d6ff1502a784ade708216cf50adc15252ce93466fc145c93dd341", "faa8c7b2ecb3c851cbbac548ceb47b8b09082830ada51db51a0627f778a0acbf"},
 			"ring":      {"8468a84560fb1a5d39a23fc9a2cceba9caf46a76e62d84482d0fff53d714071f", "a0c3bea2c1df8382ae4bef9578900859ef31c10dbdaa22eddbc9afe99ecc0b63"},
 			"delta":     {"4fde3c3a585dd01048313a93526cbd1fda8e0ddd677b5cd9b886a232c7450ad0", "68943ca3d7dda51815cf88ce4dee051e86a1b6dc8f9582b5d55310c6ab627a64"},
 		}

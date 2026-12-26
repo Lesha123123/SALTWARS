@@ -22,22 +22,34 @@ func TestFiveMapsNativeMetadataAndPrivateRoom(t *testing.T) {
 	wantSize := map[string]int{"ring": 154, "dams": 154, "quarry": 154, "reservoir": 154, "delta": 178}
 	wantPoints := map[string]int{"ring": 3, "dams": 2, "quarry": 3, "reservoir": 1, "delta": 3}
 	formats := []sim.MapFormat{{Mode: "teams", Players: []int{2, 4, 6, 8}}, {Mode: "ffa", Players: []int{2, 3, 4, 5, 6, 7, 8}}}
-	if len(rules.Maps) != 5 || len(guide.Maps) != 5 {
+	if len(rules.Maps) < 5 || len(guide.Maps) < 5 {
 		t.Fatal("catalog length", len(rules.Maps), len(guide.Maps))
 	}
 	seen := map[string]bool{}
 	for _, m := range rules.Maps {
+		if _, legacy := wantSize[m.ID]; !legacy {
+			continue
+		}
 		if seen[m.ID] || wantSize[m.ID] != m.Size || !reflect.DeepEqual(formats, m.Formats) {
 			t.Fatal("rules maps", m)
 		}
 		seen[m.ID] = true
 	}
+	if len(seen) != 5 {
+		t.Fatal("missing historic maps", seen)
+	}
 	seen = map[string]bool{}
 	for _, m := range guide.Maps {
+		if _, legacy := wantSize[m.ID]; !legacy {
+			continue
+		}
 		if seen[m.ID] || m.Stats["size"] != float64(wantSize[m.ID]) || m.Stats["pointCount"] != float64(wantPoints[m.ID]) || !reflect.DeepEqual(formats, m.Formats) {
 			t.Fatal("encyclopedia maps", m)
 		}
 		seen[m.ID] = true
+	}
+	if len(seen) != 5 {
+		t.Fatal("missing historic guide maps", seen)
 	}
 	// The new five-map dispatch is exercised by an ordinary odd FFA room.
 	h := n.enter("Ведущий", "")

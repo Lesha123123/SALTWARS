@@ -26,7 +26,7 @@ import (
 var embedded embed.FS
 
 const homeAddr = "0.0.0.0:3000"
-const appVersion = "4.3.0"
+const appVersion = "4.4.0"
 const appDisplayName = "SALTWARS"
 
 func main() {

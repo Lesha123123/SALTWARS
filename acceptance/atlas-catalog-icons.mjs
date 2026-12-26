@@ -61,7 +61,7 @@ const cssMap=new Map([...css.matchAll(iconSelector)].map(m=>[m[3],m[4]]));
 assert.equal(cssMap.size,21);
 assert.deepEqual([...cssMap.keys()].sort(),[...factions.keys(),...research.map(e=>e.id)].sort());
 assert.equal(new Set(cssMap.values()).size,21);for(const path of cssMap.values())assert(statSync(join(root,'web',path)).isFile());
-const index=run('atlasMedia');assert.equal(Object.keys(index).length,65);assert.equal(new Set(Object.values(index).map(x=>x.poster)).size,64);
+const index=run('atlasMedia');assert.equal(Object.keys(index).length,71);assert.equal(new Set(Object.values(index).map(x=>x.poster)).size,70);
 assert.equal(index["bastion:carrier"].poster,index["bastion:bastion_carrier"].poster);
 for(const f of factions.values()){
  ctx.f=f;ctx.route={faction:f};
@@ -82,10 +82,21 @@ for(const e of data.entries){
   assert(glyphIds(one(h,'atlas-research-role')).includes(e.id));
   const old=run('hullPortrait(e.key,e.faction,isEvolution(e)?e.key:undefined)');
   if(old&&index[e.id]?.poster){assert(one(h,'hero-poster'));supersededCount++;}
-  if(old&&!index[e.id]?.poster){const legacy=one(h,'insignia');assert.equal(legacy.innerHTML,old);assert.equal(glyphIds(legacy).length,0);legacyCount++;}
+  if(!index[e.id]?.poster){const large=one(h,'hero-research-art');assert.equal(large.src,run('atlasResearchArt')[e.id]);assert.equal(large.dataset.atlasResearch,e.id);legacyCount++;}
  }
 }
-assert.equal(heroCount,65);assert.equal(supersededCount,4);assert.equal(legacyCount,0);
+assert.equal(heroCount,71);assert.equal(supersededCount,4);assert.equal(legacyCount,7);
+const masters=run('atlasResearchArt'),objects=run('atlasObjectIcon');
+assert.deepEqual(Object.keys(masters).sort(),research.map(e=>e.id).sort());for(const src of Object.values(masters))assert(statSync(join(root,'web',src)).isFile());
+for(const [id,src] of Object.entries(objects)){assert(entries.has(id));assert(statSync(join(root,'web',src)).isFile());ctx.e=entries.get(id);const icon=one(run('portrait(e)'),'atlas-object-icon');assert.equal(icon.src,src);}
+// Every canonical compact subject must be recognizable in search, requirements,
+// comparison and the tree; a race emblem is not a unit/building portrait.
+for(const e of data.entries){
+ ctx.e=e;const icon=run('portrait(e)');
+ assert.equal(logoIds(icon).length,0,e.id+' incorrectly replaced by race mark');
+ assert(icon.innerHTML.includes('fc-portrait')||icon.innerHTML.includes('<svg')||icon.all(x=>x.tagName==='IMG').length||glyphIds(icon).length,e.id+' missing subject portrait');
+}
+
 // Actual compare filter and click handler: all 17 research entries in both
 // columns across pairwise choices. Match existing names and stable IDs.
 for(let i=0;i<research.length;i++){
@@ -117,10 +128,11 @@ for(const f of factions.values()){
 // both carrier IDs and preserves all/faction scope independently of owner.
 ctx.route={};query.value='';category.value='research';run("renderCatalogueSections(atlasCatalogMatches(searchIndex,{scope:route.faction?.id||'',query:query.value,category:category.value}))");
 assert.deepEqual(glyphIds(catalog).sort(),research.map(e=>e.id).sort());
+for(const e of research){const card=catalog.all(x=>x.dataset.entry===e.id)[0];assert(card,e.id);const large=one(card,'atlas-research-large');assert.equal(large.src,masters[e.id]);assert(!card.all(x=>x.classList.contains('race-catalog-role')&&x.textContent===e.role&&['Исследование','Эволюция'].includes(e.role)).length,e.id+' repeated category');}
 category.value='all';query.value='Носитель';ctx.route={};run("renderCatalogueSections(atlasCatalogMatches(searchIndex,{scope:route.faction?.id||'',query:query.value,category:category.value}))");
 assert(catalog.all(x=>x.href&&new URLSearchParams(x.href.slice(1)).get('entry')==='bastion:bastion_carrier').length===1);
 assert(glyphIds(catalog).includes('bastion:carrier'));assert.equal(ctx.route.faction,undefined);
 ctx.route={faction:factions.get('prism')};category.value='research';query.value='Дальний дозор';run("renderCatalogueSections(atlasCatalogMatches(searchIndex,{scope:route.faction?.id||'',query:query.value,category:category.value}))");
 assert.deepEqual(glyphIds(catalog),['prism:deep_sight']);assert.equal(ctx.route.faction.id,'prism');
 assert(css.includes('body[data-house=bastion] .ostov-intro .chapter-crest{display:none}'));
-console.log('PASS 4 stable faction logos; 17 stable research glyphs, actual detail/compare/filter/tree and overview clicks; 65 cinematic hero IDs/64 distinct posters, '+supersededCount+' previous fallback sprites remain available but no longer displace approved evolution art; all 21 CSS assets exist. DOM witness only, no browser pixels.');
+console.log('PASS 4 stable faction logos; 17 stable research glyphs, actual detail/compare/filter/tree and overview clicks; 71 cinematic hero IDs/70 distinct posters, '+supersededCount+' previous fallback sprites remain available but no longer displace approved evolution art; all 21 CSS assets exist. DOM witness only, no browser pixels.');

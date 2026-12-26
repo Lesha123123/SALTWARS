@@ -25,7 +25,11 @@ export function crest(faction,size=24){
 const standardEvolutionSlots={uterus:['depot',0],ridge:['tower',1],stinger:['tower',2],overgrowth:['node',3],queen:['hq',4],hatch:['yard',5],flesh:['yard',6]};
 export const standardVisualBoard=width=>Number.isSafeInteger(width)&&width>89;
 export function standardEvolutionSlot(faction,kind,mod,width){
- if(faction!=='bastion'||!standardVisualBoard(width)||!Object.hasOwn(standardEvolutionSlots,mod))return -1;
+ if(faction!=='bastion'||!standardVisualBoard(width))return -1;
+ // The eighth shared Standard-only cell is the unmodified Nest. Keep
+ // old Classic sites and every historic evolution slot unchanged.
+ if(kind==='yard'&&(mod==null||mod===''))return 7;
+ if(!Object.hasOwn(standardEvolutionSlots,mod))return -1;
  const [parent,cell]=standardEvolutionSlots[mod];return kind===parent?cell:-1;
 }
 export function hullPortrait(kind,faction,mod,boardWidth){

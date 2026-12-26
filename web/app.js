@@ -542,7 +542,7 @@ function renderLobby() {
         <div class="map-art" data-map="${h(cfg.map)}"><div class="map-stamp">${icon('map',14)} <span>${h(map.name)}<small>Зарисовка района</small></span></div></div>
         <div class="settings-inner">
           ${graphicsChoice()}
-          ${field('map','Карта',arena?[map]:rules.maps,cfg.map,!host||arena)}
+          ${field('map','Карта',arena?[map]:rules.maps.filter(m=>!m.archived||m.id===cfg.map),cfg.map,!host||arena)}
           <p class="panel-desc" id="lobby-map-note">${h(map.desc)}</p>
           <div class="setting-row">${field('mode','Состав',arena?[teamArena?{id:'teams',name:'Команды 2×2'}:{id:'ffa',name:'Дуэль 1×1'}]:['ffa','teams'].map(id=>({id,name:modeName(id)})),cfg.mode,!host||arena)}
           ${field('objective','Условия победы',[...(arena?[{id:'restore',name:'Обычный матч (прежние настройки)'}]:[]),...objectiveOptions],cfg.objective==='elimination'?'elimination':'control',!host)}</div>
@@ -824,7 +824,7 @@ function showArchive(){
   guide.innerHTML=`<div class="guide-head"><span class="shell-online"><i></i>ДНО ВОДОХРАНИЛИЩА</span><button aria-label="Закрыть" class="icon-btn" id="close-archive">${icon('close',22)}</button></div>
     <div class="lore-intro"><h2 id="guide-title"></h2><p id="lore-intro"></p></div>
     <div class="lore-factions">${rules.factions.filter(f=>WORLD_LORE.factions[f.id]).map(({id})=>`<section class="lore-faction" data-house="${id}"><header>${crest(id)}<h3></h3></header><strong></strong><p></p></section>`).join('')}</div>
-    <div class="lore-regions"><p><b>Перевал</b><span id="lore-ring"></span></p><p><b>Разлом</b><span id="lore-delta"></span></p><p><b>Нижний карьер</b><span id="lore-quarry"></span></p><p><b>Две дамбы</b><span id="lore-dams"></span></p><p><b>Резервуар</b><span id="lore-reservoir"></span></p></div>`;
+    <div class="lore-regions">${rules.maps.filter(m=>!m.archived).map(m=>`<p><b>${h(m.name)}</b><span>${h(WORLD_LORE.maps[m.id]||m.desc)}</span></p>`).join('')}</div>`;
   $('guide-title').textContent=WORLD_LORE.title;
   $('lore-intro').textContent=WORLD_LORE.intro;
   for(const entry of guide.querySelectorAll('.lore-faction')){
@@ -833,10 +833,6 @@ function showArchive(){
     entry.querySelector('strong').textContent=lore.line;
     entry.querySelector('p').textContent=lore.text;
   }
-  $('lore-ring').textContent=WORLD_LORE.maps.ring;
-  $('lore-delta').textContent=WORLD_LORE.maps.delta;
-  $('lore-quarry').textContent=WORLD_LORE.maps.quarry;
-  $('lore-dams').textContent=WORLD_LORE.maps.dams; $('lore-reservoir').textContent=WORLD_LORE.maps.reservoir;
   $('close-archive').onclick=()=>guide.close();
   guide.showModal();
 }

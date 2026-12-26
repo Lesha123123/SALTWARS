@@ -203,10 +203,10 @@ func TestBastionCoverPersonalGzipDeltaAndReturn(t *testing.T) {
 	}
 	guard := bastionEntity(prev[0].snap, start.You, "guard")
 	shield := bastionEntity(prev[0].snap, start.You, "shield")
-	if guard.ID == 0 || shield.ID == 0 || guard.Cover != "near" || shield.Cover != "near" {
+	if guard.ID == 0 || shield.ID == 0 || guard.Cover != "near" || shield.Cover != "near" || guard.CoverPool != 80 || shield.CoverPool != 80 || guard.CoverPoolMax != 80 || shield.CoverPoolMax != 80 || shield.HP != 260 {
 		t.Fatal("paid pair does not start covered", guard, shield)
 	}
-	if ally := bastionEntity(prev[2].snap, start.You, "shield"); ally.ID != shield.ID || ally.Cover != "" {
+	if ally := bastionEntity(prev[2].snap, start.You, "shield"); ally.ID != shield.ID || ally.Cover != "" || ally.CoverPoolMax != 0 || ally.CoverPool != 0 {
 		t.Fatal("same team saw a relationship or the ally fixture is in fog", ally)
 	}
 	for _, i := range []int{1, 3} {
@@ -257,7 +257,7 @@ func TestBastionCoverPersonalGzipDeltaAndReturn(t *testing.T) {
 				t.Fatal("a hidden actor entered the personal view", i, j)
 			}
 			for _, e := range full.Game.Entities {
-				if e.Owner != full.You && e.Cover != "" {
+				if e.Owner != full.You && (e.Cover != "" || e.CoverPool != 0 || e.CoverPoolMax != 0) {
 					t.Fatal("mixed audience got cover", e)
 				}
 			}
@@ -285,7 +285,7 @@ func TestBastionCoverPersonalGzipDeltaAndReturn(t *testing.T) {
 	defer f.close()
 	var fresh receivedFrame
 	if got := f.readDelta(&fresh); !got.full || bastionSeat(got.snap).Faction != "bastion" ||
-		bastionEntity(got.snap, start.You, "shield").Cover != "apart" || got.snap.Round != start.Round {
+		bastionEntity(got.snap, start.You, "shield").Cover != "apart" || bastionEntity(got.snap, start.You, "shield").CoverPoolMax != 80 || bastionEntity(got.snap, start.You, "shield").CoverPool != 80 || got.snap.Round != start.Round {
 		t.Fatal("reconnect missed same seat or real cover")
 	}
 	n.cmd(seats[1].Token, `{"op":"resign"}`, 200)

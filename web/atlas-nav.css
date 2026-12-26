@@ -24,6 +24,7 @@ body .workspace>.catalog,body[data-house=bastion] .workspace>.catalog{
  z-index:12;isolation:isolate;overflow:visible;
 }
 body[data-house=bastion] .workspace>.catalog{background:#16241bf5}
+body .workspace>.catalog.atlas-outline-flow,body[data-house=bastion] .workspace>.catalog.atlas-outline-flow{position:static}
 .catalog .catalog-head{display:block;padding:3px 2px 10px;border:0}
 .catalog .catalog-head h2{font-size:18px;line-height:1.2;letter-spacing:-.02em;margin-bottom:5px}
 .catalog .catalog-head span{font-size:12px;color:var(--muted)}
@@ -63,15 +64,28 @@ body .catalog #catalog,body.index-open .catalog #catalog{
 .race-catalog-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:16px;align-items:stretch}
 .race-catalog-card{position:relative;isolation:isolate;display:flex;flex-direction:column;min-width:0;max-width:100%;text-decoration:none;color:var(--ink);border:1px solid var(--line);border-radius:8px;background:color-mix(in srgb,var(--fog) 45%,#13212a);
  padding:5px;outline-offset:4px;transition:transform .25s ease,filter .25s ease,border-color .25s ease}
-.race-catalog-card:hover,.race-catalog-card:focus-visible{transform:translateY(-3px) scale(1.015);filter:brightness(1.055);border-color:var(--thread);z-index:4}
+@media(hover:hover){.race-catalog-card:hover{transform:translateY(-2px) scale(1.012);filter:brightness(1.025);z-index:4}}
+body[data-atlas-input=keyboard] .race-catalog-card:focus-visible{transform:translateY(-2px) scale(1.012);z-index:4}
 .race-catalog-art{display:grid;place-items:center;width:100%;min-width:0;aspect-ratio:4/3;border-radius:4px;background:#10181c;overflow:hidden;position:relative;z-index:0}
 .race-catalog-poster{display:block;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;object-position:center}
-.race-catalog-art .insignia{width:min(68%,110px);height:auto;aspect-ratio:1/1;display:grid;place-items:center}
+.race-catalog-art .insignia{width:min(82%,160px);height:auto;aspect-ratio:1/1;display:grid;place-items:center}
 .race-catalog-art .insignia svg,.race-catalog-art .atlas-research-glyph{width:100%;height:auto;aspect-ratio:1/1;max-width:100%}
 .race-catalog-copy{display:flex;flex-direction:column;gap:4px;min-width:0;padding:9px 8px 11px;position:relative;z-index:2;flex:1;overflow-wrap:anywhere}
 .race-catalog-tag{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:11px;line-height:1.3;min-height:15px}
 .race-catalog-mark{display:inline-flex;flex-shrink:0}
-.race-catalog-tag>.atlas-research-glyph{display:inline-block;width:24px;height:24px;flex:0 0 24px}
+/* Research art is the exact square high-resolution icon, with its native
+ * game frame. Catalogue columns stay identical to the ordinary object grid. */
+.race-catalog-card[data-category=research] .race-catalog-art{
+ aspect-ratio:1;background:none;border-radius:4px;padding:0;box-sizing:border-box
+}
+.race-catalog-art>.atlas-research-large{display:block;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;aspect-ratio:1/1}
+.race-catalog-card[data-category=research] .race-catalog-copy{min-height:74px}
+.race-catalog-card[data-category=research] .race-card-contact,
+.race-catalog-card[data-category=research] .race-card-foot{z-index:0;display:none}
+.race-catalog-card[data-category=research].race-card-decorated{
+ background:color-mix(in srgb,var(--race-card-surface),#121a1d 24%);
+ padding:6px
+}
 .race-catalog-name{font-size:clamp(16px,1.22vw,21px);font-weight:750;line-height:1.18;letter-spacing:-.025em;white-space:normal}
 .race-catalog-role{font-size:12px;color:var(--muted);line-height:1.35}
 .atlas-group-empty{grid-column:1/-1;min-height:40px;background:color-mix(in srgb,var(--fog) 30%,#14212a);padding:10px;border-radius:4px;color:var(--muted)}
@@ -79,50 +93,36 @@ body .catalog #catalog,body.index-open .catalog #catalog{
 .race-feature-grid .race-feature-card{display:block;min-width:0;color:inherit;text-decoration:none;background:#17242c;border:1px solid var(--line);border-radius:6px}
 .race-feature-grid .race-feature-art{display:block;width:100%;aspect-ratio:4/3;object-fit:contain}
 .race-feature-grid strong{display:block;padding:10px}
-.atlas-compare-page{padding:18px 0 30px}
-.atlas-compare-page>.entry-desc{max-width:80ch;color:var(--muted)}
-.atlas-compare-base{position:relative;display:grid;gap:6px;width:min(100%,430px);margin:16px 0}
-.atlas-compare-base label{font-weight:650}
-.atlas-compare-base input{width:100%;height:43px;border:1px solid var(--line);background:#14212a;color:var(--ink);border-radius:5px;padding:8px 10px;font-size:14px}
-.atlas-compare-base .compare-base-options{position:relative;top:auto;max-height:260px;margin:0;z-index:6;overflow:auto}
+/* Comparison is a task, not another cinematic cover. Keep both pickers
+   and the first rows in the initial desktop viewport while preserving the
+   ordinary detail-card comparison fold. The stable pair lives in the URL. */
+body.is-compare .detail>.compare-dossier{padding:18px 24px;margin:0 0 14px;min-height:0}
+body.is-compare .compare-dossier h2{font-size:clamp(24px,2.7vw,40px);font-weight:750;line-height:1.15;letter-spacing:-.025em;text-transform:none;white-space:normal}
+body.is-compare .compare-dossier .meta{font-size:10px}
+.atlas-compare-page{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:12px 18px;padding:0 0 30px;min-width:0}
+.atlas-compare-page>.entry-desc{grid-column:1/-1;max-width:80ch;color:var(--muted);margin:0;font-size:15px}
+.atlas-compare-base{position:relative;display:grid;gap:6px;width:100%;min-width:0;margin:0;grid-column:1;grid-row:2}
+ .atlas-compare-base label,.comparison-standalone .compare-picker label{font-size:14px;font-weight:650;line-height:1.4;margin:0}
+.atlas-compare-base input,.comparison-standalone .compare-picker input{width:100%;max-width:none;min-width:0;min-height:43px;height:43px;border:1px solid var(--line);background:#14212a;color:var(--ink);border-radius:5px;padding:8px 10px;font-size:14px}
+.atlas-compare-base .compare-base-options{position:absolute;top:calc(100% - 14px);left:0;right:0;width:auto;max-height:260px;margin:3px 0 0;z-index:8;overflow:auto}
 .atlas-compare-result:empty{display:none}
-.atlas-compare-result h3{font-size:22px;margin:17px 0 10px}
+.atlas-compare-result,.comparison-standalone,.comparison-standalone>.comparison-body{display:contents}
+.comparison-standalone .compare-picker{position:relative;grid-column:2;grid-row:2;min-width:0;width:100%;max-width:none;margin:0;display:grid;gap:6px;align-content:start}
+.comparison-standalone .compare-results{position:absolute;top:calc(100% - 14px);left:0;right:0;width:auto;max-height:260px;margin:2px 0 0;z-index:8;overflow:auto}
+.comparison-standalone .compare-status{min-height:14px}
+.comparison-standalone .compare-output{grid-column:1/-1;grid-row:3;min-width:0;margin:0}
+.comparison-standalone .compare-output:empty{display:none}
+@media(max-width:760px){
+ .atlas-compare-page{grid-template-columns:minmax(0,1fr)}
+ .comparison-standalone .compare-picker{grid-column:1;grid-row:3}
+ .comparison-standalone .compare-output{grid-column:1;grid-row:4}
+}
 .is-entry .back-catalog{margin:0 0 12px;min-height:40px}
 .workspace .overview-section,.workspace .faction-deck .dossier-tile,.workspace .mechanics{animation:none!important}
 .detail .race-chapter .dossier.house-cover .chapter-art{height:clamp(135px,18cqw,240px);object-fit:contain}
 .detail .faction-deck .tile-art{aspect-ratio:4/3}
 .detail .faction-deck .tile-art .tile-image{width:100%;height:100%;object-fit:contain}
 .race-card-contact,.ostov-tissue,.ostov-stage::before{pointer-events:none!important}
-/* Older V4 masks were authored against the full viewport. Constrain them
-   to the actual right-column width, and keep the accepted sculpt visible
-   without putting a layer above the text, sticky controls, or next section. */
-@media(min-width:1021px){
- body[data-house=bastion] .detail .race-chapter .ostov-stage{
-  --ostov-scene-width:calc(100cqw * 1.122807);
-  grid-template-rows:minmax(clamp(147px,calc(var(--ostov-scene-width)*.146875),230px),auto) auto;
-  padding-inline:0;padding-bottom:25px;overflow:clip;isolation:isolate;min-width:0;
- }
- body[data-house=bastion] .detail .race-chapter .ostov-stage .ostov-intro{padding-inline:10px;z-index:6}
- body[data-house=bastion] .detail .race-chapter .ostov-stage .ostov-intro h2{font-size:clamp(50px,5.3cqw,110px)}
- body[data-house=bastion] .detail .race-chapter .ostov-stage .ostov-intro .faction-caption{font-size:clamp(15px,1.55cqw,23px)}
- body[data-house=bastion] .detail .race-chapter .ostov-stage .ostov-section-label{margin:0 8px 8px;z-index:6}
- body[data-house=bastion] .detail .race-chapter .ostov-stage .ostov-features{overflow:clip;isolation:isolate;z-index:1;padding:6px 6px 18px}
- body[data-house=bastion] .detail .race-chapter .ostov-stage .ostov-feature-card .ostov-surface{
-  mask-image:none;-webkit-mask-image:none;border-radius:15px 12px 16px 14px;
-  box-shadow:0 4px 12px #0c120eaa;
- }
- body[data-house=bastion] .detail .race-chapter .ostov-stage .ostov-caption{position:relative;z-index:4;min-height:90px;padding:10px 12px}
- body[data-house=bastion] .detail .race-chapter .ostov-stage .ostov-poster{aspect-ratio:4/3}
- body[data-house=bastion] .detail .race-chapter .ostov-stage .ostov-description{font-size:12px;line-height:1.34;overflow-wrap:anywhere}
- body[data-house=bastion] .detail .race-chapter .ostov-stage .ostov-feature-card .ostov-name{font-size:clamp(20px,2cqw,33px);overflow-wrap:anywhere}
- body[data-house=bastion] .detail .race-chapter .ostov-stage .ostov-feature-card[data-specimen=depot] .ostov-lobe{
-   width:106%;left:-3%;transform:translateY(-92%);z-index:3;
- }
- body[data-house=bastion] .detail .race-chapter .ostov-stage .ostov-feature-card[data-specimen=hq] .ostov-lobe{
-   width:34%;left:94%;transform:translateY(-59%);z-index:3;
- }
- body[data-house=bastion] .detail .race-chapter .ostov-stage .ostov-contact-two{z-index:0}
-}
 @media(min-width:1600px){:root{--atlas-sidebar-width:240px}.race-catalog-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(min-width:1021px) and (max-width:1599px){.race-catalog-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-height:820px) and (min-width:1021px){.catalog .catalog-head{padding-bottom:8px}.catalog .filters{gap:4px;margin-bottom:6px}.atlas-toc-link{padding:7px 8px;min-height:31px}}
@@ -131,6 +131,10 @@ body .catalog #catalog,body.index-open .catalog #catalog{
 @media(max-width:760px){
  body .workspace{display:block}
  body .workspace>.catalog,body[data-house=bastion] .workspace>.catalog{position:static;margin-bottom:14px}
+ /* At narrow desktop widths the outline belongs to the catalogue.
+    Dedicated tools remain reachable from top navigation, without a whole
+    screen of unrelated catalogue filters before their first control. */
+ body:is(.is-entry,.is-compare,.is-tree) .workspace>.catalog,body:is(.is-entry,.is-compare,.is-tree)[data-house=bastion] .workspace>.catalog{display:none}
  body .atlas-tools,body[data-house=bastion] .atlas-tools{position:static}
  html{scroll-padding-top:8px}
  body .race-chapter,body .race-features-block,body .race-catalog-section,body .race-catalog-group,body .overview-section,body .dossier{scroll-margin-top:8px}

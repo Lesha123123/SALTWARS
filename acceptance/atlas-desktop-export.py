@@ -40,7 +40,14 @@ p=Parse();p.feed(single.read_text())
 assert json.loads(p.data['encyclopedia-data'])==canonical
 assert json.loads((folder/'encyclopedia-data.json').read_text())==canonical
 media=json.loads(p.data['atlas-media-data'])
-assert len(media['url'])==len({u for m in media['index'].values() for u in [m['poster'],*m.get('views',[])]})==64
+posters={u for m in media['index'].values() for u in [m['poster'],*m.get('views',[])]}
+research=set(media['researchIndex'].values())
+objects=set(media['objectIndex'].values())
+assert len(media['index'])==71 and len(posters)==70
+assert len(research)==17 and len(objects)==9
+assert set(media['url'])==posters|research|objects
+assert set(media['index'])|set(media['researchIndex'])=={e['id'] for e in canonical['entries']}
+assert set(media['researchIndex'])=={e['id'] for e in canonical['entries'] if e['category']=='research'}
 def decode(url):
     typ,b64=url.split(';base64,',1);assert typ.startswith('data:')
     return base64.b64decode(b64,validate=True)
@@ -79,5 +86,5 @@ def verify_module(name,inline):
 verify_module('encyclopedia.js',''.join(p.module))
 assert "font-src data:" in p.csp
 assert "default-src 'none'" in p.csp
-print(f'PASS: {len(canonical["entries"])} exact CLI entries; {len(media["url"])} exact master posters; {count_css} CSS asset references; {len(styles)} styles; {len(mods)} transitive JS modules; embedded fonts allowed.')
+print(f'PASS: {len(canonical["entries"])} exact CLI entries; {len(posters)} exact master posters; {len(research)} native research images, {len(objects)} item portraits; {count_css} CSS asset references; {len(styles)} styles; {len(mods)} transitive JS modules; embedded fonts allowed.')
 print('HTML:',single.stat().st_size,'bytes',hashlib.sha256(single.read_bytes()).hexdigest())

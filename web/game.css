@@ -463,6 +463,7 @@
 .match-game .game-score:has(.game-stations:not([hidden])) .game-score-rows{min-height:0;flex:0 1 auto;}
 .match-game.game--production .game-score:has(.game-stations:not([hidden])) .game-score-row{min-height:20px;}
 .match-game .game-stations{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;flex:none;padding:4px;}
+.match-game .game-stations[data-equal-four]{grid-template-columns:repeat(2,minmax(0,1fr));}
 .match-game .game-stations[hidden]{display:none;}
 .match-game .game-tactical:has(.game-stations:not([hidden])) .game-feed{flex:none;}
 .match-game button.game-station{display:grid;gap:2px;min-width:0;min-height:43px;padding:4px 3px;text-align:left;background:#1a373b;border:1px solid #416469;color:#eff8ed;font-size:9px;line-height:1.04;}

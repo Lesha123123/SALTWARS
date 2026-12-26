@@ -16,33 +16,35 @@ import (
 // Independent strict decoder for measurements and test clients. It has no
 // access to authoritative state, just the two documented SSE frame types.
 type wireDelta struct {
-	ForbiddenBuild  *string             `json:"fb"`
-	BuildBlocked    *string             `json:"bb"`
-	Field           *string             `json:"fld"`
-	Pause           *pauseView          `json:"pv"`
-	Base            uint64              `json:"base"`
-	Seq             uint64              `json:"seq"`
-	Coalesced       int                 `json:"c"`
-	Tick            int                 `json:"t"`
-	ViewRev         uint64              `json:"v"`
-	Host            *int                `json:"h"`
-	Players         []publicSeat        `json:"p"`
-	Resources       *[3]int             `json:"r"`
-	Fog             [][]json.RawMessage `json:"f"`
-	Terrain         [][]json.RawMessage `json:"a"`
-	PackedFog       *string             `json:"fg"`
-	PackedTerrain   *string             `json:"tr"`
-	Entities        []sim.Entity        `json:"u"`
-	Motion          [][]int             `json:"m"`
-	PackedMotion    []byte              `json:"q"`
-	RemoveEntities  []int               `json:"x"`
-	EntityOrder     []int               `json:"o"`
-	Events          []sim.Event         `json:"e"`
-	RemoveEvents    []int               `json:"z"`
-	Scores          *[]sim.Score        `json:"s"`
-	Stations        *[]sim.Station      `json:"st"`
-	Technologies    *[]sim.TechState    `json:"te"`
-	PlacementBlocks *[]sim.KnownBlock   `json:"pb"`
+	ForbiddenBuild      *string                   `json:"fb"`
+	BuildBlocked        *string                   `json:"bb"`
+	Field               *string                   `json:"fld"`
+	Pause               *pauseView                `json:"pv"`
+	Base                uint64                    `json:"base"`
+	Seq                 uint64                    `json:"seq"`
+	Coalesced           int                       `json:"c"`
+	Tick                int                       `json:"t"`
+	ViewRev             uint64                    `json:"v"`
+	Host                *int                      `json:"h"`
+	Players             []publicSeat              `json:"p"`
+	Resources           *[3]int                   `json:"r"`
+	Fog                 [][]json.RawMessage       `json:"f"`
+	Terrain             [][]json.RawMessage       `json:"a"`
+	PackedFog           *string                   `json:"fg"`
+	PackedTerrain       *string                   `json:"tr"`
+	Entities            []sim.Entity              `json:"u"`
+	Motion              [][]int                   `json:"m"`
+	PackedMotion        []byte                    `json:"q"`
+	RemoveEntities      []int                     `json:"x"`
+	EntityOrder         []int                     `json:"o"`
+	Events              []sim.Event               `json:"e"`
+	RemoveEvents        []int                     `json:"z"`
+	Scores              *[]sim.Score              `json:"s"`
+	Stations            *[]sim.Station            `json:"st"`
+	Technologies        *[]sim.TechState          `json:"te"`
+	PlacementBlocks     *[]sim.KnownBlock         `json:"pb"`
+	OreMemory           *[]int                    `json:"om"`
+	RememberedBuildings *[]sim.RememberedBuilding `json:"rb"`
 
 	IrisConstruction json.RawMessage `json:"ic"`
 }
@@ -148,6 +150,18 @@ func (d wireDelta) apply(old snapshot, seq uint64) (snapshot, error) {
 		g.PlacementBlocks = *d.PlacementBlocks
 		if len(g.PlacementBlocks) == 0 {
 			g.PlacementBlocks = nil
+		}
+	}
+	if d.OreMemory != nil {
+		g.OreMemory = *d.OreMemory
+		if len(g.OreMemory) == 0 {
+			g.OreMemory = nil
+		}
+	}
+	if d.RememberedBuildings != nil {
+		g.RememberedBuildings = *d.RememberedBuildings
+		if len(g.RememberedBuildings) == 0 {
+			g.RememberedBuildings = nil
 		}
 	}
 	if d.Technologies != nil {

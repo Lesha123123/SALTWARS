@@ -18,9 +18,16 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_INPUTS = "SOURCE-INPUTS.json"
+MAP_CREDITS = "docs/MAP-CREDITS.md"
+AUTHORED_MAPS = {
+    "sim/authored_maps/aqueduct.json", "sim/authored_maps/gorges.json",
+    "sim/authored_maps/pinnacle-grove.json",
+}
 ATLAS_SUMS = "art/atlas-media-SHA256SUMS"
 CATALOG_ICON_SUMS = "art/atlas-catalog-icons-SHA256SUMS.txt"
-CATALOG_ICON_LOCK = "4ec144d0f5f343282864e908c2a932b678cb2ea3388f5bacb04634425f140cee"
+ATLAS_EXTRA_SUMS = "art/atlas-440-extra-SHA256SUMS.txt"
+ATLAS_EXTRA_LOCK = "328285eca36e8a80ddb6beda64c78898dcce9c3e69f1550dc308efe91d3e2f27"
+CATALOG_ICON_LOCK = "7f76e99a36693e375448f33c3f981cf0dda6b4621569ad5ab1a9c369cbc6dc01"
 DIRS = {"sim", "web", "packaging", "acceptance", "docs", "art"}
 SUFFIXES = {".go", ".js", ".mjs", ".cjs", ".html", ".css", ".svg", ".png",
             ".webp", ".ttf", ".woff2", ".txt", ".md", ".py", ".sh", ".cmd"}
@@ -43,7 +50,7 @@ LAUNCHERS = {
 }
 LAN_GUIDE = "Полевой справочник.html"
 LAN_FILES = set(TARGETS.values()) | set(LAUNCHERS.values()) | {
-    "Лицензии/GO-LICENSE.txt", "Лицензии/Manrope-OFL.txt", LAN_GUIDE,
+    "Лицензии/GO-LICENSE.txt", "Лицензии/Manrope-OFL.txt", "Лицензии/MAP-CREDITS.md", LAN_GUIDE,
     "VERSION.json", "manifest.json",
 }
 GO_ENV = dict(os.environ, GOAMD64="v1", GOARCH="amd64", GOOS="linux",
@@ -72,7 +79,7 @@ def selected(name):
         return False
     if len(p.parts) == 1:
         return name in {"go.mod", "go.sum", "README.md"} or p.suffix == ".go"
-    return p.parts[0] in DIRS and (p.suffix in SUFFIXES or name in {ATLAS_SUMS, "art/atlas-race-scenes/MANIFEST.json", "art/atlas-race-scenes/geometry.json"})
+    return p.parts[0] in DIRS and (p.suffix in SUFFIXES or name in AUTHORED_MAPS or name in {ATLAS_SUMS, "art/atlas-race-scenes/MANIFEST.json", "art/atlas-race-scenes/geometry.json"})
 
 
 def ordinary_file(root, name):
@@ -117,7 +124,7 @@ def read_inputs(root):
     required = {"go.mod", "main.go", "README.md", "web/edition.js", "web/game-world.js",
                 "web/index.html", "web/encyclopedia.html", "web/assets/Manrope-OFL.txt",
                 "packaging/release330.py", "packaging/encyclopedia.py",
-                "docs/START.txt", ATLAS_SUMS, CATALOG_ICON_SUMS} | LAUNCHERS.keys()
+                "docs/START.txt", MAP_CREDITS, ATLAS_SUMS, CATALOG_ICON_SUMS, ATLAS_EXTRA_SUMS} | LAUNCHERS.keys() | AUTHORED_MAPS
     require(required <= files.keys(), "Incomplete release source inventory")
     return inputs
 
@@ -167,9 +174,10 @@ def verify_atlas(folder):
 
 
 def verify_catalog_icons(folder):
-    # The precise accepted material/geometry revision, not an elastic budget.
+    # The exact approved 4.4.0 material: 14 unchanged research glyphs,
+    # four unchanged logos and three explicitly authorized glyph adaptations.
     lock = folder / CATALOG_ICON_SUMS
-    require(digest(lock) == CATALOG_ICON_LOCK, "Approved catalog SVG lock differs")
+    require(digest(lock) == CATALOG_ICON_LOCK, "Approved catalog image lock differs")
     css = (folder / "web/encyclopedia.css").read_text(encoding="utf-8")
     refs = set(re.findall(r"\./(assets/(?:atlas/catalog-icons/logo-[a-z]+\.svg|research-icons/[a-z0-9_\-]+\.webp))", css))
     present = {p.relative_to(folder / "web").as_posix() for sub in ("assets/atlas/catalog-icons","assets/research-icons") for p in (folder / "web" / sub).iterdir()}
@@ -183,8 +191,42 @@ def verify_catalog_icons(folder):
         require(asset.is_file() and asset.stat().st_size == size and digest(asset) == value, f"Approved catalog icon changed: {name}")
         total += size
         locked.add(name)
-    require(refs == present == locked and len(locked) == 21 and total == 214150,
+    require(refs == present == locked and len(locked) == 21 and total == 218530,
             "Catalog icons must match the exact approved four logos and 17 painted research icons")
+
+
+def verify_atlas_supplemental(folder):
+    # New 768px framed research drawings and item portraits, separate from
+    # the legacy poster aliases and the pinned 192px game glyphs.
+    root = folder / "web"
+    source = (root / "atlas-media.js").read_text(encoding="utf-8")
+    expected = {}
+    for name, directory, count in (("researchIndex", "research-art", 17),
+                                    ("objectIndex", "object-icons", 9)):
+        match = re.search(rf"^const {name}=(.*);$", source, re.M)
+        require(match, f"Missing {name}")
+        mapping = json.loads(match[1])
+        require(len(mapping) == count, f"Missing {name} IDs")
+        for id, url in mapping.items():
+            require(re.fullmatch(r"[a-z0-9_-]+:[a-z0-9_-]+", id) and
+                    url == f"./assets/atlas/{directory}/{id.replace(':','-')}.webp",
+                    f"Mismatched supplemental Atlas ID {id}")
+            require(url[2:] not in expected, f"Duplicate Atlas image {url}")
+            expected[url[2:]] = id
+    present = {p.relative_to(root).as_posix() for d in ("research-art", "object-icons")
+               for p in (root / "assets/atlas" / d).rglob("*") if p.is_file()}
+    require(present == set(expected), "Supplemental Atlas asset inventory differs")
+    lock = folder / ATLAS_EXTRA_SUMS
+    require(digest(lock) == ATLAS_EXTRA_LOCK, "Approved supplemental Atlas lock differs")
+    locked = set()
+    for line in lock.read_text(encoding="ascii").splitlines():
+        sha, size, name = line.split()
+        asset = root / name
+        require(name in expected and name not in locked and re.fullmatch(r"[a-f0-9]{64}",sha)
+                and asset.stat().st_size == int(size) and digest(asset) == sha,
+                f"Supplemental Atlas image changed: {name}")
+        locked.add(name)
+    require(locked == present, "Supplemental Atlas lock incomplete")
 
 
 def verify_race_scene(folder):
@@ -202,6 +244,9 @@ def verify_race_scene(folder):
 
 
 LITE_VARIANTS = {
+    "visual/aqueduct.webp", "visual/aqueduct-mini.webp",
+    "visual/gorges.webp", "visual/gorges-mini.webp",
+    "visual/pinnacle-grove.webp", "visual/pinnacle-grove-mini.webp",
     "visual/delta-stone.webp", "visual/quarry-stone.webp", "visual/ring-stone.webp",
     "marten.webp", "velt.webp", "iris.webp", "ostov.webp", "menu-vortex.webp",
     "visual/sites.webp", "visual/growth.webp",
@@ -223,8 +268,12 @@ def stage_sources(root, dest):
         shutil.copy2(path, out)
         require(digest(out) == value, f"Source changed during staging: {name}")
     require(read_inputs(root) == inputs, "Source freeze changed during staging")
+    require({p.relative_to(dest).as_posix() for p in (dest / "sim/authored_maps").glob("*.json")} == AUTHORED_MAPS,
+            "Missing or unexpected authored maps")
+    require(not (dest / "web/assets/lite").exists(), "Duplicate Lite asset tree")
     verify_atlas(dest)
     verify_catalog_icons(dest)
+    verify_atlas_supplemental(dest)
     verify_race_scene(dest)
     # Both immutable variants remain in their exact original source paths.
     # Go embeds the Lite files under disjoint HTTP aliases; no copies or
@@ -285,6 +334,7 @@ def stage_lan_support(src, lan, goroot):
     license_dir.mkdir()
     shutil.copy2(goroot / "LICENSE", license_dir / "GO-LICENSE.txt")
     shutil.copy2(src / "web/assets/Manrope-OFL.txt", license_dir)
+    shutil.copy2(src / MAP_CREDITS, license_dir)
 
 
 def verify_lan_layout(lan):
@@ -314,6 +364,9 @@ def build_release(src, lan, inputs, sources, output_dir):
         package = json.loads(go_output(src, "list", "-json", "-mod=readonly", "-buildvcs=false", ".", target=platform))
         require(set(package.get("EmbedFiles", [])) == {p for p in sources if p.startswith(("web/", "art/lite/", "art/atlas-mobile/"))},
                 f"Embedded web manifest mismatch: {platform}")
+        sim_package = json.loads(go_output(src, "list", "-json", "-mod=readonly", "-buildvcs=false", "./sim", target=platform))
+        require({"sim/" + p for p in sim_package.get("EmbedFiles", [])} == AUTHORED_MAPS,
+                f"Embedded map manifest mismatch: {platform}")
         exe = lan / target
         exe.parent.mkdir(parents=True, exist_ok=True)
         sp.run(["go", "build", "-mod=readonly", "-p", "1", "-trimpath", "-buildvcs=false",

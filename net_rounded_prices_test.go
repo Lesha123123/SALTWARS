@@ -55,7 +55,7 @@ func TestRoundedPricePublicRulesAndGuide(t *testing.T) {
 		"forge:line": 80, "forge:armor": 80, "bastion:mother": 100, "bastion:queen": 100,
 		"bastion:hatch": 100, "bastion:flesh": 100, "bastion:carrier": 100, "bastion:uterus": 100,
 		"bastion:ridge": 100, "bastion:stinger": 100, "bastion:tumors": 100, "bastion:overgrowth": 100,
-		"prism:gate": 0, "prism:pulse": 70, "bastion:bastion_pair": 160, "bastion:spider_pair": 110,
+		"prism:gate": 0, "prism:pulse": 120, "bastion:bastion_pair": 210, "bastion:spider_pair": 110,
 	} {
 		e := by[id]
 		if e == nil || e.Stats["cost"] != float64(price) {

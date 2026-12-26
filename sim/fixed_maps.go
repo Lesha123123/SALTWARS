@@ -21,6 +21,9 @@ func RadialMaps() []Option {
 // MapStartProblem governs fixed boards. Old rooms and their
 // arbitrary engine fixtures keep the legacy roster contract.
 func MapStartProblem(id, mode, objective string, total, team1, team2 int) string {
+	if m, ok := authoredBoard(id); ok {
+		return authoredStartProblem(m, mode, total, team1, team2)
+	}
 	if id == ringMap {
 		return ringStandardStartProblem(mode, total, team1, team2)
 	}

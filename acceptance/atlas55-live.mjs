@@ -39,12 +39,13 @@ for(const lite of [false,true])for(const staticMode of [false,true]){
 const sceneCSS=readFileSync(join(root,'web/atlas-scene.css'),'utf8');
 assert(/@media\(prefers-reduced-motion:reduce\)[\s\S]*?race-scene-front-light[^{}]*\{animation:none!important/.test(sceneCSS));
 assert(/html\.lite :is\(\.race-scene-light,\.race-scene-front-light\)[^{}]*\{animation:none!important/.test(sceneCSS));
-assert.equal(Object.keys(index).length,65);assert.equal(new Set(Object.values(index).map(x=>x.poster)).size,64);assert(!index['bastion:bastion_larva']&&!index['bastion:bastion_cocoon']);
+assert.equal(Object.keys(index).length,71);assert.equal(new Set(Object.values(index).map(x=>x.poster)).size,70);assert(index['bastion:bastion_larva']&&index['bastion:bastion_cocoon']);
 // Ten exact current evolution stable IDs. Nine new posters and the shared
 // already-approved carrier; no stale legacy glut/stomach aliases.
 const evolutions=['mother','queen','hatch','flesh','carrier','uterus','ridge','stinger','tumors','overgrowth'];
 for(const key of evolutions){const id='bastion:'+key;assert.equal(entries.get(id).category,'research');assert.equal(entries.get(id).role,'Эволюция');
- const filename=key==='carrier'?'cinematic-bastion-bastion_carrier-v1.webp':`cinematic-bastion-${key}-evolution-v${['hatch','flesh'].includes(key)?2:1}.webp`;
+ const revisions={queen:2,hatch:3,flesh:3,ridge:4,stinger:2};
+ const filename=key==='carrier'?'cinematic-bastion-bastion_carrier-v1.webp':`cinematic-bastion-${key}-evolution-v${revisions[key]||1}.webp`;
  assert.equal(index[id].poster,'./assets/atlas/'+filename);assert.equal(index[id].views.length,0);
 }
 assert.equal(index['bastion:carrier'].poster,index['bastion:bastion_carrier'].poster);
@@ -88,6 +89,19 @@ for(const entry of [...canonical.entries,...canonical.factions,...canonical.mode
  const source=(entry.mechanics||[]).filter(m=>!(entry.formats&&/^Размер от\s/i.test(m.title))&&!(m.title==='Условия'&&m.desc&&m.desc===entry.availability));
  assert.equal(JSON.stringify(present),JSON.stringify(source),entry.id+' mechanic rewrite');
 }
+
+for(const id of ['bastion:mother','bastion:queen','bastion:ridge','bastion:stinger']){
+ const e=entries.get(id),display=project('displayAvailability',e);
+ assert(display.includes('70%')&&display.includes('необратим'),'essential evolution condition '+id);
+ assert(!display.includes('Требуется готовый Мутатор.'),'linked requirement duplicated '+id);
+}
+assert(project('publicDescription',entries.get('bastion:mother')).includes('до шести личинок'),'mother capacity');
+assert(project('visibleMechanics',factions.get('bastion')).some(m=>m.desc.includes('Уже оплаченные проекты Матки продолжаются во время её эволюции.')),'paid projects remain during evolution');
+const repair=project('publicDescription',entries.get('forge:field_repair'));
+assert(repair.includes('7 здоровья')&&repair.includes('вместо 4')&&repair.includes('Залп'),'field repair exact effect and unlock');
+assert(project('displayMechanics',entries.get('prism:deep_sight')).some(m=>m.desc.includes('Скалы по-прежнему перекрывают видимость.')),'keep unique sight exception');
+assert(project('displayMechanics',entries.get('forge:node')).some(m=>m.desc.includes('3 здоровья в секунду')&&m.desc.includes('4 м')&&m.desc.includes('не складывается')),'automatic repair rate, range and no stacking');
+
 const siphon=entries.get('prism:siphon');const sip=project('publicAvailability',siphon);
 for(const part of ['свой готовый Исток','неистощённую видимую жилу','Площадка вокруг жилы тоже должна быть видна и свободна','бесплатно строит один Сифон','Повторный Исток'])assert(sip.includes(part),part);
 for(const id of ['bastion:queen','bastion:mother'])assert(project('publicAvailability',entries.get(id)).includes('70%'));

@@ -166,7 +166,7 @@ func TestRecoveryPhysicalBroodParentDeathOrphansAndVictory(t *testing.T) {
 	c := larvae[0]
 	id := c.ID
 	fieldCmd(t, g, p.ID, Command{Op: "train", IDs: []int{id}, Kind: bastionPair})
-	if c.Kind != cocoonKind || c.broodProject.cost != 160 || p.ore != 840 {
+	if c.Kind != cocoonKind || c.broodProject.cost != 210 || p.ore != 790 {
 		t.Fatal("paid pair")
 	}
 	enemy := g.createAt(1, "guard", q.add(vec{-4, 0}), true)
@@ -199,13 +199,13 @@ func TestRecoveryPhysicalBroodParentDeathOrphansAndVictory(t *testing.T) {
 	}
 	and := larvae[1]
 	fieldCmd(t, g, p.ID, Command{Op: "train", IDs: []int{and.ID}, Kind: "worker"})
-	if and.Kind != cocoonKind || and.orphanUntil != 0 || p.ore != 790 {
+	if and.Kind != cocoonKind || and.orphanUntil != 0 || p.ore != 740 {
 		t.Fatal("orphan cannot start new paid growth")
 	}
 	g.tick = death + 150
 	g.stepBroodBody(larvae[2])
 	g.removeDead()
-	if g.alive(larvae[2].ID) != nil || g.alive(and.ID) == nil || g.alive(c.ID) == nil || p.ore != 790 {
+	if g.alive(larvae[2].ID) != nil || g.alive(and.ID) == nil || g.alive(c.ID) == nil || p.ore != 740 {
 		t.Fatal("150th tick expiration or paid refund")
 	}
 	madeBefore := p.made

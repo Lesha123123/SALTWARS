@@ -30,7 +30,7 @@ func (g *Game) countMiners() {
 func mineTicks(n int) int { return workTicks + max(0, n-idealCrew)*Hz }
 
 func (g *Game) stepUnit(e *actor) {
-	if e.Kind == "worker" && g.irisRace(g.byPlayer[e.Owner]) && (e.ord.kind == "mine" || e.ord.kind == "mine-once" || e.ord.kind == "deliver") {
+	if e.Kind == "worker" && g.irisRace(g.byPlayer[e.Owner]) && (e.ord.kind == "mine" || e.ord.kind == "mine-once" || e.ord.kind == "mine-site" || e.ord.kind == "mine-site-once" || e.ord.kind == "deliver") {
 		e.ord = order{}
 		return
 	}
@@ -45,6 +45,8 @@ func (g *Game) stepUnit(e *actor) {
 		g.mineStep(e)
 	case "mine-once":
 		g.oneMineStep(e)
+	case "mine-site", "mine-site-once":
+		g.stepMineSite(e)
 	case "deliver":
 		g.finiteDelivery(e)
 	case "build-plan":
@@ -83,11 +85,21 @@ func (g *Game) stepUnit(e *actor) {
 			}
 		}
 	case "assault":
+		if g.standard && e.Kind == "suppressor" && e.contactReady {
+			// Stop in the actual firing band, even before the required
+			// stationary preparation completes. Resume the same assault
+			// waypoint/formation when the visible contact is gone.
+			return
+		}
 		if g.followLine(e) {
 			return
 		}
 		if e.contactReady {
-			g.walkTo(e, e.contactPoint, e.spec.Range+e.contactRadius*.58)
+			if g.standard && e.lineEngage != 0 && e.lineFlank != (vec{}) {
+				g.walkTo(e, e.lineFlank, 0)
+			} else {
+				g.walkTo(e, e.contactPoint, e.spec.Range+e.contactRadius*.58)
+			}
 		} else if arrived := g.walk(e, e.ord.goal); arrived || e.ord.failed >= maxPlanRetries {
 			if g.standard {
 				g.finishField(e, arrived && !e.ord.suspect)
@@ -138,6 +150,42 @@ const assaultNear = 1.85
 func resetRoute(o *order) {
 	o.path = nil
 	o.at, o.lastPlan, o.failed = 0, 0, 0
+}
+
+// This is a pre-movement decision, not an early shot. A suppressor
+// never chases beyond its weapon band on assault; it simply stops there,
+// prepares for the normal interval, and acts in the shared firing pass.
+func (g *Game) prepareSuppressorAssault(e *actor) {
+	previous := e.contactReady
+	e.contactReady = false
+	if e.ord.suspect || e.ord.resumeAt > g.tick {
+		return
+	}
+	p := g.byPlayer[e.Owner]
+	var best *actor
+	bestDistance := math.Inf(1)
+	consider := func(t *actor) {
+		if t == nil || t.HP <= 0 || t.Owner == 0 || t.Kind == "relay" ||
+			!g.enemy(e, t) || !canTargetActor(e, t) || !g.canSee(p, t) {
+			return
+		}
+		d := pos(t).sub(pos(e)).len2()
+		if d < e.spec.MinRange*e.spec.MinRange || d > e.spec.Range*e.spec.Range ||
+			!g.world.fireRay(g.world.cell(pos(e)), g.world.cell(pos(t))) {
+			return
+		}
+		if best == nil || d < bestDistance || d == bestDistance && t.ID < best.ID {
+			best, bestDistance = t, d
+		}
+	}
+	g.neighbors(pos(e), e.spec.Range, consider)
+	for _, t := range g.solids {
+		consider(t)
+	}
+	e.contactReady = best != nil
+	if previous != e.contactReady {
+		resetRoute(&e.ord)
+	}
 }
 
 func (g *Game) prepareAssault(e *actor) {
@@ -328,6 +376,15 @@ func (g *Game) mineStep(e *actor) {
 			e.ord.failed, e.ord.lastPlan = 0, 0
 			e.ord.path = nil
 			e.ord.at = 0
+		}
+		return
+	}
+	// A previously assigned vein can be far from the depot. Do not
+	// divert merely because it was exhausted while no ally was watching.
+	if i, ok := g.depositIndex[e.ord.target]; ok && !g.seesDeposit(p, i) {
+		g.approachDeposit(e, i)
+		if e.ord.failed >= maxPlanRetries {
+			g.finishField(e, false)
 		}
 		return
 	}
@@ -636,7 +693,11 @@ func (g *Game) fireWithLine(e, t *actor, line ridgeLine) {
 func (g *Game) applyHits() {
 	var cover []coverHit
 	if g.hasBastion {
-		cover = g.bastionHits()
+		if g.standard {
+			g.standardBastionHits()
+		} else {
+			cover = g.bastionHits()
+		}
 	}
 	for _, h := range g.hits {
 		t := h.target

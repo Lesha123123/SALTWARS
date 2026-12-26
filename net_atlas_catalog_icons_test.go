@@ -38,11 +38,11 @@ func TestAtlasCatalogIconsLazyStatic(t *testing.T) {
 	if len(names) != 21 {
 		t.Fatal("4 logos+17 icons", len(names))
 	}
-	// Exact art-director accepted V2 bytes. The old 64 KiB limit described
-	// the superseded flat marks; the new lock is stricter than a size cap:
+	// Exact 4.4.0 lock: 14 prior research glyphs and 4 logos unchanged;
+	// Hatch/Flesh/Ridge are the three expressly authorized adaptations:
 	// every byte, every asset length, and the total size must match.
 	lock, err := os.ReadFile("art/atlas-catalog-icons-SHA256SUMS.txt")
-	if err != nil || tagFor(lock) != `"4ec144d0f5f343282864e908c2a932b678cb2ea3388f5bacb04634425f140cee"` {
+	if err != nil || tagFor(lock) != `"7f76e99a36693e375448f33c3f981cf0dda6b4621569ad5ab1a9c369cbc6dc01"` {
 		t.Fatal("missing or changed approved SVG lock", err)
 	}
 	type lockedIcon struct {
@@ -81,7 +81,7 @@ func TestAtlasCatalogIconsLazyStatic(t *testing.T) {
 		count++
 		total += int(st.Size())
 	}
-	if count != 21 || total != 214150 || tracked.iconOpens != 0 {
+	if count != 21 || total != 218530 || tracked.iconOpens != 0 {
 		t.Fatal("icon startup/budget", count, total, tracked.iconOpens)
 	}
 	s := &webServer{assets: assets}
@@ -133,5 +133,5 @@ func TestAtlasCatalogIconsLazyStatic(t *testing.T) {
 			t.Fatal("unlisted", path, w.Code)
 		}
 	}
-	t.Logf("4 unchanged V1 logos +17 exact painted research WebP, %d locked bytes, no eager media opens or root references, exact GET/HEAD/304", total)
+	t.Logf("4 unchanged logos +14 unchanged glyphs +3 approved evolution adaptations, %d locked bytes, no eager media opens or root references, exact GET/HEAD/304", total)
 }

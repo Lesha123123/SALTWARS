@@ -61,6 +61,7 @@ type EncyclopediaMode struct {
 }
 type EncyclopediaFormat = MapFormat
 type EncyclopediaMap struct {
+	Archived  bool                 `json:"archived,omitempty"`
 	ID        string               `json:"id"`
 	Name      string               `json:"name"`
 	Desc      string               `json:"desc"`
@@ -89,11 +90,12 @@ var encyclopediaStats = []EncyclopediaStat{
 	{"richMining", "Добыча на богатой жиле", "с"}, {"crowdDelay", "Задержка за лишнего рабочего", "с"},
 	{"setup", "Подготовка к атаке", "с"}, {"captureRadius", "Радиус захвата", "м"}, {"captureTime", "Захват нейтральной точки", "с"},
 	{"stealTime", "Перехват занятой точки", "с"}, {"repairRange", "Дальность ремонта", "м"}, {"coverRange", "Дальность прикрытия напарника", "м"},
+	{"coverPool", "Защитный запас Звена", "ед."}, {"coverRecoveryPause", "Пауза восстановления запаса", "с"}, {"coverRecoveryRate", "Восстановление запаса", "ед./с"},
 	{"afterSpeed", "Скорость после исследования", "м/с"}, {"afterSight", "Обзор в пути после исследования", "м"},
 	{"afterStationarySight", "Обзор стоя после исследования", "м"},
 	{"goal", "Очков для победы", ""}, {"startSalt", "Соль в начале матча", "соли"}, {"capacity", "Предел мест на игрока", ""},
 	{"maxPlannedOrders", "Запланированных приказов в хвосте", ""}, {"hz", "Шагов симуляции в секунду", ""},
-	{"size", "Сторона карты", "кл."}, {"pointCount", "Точек на карте в режиме удержания", ""},
+	{"size", "Сторона карты", "кл."}, {"baseCount", "Стартовых и дополнительных баз", ""}, {"depositCount", "Жил соли", ""}, {"pointCount", "Точек на карте в режиме удержания", ""},
 	{"equalPoints", "Очков в секунду с каждой точки", ""}, {"refill", "Минимум времени аварийного резерва", "с"},
 }
 
@@ -147,6 +149,7 @@ func guideActorStats(g *Game, p *playerState, key string, s Spec) map[string]any
 		if key == "observer" {
 			e.still = 2 * Hz
 			m["stationarySight"] = g.sightRadius(p, e, -1)
+			e.still = 0 // Pulse is independent of stationary scout vision.
 		}
 		if pulse := g.sightRadius(p, e, 0); pulse != m["sight"] {
 			m["pulseSight"] = pulse
@@ -200,11 +203,23 @@ func guideActorStats(g *Game, p *playerState, key string, s Spec) map[string]any
 	case "guard":
 		if isBastion(p) {
 			m["coverRange"] = coverDistance
+			if g.standard {
+				addBastionReserveStats(m)
+			}
 		}
 	case bastionShield:
 		m["coverRange"] = coverDistance
+		if g.standard {
+			addBastionReserveStats(m)
+		}
 	}
 	return m
+}
+
+func addBastionReserveStats(m map[string]any) {
+	m["coverPool"] = bastionReserveMax
+	m["coverRecoveryPause"] = bastionReservePause / Hz
+	m["coverRecoveryRate"] = bastionReserveRate
 }
 
 func guideOrderStats(m map[string]any, s Spec, isUnit bool) {
@@ -249,15 +264,22 @@ func Encyclopedia(version string) EncyclopediaDocument {
 					e.Desc = s.Desc
 				case "yard", "node", "lab", "depot":
 					e.Desc = s.Desc
+					if k == "yard" {
+						e.Role = "Открытие бойцов и исследований"
+					}
 				}
 			}
 			guideOrderStats(e.Stats, s, false)
-			e.Requirements = append(e.Requirements, guideNeed("Выберите своего рабочего и разведанное место.", guideScope(f.ID, "worker")))
+			e.Requirements = append(e.Requirements, guideNeed("Выберите своего рабочего и место под постройку.", guideScope(f.ID, "worker")))
 			e.Availability = ""
 			e.Producers = append(e.Producers, guideScope(f.ID, "worker"))
 			if !g.broodRace(p) || k != "yard" {
 				e.Mechanics = append(e.Mechanics, guideEntryMechanics["all:"+k]...)
 				e.Mechanics = append(e.Mechanics, guideEntryMechanics[guideScope(f.ID, k)]...)
+			}
+			if g.broodRace(p) {
+				workerCost := g.spec(p, "worker").Cost
+				e.Mechanics = append(e.Mechanics, guideText("Расход Муравья", fmt.Sprintf("При начале строительства расходуется Муравей. Показанная цена постройки (%d соли) не включает уже выращенного рабочего (%d соли).", s.Cost, workerCost), "sim/economy.go · sim/field_orders.go"))
 			}
 			if g.irisRace(p) {
 				text := irisConstructionBuildingExplanation
@@ -315,6 +337,10 @@ func Encyclopedia(version string) EncyclopediaDocument {
 				e.Requirements = append(e.Requirements, guideNeed("Завершите эволюцию Пуза.", guideScope(f.ID, "carrier")))
 			} else if k == bastionPair || k == spiderPair {
 				guideOrderStats(e.Stats, s, true)
+				if k == bastionPair {
+					e.Stats["coverRange"] = coverDistance
+					addBastionReserveStats(e.Stats)
+				}
 				e.Availability = "Одна личинка выращивает двух бойцов."
 			} else {
 				e.Stats = guideActorStats(g, p, k, s)
@@ -445,6 +471,11 @@ func Encyclopedia(version string) EncyclopediaDocument {
 				e.Stats = guideSpecializationStats(f.ID, opt)
 				if g.broodRace(p) {
 					switch opt.id {
+					case "queen":
+						s := g.actorSpec(p, "hq")
+						a := &actor{Entity: Entity{Kind: "hq", Owner: p.ID, HP: s.HP, MaxHP: s.HP, Build: 1, Mod: "queen"}, spec: s}
+						g.completeBroodMorph(a)
+						e.Stats["hp"], e.Stats["armed"], e.Stats["damage"], e.Stats["range"], e.Stats["interval"] = a.MaxHP, a.spec.Damage > 0, a.spec.Damage, a.spec.Range, guideSeconds(attackInterval("hq", "queen"))
 					case "carrier":
 						e.Stats["providesCap"], e.Stats["speed"], e.Stats["sight"] = carrierCap, carrierSpec.Speed, carrierSight
 						e.Produces = append(e.Produces, mem[carrierKind].ID)
@@ -483,7 +514,7 @@ func Encyclopedia(version string) EncyclopediaDocument {
 		}
 	}
 
-	ore := guideEntry("neutral", "ore", nil, "other", r.Kinds["ore"].Name, "Ресурс", "Жилы видны заранее. Чтобы узнать остаток соли, разведайте месторождение.", "control", "elimination")
+	ore := guideEntry("neutral", "ore", nil, "other", r.Kinds["ore"].Name, "Ресурс", "Места жил видны с начала матча. До первого осмотра запас неизвестен; под туманом сохраняется последний разведанный остаток. При повторной разведке сведения обновляются.", "control", "elimination")
 	ore.Stats["radius"], ore.Stats["cargo"], ore.Stats["crew"] = r.Kinds["ore"].Radius, workerLoad, idealCrew
 	ore.Stats["mining"], ore.Stats["richMining"], ore.Stats["crowdDelay"] = guideSeconds(workTicks), guideSeconds(richWorkTicks), guideSeconds(mineTicks(idealCrew+1)-mineTicks(idealCrew))
 	ore.Mechanics = append(ore.Mechanics, guideText("Рейсы", "Задержка считается по работникам одного владельца. Рабочий сдаёт груз только в своё готовое главное здание.", "sim/unit.go · sim/allied_depots.go"))
@@ -498,6 +529,9 @@ func Encyclopedia(version string) EncyclopediaDocument {
 
 func guideModes() []EncyclopediaMode {
 	construction := guideText("Обзор при стройке", fmt.Sprintf("После начала работ здание открывает туман в радиусе %d м, а после завершения даёт полный обзор. Простая разметка будущей стройки обзор не даёт. Сифоны и отдельные отростки, которые сами не дают обзора, остаются исключением.", constructionSight), "sim/view.go · sim/field_orders.go")
+	visibility := guideText("Туман войны", "Рельеф и местоположение жил известны с начала. В тумане сохраняются последние разведанные запасы соли и силуэты построек, а не их текущее состояние. Невидимые вражеские юниты не показываются. Положение контрольных точек известно заранее; захват требует обзора.", "sim/fog_memory.go · sim/view.go")
+	blindOrders := guideText("Приказы под туманом", "Можно запланировать стройку и отправить добывающего рабочего к жиле до разведки. Прибыв на место, он проверит, свободна ли площадка или есть ли соль. Сифон требует видимой жилы и площадки, а переезд готовой постройки Вельтов — видимой свободной площадки.", "sim/field_orders.go · sim/fog_memory.go · sim/iris_siphon.go · sim/houses.go")
+	hqReveal := guideText("Потеря главного здания", "Через 60 с после потери последнего готового главного здания остальные строения раскрываются противникам. Готовое новое главное здание снова скрывает их за туманом.", "sim/expansion.go")
 	common := func() map[string]any {
 		return map[string]any{"startSalt": startOre, "capacity": maxCap, "maxPlannedOrders": standardTailLimit, "hz": Hz, "refill": guideSeconds(reserveWait)}
 	}
@@ -505,14 +539,13 @@ func guideModes() []EncyclopediaMode {
 	control["goal"] = StandardRules().Goal
 	return []EncyclopediaMode{
 		{"control", "Удержание точек", "Удерживайте захваченные точки бойцами. Побеждает сторона, которая набрала нужное число очков и опередила соперника. Если время вышло, побеждает лидер. Уничтожение всех вражеских зданий тоже завершает матч.", control, []EncyclopediaText{
-			guideText("Общий обзор союзников", "Союзники видят карту сообща, но добывают и расходуют свою соль отдельно. Каждый управляет своими юнитами. Стройте базу на разведанной площадке и занимайте точки боевыми юнитами.", "room.go · sim/expansion.go · sim/view.go"),
-			construction,
+			guideText("Общий обзор союзников", "Союзники делятся обзором карты, но добывают и расходуют соль отдельно. Каждый управляет своими юнитами.", "room.go · sim/expansion.go · sim/view.go"),
+			visibility, blindOrders, construction, hqReveal,
 			guideText("Время матча", "Ведущий выбирает длительность. При равном счёте по окончании времени объявляется ничья.", "room.go · sim/game.go"),
 			guideText("Пауза", "Нажмите кнопку паузы и дождитесь нужного числа голосов. В матче двух подключённых игроков нужны оба голоса, четырёх три. Боты и выбывшие не голосуют. Матч не продолжится сам: проголосуйте за продолжение.", "pause.go"),
 		}},
 		{"elimination", "На выбывание", "Уничтожьте все здания противников. Лимита времени и победы по очкам нет. После потери главного здания можно продолжать игру, пока остаются другие свои здания.", common(), []EncyclopediaText{
-			construction,
-			guideText("Восстановление штаба", "Когда готового штаба больше нет, начинается отсчёт до раскрытия оставшихся зданий противникам. Новый готовый штаб снова прячет их туманом.", "sim/expansion.go"),
+			visibility, blindOrders, construction, hqReveal,
 			guideText("Пауза", "Нажмите кнопку паузы и дождитесь нужного числа голосов. В матче двух подключённых игроков нужны оба голоса, четырёх три. Боты и выбывшие не голосуют. Матч не продолжится сам: проголосуйте за продолжение.", "pause.go"),
 		}},
 	}
@@ -521,7 +554,24 @@ func guideModes() []EncyclopediaMode {
 func guideMaps(r Rules) []EncyclopediaMap {
 	g := []EncyclopediaMap{}
 	for _, m := range r.Maps {
-		e := EncyclopediaMap{ID: m.ID, Name: m.Name, Desc: guideMapDesc[m.ID], Stats: map[string]any{}, Formats: []EncyclopediaFormat{}, Mechanics: []EncyclopediaText{}}
+		e := EncyclopediaMap{ID: m.ID, Name: m.Name, Archived: m.Archived, Desc: guideMapDesc[m.ID], Stats: map[string]any{}, Formats: []EncyclopediaFormat{}, Mechanics: []EncyclopediaText{}}
+		if a, ok := authoredBoard(m.ID); ok {
+			e.Desc = m.Desc
+			e.Stats["size"] = m.Size
+			e.Stats["pointCount"] = len(a.Stations)
+			if a.layout().equalRelayPoints > 0 {
+				e.Stats["equalPoints"] = a.layout().equalRelayPoints
+			}
+			e.Stats["baseCount"] = len(a.Bases)
+			e.Stats["depositCount"] = len(a.Deposits)
+			e.Formats = append(e.Formats, m.Formats...)
+			e.Mechanics = append(e.Mechanics, guideText("Размер карты", fmt.Sprintf("%d × %d м.", m.Size, m.Size), "sim/authored_maps.go"))
+			if a.Author != "" {
+				e.Mechanics = append(e.Mechanics, guideText("Основа карты", a.Source+" · "+a.Author+" · Public Domain ("+a.SourceURL+")", "sim/authored_maps/"+a.ID+".json"))
+			}
+			g = append(g, e)
+			continue
+		}
 		layout := mapOf(m.ID)
 		e.Stats["pointCount"] = len(layout.objectives)
 		if layout.equalRelayPoints > 0 {
@@ -532,7 +582,7 @@ func guideMaps(r Rules) []EncyclopediaMap {
 			e.Stats["size"] = m.Size
 			e.Formats = append(e.Formats, m.Formats...)
 			e.Mechanics = append(e.Mechanics, guideText("Размер карты", fmt.Sprintf("%d × %d м.", m.Size, m.Size), "sim/ring_standard.go"))
-			e.Mechanics = append(e.Mechanics, guideText("Новые базы", "Места для баз и жилы не меняются от состава матча. Разведайте местность перед строительством.", "sim/ring_standard.go"))
+			e.Mechanics = append(e.Mechanics, guideText("Новые базы", "Места для баз и жилы не меняются от состава матча. Приказ на стройку можно отдать под туманом; площадку проверят при разведке.", "sim/ring_standard.go"))
 			g = append(g, e)
 			continue
 		}
@@ -541,7 +591,7 @@ func guideMaps(r Rules) []EncyclopediaMap {
 			e.Stats["size"] = m.Size
 			e.Formats = append(e.Formats, m.Formats...)
 			e.Mechanics = append(e.Mechanics, guideText("Размер карты", fmt.Sprintf("%d × %d м.", m.Size, m.Size), "sim/dams_standard.go"))
-			e.Mechanics = append(e.Mechanics, guideText("Новые базы", "Места для баз и жилы не меняются от состава матча. Разведайте местность перед строительством.", "sim/dams_standard.go"))
+			e.Mechanics = append(e.Mechanics, guideText("Новые базы", "Места для баз и жилы не меняются от состава матча. Приказ на стройку можно отдать под туманом; площадку проверят при разведке.", "sim/dams_standard.go"))
 			g = append(g, e)
 			continue
 		}
@@ -550,7 +600,7 @@ func guideMaps(r Rules) []EncyclopediaMap {
 			e.Stats["size"] = m.Size
 			e.Formats = append(e.Formats, m.Formats...)
 			e.Mechanics = append(e.Mechanics, guideText("Размер карты", fmt.Sprintf("%d × %d м.", m.Size, m.Size), "sim/quarry_standard.go"))
-			e.Mechanics = append(e.Mechanics, guideText("Новые базы", "Места для баз и жилы не меняются от состава матча. Разведайте местность перед строительством.", "sim/quarry_standard.go"))
+			e.Mechanics = append(e.Mechanics, guideText("Новые базы", "Места для баз и жилы не меняются от состава матча. Приказ на стройку можно отдать под туманом; площадку проверят при разведке.", "sim/quarry_standard.go"))
 			e.Mechanics = append(e.Mechanics, guideText("Высоты", "С верхней площадки видно дно. Снизу цель наверху видна только при наличии своего или союзного обзора. Перепад высот сам по себе не меняет урон. По съездам можно двигаться, но строить на них нельзя.", "sim/elevation.go"))
 			g = append(g, e)
 			continue
@@ -560,7 +610,7 @@ func guideMaps(r Rules) []EncyclopediaMap {
 			e.Stats["size"] = m.Size
 			e.Formats = append(e.Formats, m.Formats...)
 			e.Mechanics = append(e.Mechanics, guideText("Размер карты", fmt.Sprintf("%d × %d м.", m.Size, m.Size), "sim/reservoir_standard.go"))
-			e.Mechanics = append(e.Mechanics, guideText("Новые базы", "Места для баз и жилы не меняются от состава матча. Разведайте местность перед строительством.", "sim/reservoir_standard.go"))
+			e.Mechanics = append(e.Mechanics, guideText("Новые базы", "Места для баз и жилы не меняются от состава матча. Приказ на стройку можно отдать под туманом; площадку проверят при разведке.", "sim/reservoir_standard.go"))
 			g = append(g, e)
 			continue
 		}
@@ -569,7 +619,7 @@ func guideMaps(r Rules) []EncyclopediaMap {
 			e.Stats["size"] = m.Size
 			e.Formats = append(e.Formats, m.Formats...)
 			e.Mechanics = append(e.Mechanics, guideText("Размер карты", fmt.Sprintf("%d × %d м.", m.Size, m.Size), "sim/delta_standard.go"))
-			e.Mechanics = append(e.Mechanics, guideText("Новые базы", "Места для баз и жилы не меняются от состава матча. Разведайте местность перед строительством.", "sim/delta_standard.go"))
+			e.Mechanics = append(e.Mechanics, guideText("Новые базы", "Места для баз и жилы не меняются от состава матча. Приказ на стройку можно отдать под туманом; площадку проверят при разведке.", "sim/delta_standard.go"))
 			g = append(g, e)
 			continue
 		}

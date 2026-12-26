@@ -33,7 +33,7 @@ func finiteField(e *actor) bool {
 	switch e.ord.kind {
 	case "move":
 		return e.ord.arrivalOre == 0
-	case "assault", "attack", "build", "build-plan", "mine-once", "deliver", "dismantle":
+	case "assault", "attack", "build", "build-plan", "mine-once", "mine-site-once", "deliver", "dismantle":
 		return true
 	}
 	return false
@@ -146,7 +146,7 @@ func knownBuildGround(g *Game, p *playerState, q vec, r float64) bool {
 	}
 	for y := int(q.y - r); y <= int(q.y+r); y++ {
 		for x := int(q.x - r); x <= int(q.x+r); x++ {
-			if cellCovered(q, r, x, y) && g.terrainKnown(p, g.world.idx(x, y)) != '.' {
+			if cellCovered(q, r, x, y) && g.publicBuildGround(p, g.world.idx(x, y)) != '.' {
 				return false
 			}
 		}
@@ -238,7 +238,7 @@ func (g *Game) reserveBuild(p *playerState, selected []*actor, c Command, q vec)
 		return fmt.Errorf("На склоне нельзя строить. Выберите ровную площадку.")
 	}
 	if !knownBuildGround(g, p, q, r) {
-		return fmt.Errorf("Для строительства найдите свободную разведанную площадку")
+		return fmt.Errorf("Для строительства найдите свободную площадку")
 	}
 	if g.ownPlanConflict(p.ID, 0, q, r) || g.staticFootprintConflict(p, q, r, true, 0) {
 		return fmt.Errorf("Площадка занята или перекрыта")
@@ -375,9 +375,22 @@ func (g *Game) stepBuildPlan(u *actor) {
 	// require the complete clearance envelope to be currently observed,
 	// then run physical and occupancy checks.
 	if !g.siteInSight(p, b.site, r) || !g.buildStampInSight(p, b.site, r) {
+		// Movement uses the previous completed shared sight, so reaching the
+		// stand this tick is not proof of incomplete exploration. Wait for
+		// the next real view (including an allied scout); suppress no final
+		// check and do not inspect the concealed occupancy while waiting.
+		if g.publicTerrain != "" {
+			if u.ord.buildInspectAt == 0 {
+				u.ord.buildInspectAt = g.tick + 1
+			}
+			if g.tick+1-u.ord.buildInspectAt < 2*Hz {
+				return
+			}
+		}
 		g.failBuild(b, u, "Не удалось осмотреть площадку.")
 		return
 	}
+	u.ord.buildInspectAt = 0
 	if g.forbiddenSlime(p, b.site, r, false) {
 		g.failBuild(b, u, "Площадку покрывает вражеское Зарастание.")
 		return

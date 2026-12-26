@@ -49,23 +49,33 @@ function beam(x,y,b,d,w,col){line(x,y,b,d,w+3,col+'55');line(x,y,b,d,w,col);line
 // rather than tracking a moving victim like an acid glob.
 function ridgeWave(x,y,dx,dy,t,light){
  const d=Math.hypot(dx,dy);if(d<.02)return;
- const start=Math.min(.32,d*.25),length=d-start;
+ const start=Math.min(.32,d*.25),length=d-start,ux=dx/d,uy=dy/d;
  const head=clamp(t/.58),reach=start+length*head;
  const teeth=Math.min(light?6:14,Math.max(1,Math.ceil(length/(light?.82:.48))));
- c.save();c.translate(x,y);c.rotate(Math.atan2(dy,dx));
+ c.save();
+ // The seam stays along the exact frozen terrain direction. Spines rise
+ // toward screen-up (projected height), not sideways in the ground plane.
  if(t<.78){
   c.globalAlpha=clamp((.78-t)/.18);
-  line(Math.max(start,reach-length*.46),0,reach,0,light?.05:.07,'#322b22');
-  line(Math.max(start,reach-length*.24),0,reach,0,.027,'#dcdf7c');
+  const a=Math.max(start,reach-length*.46),b=Math.max(start,reach-length*.24);
+  line(x+ux*a,y+uy*a,x+ux*reach,y+uy*reach,light?.05:.07,'#322b22');
+  line(x+ux*b,y+uy*b,x+ux*reach,y+uy*reach,.024,'#b6a66a');
  }
  for(let i=1;i<=teeth;i++){
   const q=i/teeth,age=t-.58*q;
   if(age<0||age>.33)continue;
   const h=Math.min(1,age/.065)*Math.min(1,(.33-age)/.19);
-  const a=start+length*q,side=i%2?1:-1,span=Math.min(.16,length/teeth*.36);
+  const a=start+length*q,span=Math.min(.16,length/teeth*.36);
+  const px=x+ux*a,py=y+uy*a;
+  const rise=(.36+.09*(1-q))*h,lean=(.055+span*h)*h;
+  const tipX=px+ux*lean,tipY=py+uy*lean-rise;
+  const ax=px-span,ay=py+.045,bx=px+span,by=py+.045;
   c.globalAlpha=Math.min(1,h*2.5);
-  c.fillStyle='#48452b';c.beginPath();c.moveTo(a-span,-.035);c.lineTo(a+.055+span*h,side*.26*h);c.lineTo(a+span,.035);c.closePath();c.fill();
-  line(a,0,a+.04+span*h,side*.24*h,.037,'#e5e6a3');
+  c.fillStyle='#574027';c.beginPath();c.moveTo(ax,ay);c.quadraticCurveTo(px-span*.58,py-rise*.6,tipX,tipY);c.quadraticCurveTo(px+span*.30,py-rise*.21,bx,by);c.quadraticCurveTo(px,py+.13,ax,ay);c.closePath();c.fill();
+  if(!light){
+   c.fillStyle='#987438';c.beginPath();c.moveTo(ax,ay);c.quadraticCurveTo(px-span*.58,py-rise*.6,tipX,tipY);c.quadraticCurveTo(px-span*.07,py-rise*.2,px,py+.018);c.closePath();c.fill();
+  }
+  c.strokeStyle='#ead398';c.lineWidth=.023;c.beginPath();c.moveTo(px,py+.015);c.quadraticCurveTo(px-span*.07,py-rise*.27,tipX,tipY);c.stroke();
  }
  c.restore()
 }

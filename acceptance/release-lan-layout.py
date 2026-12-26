@@ -35,7 +35,7 @@ expected = {
     "Start-Windows.cmd", "start-linux.sh",
     "Диагностика ПК/Collect-Hardware-Windows.cmd",
     "Диагностика ПК/collect-hardware-linux.sh",
-    "Лицензии/GO-LICENSE.txt", "Лицензии/Manrope-OFL.txt",
+    "Лицензии/GO-LICENSE.txt", "Лицензии/Manrope-OFL.txt", "Лицензии/MAP-CREDITS.md",
     "Полевой справочник.html", "VERSION.json", "manifest.json",
 }
 assert r.LAN_FILES == expected
@@ -51,6 +51,7 @@ with tempfile.TemporaryDirectory(prefix="saltwars-lan-layout-") as temp:
     work = Path(temp)
     src, lan, goroot = [work / name for name in ("src", "lan", "goroot")]
     put(src / "web/assets/Manrope-OFL.txt", b"font license")
+    put(src / "docs/MAP-CREDITS.md", b"map credits")
     put(goroot / "LICENSE", b"Go license")
     put(src / "docs/START.txt", b"documentation")
     put(src / "packaging/temporary.txt", b"not a runtime dependency")
@@ -70,6 +71,7 @@ with tempfile.TemporaryDirectory(prefix="saltwars-lan-layout-") as temp:
     r.verify_lan_layout(lan)
     assert (lan / "Лицензии/GO-LICENSE.txt").read_bytes() == b"Go license"
     assert (lan / "Лицензии/Manrope-OFL.txt").read_bytes() == b"font license"
+    assert (lan / "Лицензии/MAP-CREDITS.md").read_bytes() == b"map credits"
     # Reject an accidental extra README, guide copy, hardware report, etc.
     extra = put(lan / "Как играть.txt", b"unwanted redundant document")
     rejects(lambda: r.verify_lan_layout(lan), "extra ['Как играть.txt']")
@@ -94,4 +96,4 @@ with tempfile.TemporaryDirectory(prefix="saltwars-lan-layout-") as temp:
         z.extractall(work / "Распакованный архив")
     for name, digest in hashes.items():
         assert digest == r.digest(work / "Распакованный архив" / prefix / name)
-print("PASS exact 11-file two-platform LAN manifest + checksum; optional diagnostic launchers; no manual/logs; verified clean ZIP extraction")
+print("PASS exact 12-file two-platform LAN manifest + checksum; optional diagnostic launchers; no manual/logs; verified clean ZIP extraction")

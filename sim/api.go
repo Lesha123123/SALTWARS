@@ -88,10 +88,12 @@ type Entity struct {
 	Action               string         `json:"action,omitempty"`   // idle, move, mine, patrol, assault, attack, engage, build, train
 	DX                   float64        `json:"dx,omitempty"`       // own command goal x
 	DY                   float64        `json:"dy,omitempty"`
-	Holding              bool           `json:"holding,omitempty"`    // own combat unit inside a station's capture zone
-	Cover                string         `json:"cover,omitempty"`      // own active pair only; no partner ID or position
-	Reserve              string         `json:"reserve,omitempty"`    // own HQ only: ready, charging, spent
-	ReserveSec           int            `json:"reserveSec,omitempty"` // own HQ while charging
+	Holding              bool           `json:"holding,omitempty"`      // own combat unit inside a station's capture zone
+	Cover                string         `json:"cover,omitempty"`        // own active pair only; no partner ID or position
+	CoverPool            int            `json:"coverPool,omitempty"`    // owner only, distinct from health; zero meaningful if max>0
+	CoverPoolMax         int            `json:"coverPoolMax,omitempty"` // owner only; Standard pair
+	Reserve              string         `json:"reserve,omitempty"`      // own HQ only: ready, charging, spent
+	ReserveSec           int            `json:"reserveSec,omitempty"`   // own HQ while charging
 }
 type Event struct {
 	SignalSeat  int     `json:"signalSeat,omitempty"`  // message author; this is a seat, not an actor ID
@@ -124,34 +126,47 @@ type IrisConstructionState struct {
 }
 
 type State struct {
-	ForbiddenBuild  string       `json:"forbiddenBuild,omitempty"`
-	BuildBlocked    string       `json:"buildBlocked,omitempty"` // known static build cells + private paid plan cells
-	Field           string       `json:"field,omitempty"`
-	Tick            int          `json:"tick"`
-	EndTick         int          `json:"endTick"`
-	W               int          `json:"w"`
-	H               int          `json:"h"`
-	Elevation       string       `json:"elevation,omitempty"` // optional immutable public l/h/r/c geometry; old boards/replays omit it
-	Terrain         string       `json:"terrain,omitempty"`   // row-major ASCII . land, # blocked, ? unknown; only seen
-	Fog             string       `json:"fog,omitempty"`       // row-major ASCII 0 hidden, 1 remembered, 2 visible
-	Ore             int          `json:"ore"`
-	Pop             int          `json:"pop"`
-	Cap             int          `json:"cap"`
-	Entities        []Entity     `json:"entities"`
-	Scores          []Score      `json:"scores"`
-	Events          []Event      `json:"events"`
-	Over            bool         `json:"over"`
-	Winner          int          `json:"winner"` // team; 0 = draw
-	Reason          string       `json:"reason,omitempty"`
-	Objective       string       `json:"objective"`
-	Goal            int          `json:"goal"`
-	Deposits        []Objective  `json:"deposits"`
-	BaseSites       []Objective  `json:"baseSites,omitempty"` // static neutral HQ coordinates, never occupancy
-	Stations        []Station    `json:"stations"`
-	Technologies    []TechState  `json:"technologies,omitempty"`
-	PlacementBlocks []KnownBlock `json:"placementBlocks,omitempty"`
+	ForbiddenBuild      string               `json:"forbiddenBuild,omitempty"`
+	BuildBlocked        string               `json:"buildBlocked,omitempty"` // known static build cells + private paid plan cells
+	Field               string               `json:"field,omitempty"`
+	Tick                int                  `json:"tick"`
+	EndTick             int                  `json:"endTick"`
+	W                   int                  `json:"w"`
+	H                   int                  `json:"h"`
+	Elevation           string               `json:"elevation,omitempty"`     // optional immutable public l/h/r/c geometry; old boards/replays omit it
+	PublicTerrain       string               `json:"publicTerrain,omitempty"` // immutable Standard ground; not explored or visible
+	OreMemory           []int                `json:"oreMemory,omitempty"`     // per public deposit: -1 unknown, 0 last seen exhausted, otherwise last seen stock
+	RememberedBuildings []RememberedBuilding `json:"rememberedBuildings,omitempty"`
+	Terrain             string               `json:"terrain,omitempty"` // row-major ASCII . land, # blocked, ? unknown; only seen
+	Fog                 string               `json:"fog,omitempty"`     // row-major ASCII 0 hidden, 1 remembered, 2 visible
+	Ore                 int                  `json:"ore"`
+	Pop                 int                  `json:"pop"`
+	Cap                 int                  `json:"cap"`
+	Entities            []Entity             `json:"entities"`
+	Scores              []Score              `json:"scores"`
+	Events              []Event              `json:"events"`
+	Over                bool                 `json:"over"`
+	Winner              int                  `json:"winner"` // team; 0 = draw
+	Reason              string               `json:"reason,omitempty"`
+	Objective           string               `json:"objective"`
+	Goal                int                  `json:"goal"`
+	Deposits            []Objective          `json:"deposits"`
+	BaseSites           []Objective          `json:"baseSites,omitempty"` // static neutral HQ coordinates, never occupancy
+	Stations            []Station            `json:"stations"`
+	Technologies        []TechState          `json:"technologies,omitempty"`
+	PlacementBlocks     []KnownBlock         `json:"placementBlocks,omitempty"`
 
 	IrisConstruction *IrisConstructionState `json:"irisConstruction,omitempty"`
+}
+
+// Last observed hostile stationary silhouette. No actor ID, current HP, progress,
+// targeting, animation or hidden live state.
+type RememberedBuilding struct {
+	X     float64 `json:"x"`
+	Y     float64 `json:"y"`
+	Owner int     `json:"owner"`
+	Kind  string  `json:"kind"`
+	Mod   string  `json:"mod,omitempty"`
 }
 
 // Own last-observed blocker memory; no hidden live object identity or state.
@@ -247,6 +262,7 @@ type MapFormat struct {
 	Players []int  `json:"players"`
 }
 type Option struct {
+	Archived   bool        `json:"archived,omitempty"`
 	ID         string      `json:"id"`
 	Name       string      `json:"name"`
 	Desc       string      `json:"desc"`

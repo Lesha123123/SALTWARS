@@ -24,7 +24,6 @@ const ctx={setTransform:no,fillRect:no,drawImage:no,save:no,restore:no,beginPath
 const b=Object.create(Battlefield.prototype);Object.assign(b,{mc:ctx,w:178,h:178,theme:{mini:'#000'},overview:{},fogPixels:{},baseSites:sites,deposits:[],objectives:[],prevFog:'0'.repeat(178*178),displayed:new Map(),color:()=>{throw new Error('marker attempted owner lookup')}});
 const opts={W:200,H:200,dpr:1,camera:{x:89,y:89,z:26},rules:{},you:1,relation:()=>0,selected:new Set(),effects:[],now:0,sceneW:1000,sceneH:700};
 b.drawMini(opts);
-const a=miniBounds(200,200,178,178);
-for(const p of sites)assert(rects.some(v=>v.ink==='#e7e2ca'&&Math.abs(v.args[0]-(a.x+a.s*p.x-3.1))<1e-8&&Math.abs(v.args[1]-(a.y+a.s*p.y-3.1))<1e-8));
+assert(!rects.some(v=>v.ink==='#e7e2ca'),'HQ squares still visible');
 rects.length=0;b.baseSites=undefined;b.drawMini(opts);assert(!rects.some(v=>v.ink==='#e7e2ca'),'old replay gained invented markers');
-console.log('PASS Delta178 authoritative catalogue, all 16 map markers during complete fog with no owner lookup; old optional field + delta preservation. Node mock only.');
+console.log('PASS Delta178 authoritative catalogue, no HQ squares during complete fog; old optional field + delta preservation. Node mock only.');

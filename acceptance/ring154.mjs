@@ -28,13 +28,12 @@ const snap={phase:'game',viewRev:0,players:[],host:1,game:{...oldGame,baseSites:
 const delta=applyDelta(snap,1,{base:1,seq:2,t:25},false,false,false);
 assert.deepEqual(delta.game.baseSites,sites);
 // Invoke actual radar renderer with all unseen terrain and zero entities.
-// A neutral HQ marker is just the same static outline, never an entity.
+// HQ metadata remains on the wire but is no longer drawn.
 const rects=[],no=()=>{};
 const ctx={setTransform:no,fillRect:no,drawImage:no,save:no,restore:no,beginPath:no,rect:no,clip:no,strokeRect(...args){assert(args.every(Number.isFinite));rects.push({args,ink:this.strokeStyle});}};
 const b=Object.create(Battlefield.prototype);Object.assign(b,{mc:ctx,w:154,h:154,theme:{mini:'#000'},overview:{},fogPixels:{},baseSites:sites,deposits:[],objectives:[],prevFog:'0'.repeat(154*154),displayed:new Map(),color:()=>{throw new Error('marker attempted owner lookup')}});
 const opts={W:200,H:200,dpr:1,camera:{x:77,y:77,z:26},rules:{},you:1,relation:()=>0,selected:new Set(),effects:[],now:0,sceneW:1000,sceneH:700};
 b.drawMini(opts);
-const a=miniBounds(200,200,154,154);
-for(const p of sites)assert(rects.some(v=>v.ink==='#e7e2ca'&&Math.abs(v.args[0]-(a.x+a.s*p.x-3.1))<1e-8&&Math.abs(v.args[1]-(a.y+a.s*p.y-3.1))<1e-8));
+assert(!rects.some(v=>v.ink==='#e7e2ca'),'HQ squares still visible');
 rects.length=0;b.baseSites=undefined;b.drawMini(opts);assert(!rects.some(v=>v.ink==='#e7e2ca'),'old replay gained invented markers');
-console.log('PASS Ring154 catalogue admission, static neutral radar marker under fog, optional old replay and same-tick delta; mock only.');
+console.log('PASS Ring154 catalogue admission, no static HQ squares under fog, optional old replay and same-tick delta; mock only.');

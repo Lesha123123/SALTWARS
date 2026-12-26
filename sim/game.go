@@ -13,6 +13,8 @@ const (
 
 type playerState struct {
 	placementMemory   map[int]KnownBlock
+	enemyMemory       map[int]RememberedBuilding
+	oreMemory         []int
 	exposeAt          int
 	slime, overgrowth []byte
 	nextProductionID  int
@@ -41,6 +43,7 @@ type training struct {
 }
 type order struct {
 	guardReturning bool
+	buildInspectAt int  // wait for completed shared sight after physically approaching a plan
 	buildEngaged   bool // latched until the specific started Marten build ends
 	facing         vec
 	arrivalOre     int
@@ -81,6 +84,7 @@ type actor struct {
 	dest                                         vec
 	nextShield                                   int
 	partner                                      int // exact pair, reciprocal and never reassigned
+	coverReserve, coverSpentAt                   int // Standard Scarab only; separate from health
 	rally                                        producerRally
 	nextOrders                                   []pendingOrder
 	Entity
@@ -94,6 +98,8 @@ type actor struct {
 	contactPoint               vec
 	contactRadius              float64
 	contactReady               bool
+	lineEngage                 int // transient Standard assault contact, local to this battle frame
+	lineFlank                  vec // optional pre-movement side waypoint around a known own frontline
 	guardSeed, guardTarget     int
 	guardPoint                 vec
 	guardFireRange             float64
@@ -151,6 +157,10 @@ type Game struct {
 	mode, objective  string
 	equalRelayPoints int
 	deposits         []Objective
+	publicTerrain    string // immutable authored ground before any dynamic changes
+	depositActors    []int
+	depositIndex     map[int]int
+	depositPoints    map[vec]int
 	baseSites        []Objective
 	stations         []*actor
 	spaceBuckets     [bucketsPerSide * bucketsPerSide][]*actor
@@ -182,7 +192,9 @@ func New(cfg Config) *Game {
 		}
 	}
 	// Normalize the historical default before Standard map admission.
-	if cfg.Map != "delta" && !fixedBoard(cfg.Map) {
+	authored, authoredPilot := authoredBoard(cfg.Map)
+	authoredPilot = authoredPilot && cfg.Expanded
+	if cfg.Map != "delta" && !fixedBoard(cfg.Map) && !authoredPilot {
 		cfg.Map = ringMap
 	}
 	startProblem := classicMapStartProblem
@@ -197,14 +209,18 @@ func New(cfg Config) *Game {
 	reservoirPilot := cfg.Expanded && cfg.Map == reservoirMap
 	deltaPilot := cfg.Expanded && cfg.Map == "delta"
 	ringPilot := cfg.Expanded && cfg.Map == ringMap
-	staticPilot := damsPilot || quarryPilot || reservoirPilot || deltaPilot || ringPilot
+	staticPilot := damsPilot || quarryPilot || reservoirPilot || deltaPilot || ringPilot || authoredPilot
 	size := worldSizeFor(active)
 	// A separate seed bit changes which axis the flank stations occupy.
 	// Opposite starts still see the same geography under a 180° rotation.
 	axis := int((uint64(cfg.Seed) >> 9) & 3)
 	layout := mapOf(cfg.Map, size, axis)
 	var w world
-	if damsPilot {
+	if authoredPilot {
+		size = authored.size()
+		w = authoredWorld(authored)
+		layout = authored.layout()
+	} else if damsPilot {
 		size = damsStandardSize
 		w = damsStandardWorld()
 		layout = damsStandardLayout()
@@ -228,7 +244,7 @@ func New(cfg Config) *Game {
 	} else {
 		w = newWorld(cfg.Map, size, axis)
 	}
-	if staticPilot && !quarryPilot {
+	if staticPilot && !quarryPilot && !authoredPilot {
 		w.installContact(cfg.Map)
 	}
 	if ringPilot {
@@ -259,7 +275,14 @@ func New(cfg Config) *Game {
 	}
 
 	middle := g.world.middle()
-	if damsPilot {
+	if authoredPilot {
+		g.addAuthoredResources(authored)
+		if cfg.Objective == "control" {
+			for _, q := range layout.objectives {
+				g.stations = append(g.stations, g.createAt(0, "relay", q, true))
+			}
+		}
+	} else if damsPilot {
 		g.addDamsStandardResources()
 		if cfg.Objective == "control" {
 			for _, q := range layout.objectives {
@@ -337,6 +360,10 @@ func New(cfg Config) *Game {
 		g.expandBoard(cfg.Map)
 		middle = g.world.middle()
 	}
+	if g.standard {
+		g.publicTerrain = string(g.world.terrain)
+		g.bindPublicDeposits()
+	}
 	rotation := int(g.seed & 7)
 	humans := 0
 	for _, p := range g.players {
@@ -355,6 +382,8 @@ func New(cfg Config) *Game {
 				fixedUsed[p.Team]++
 			}
 			switch {
+			case authoredPilot:
+				slot = authoredSlot(authored, cfg.Mode, len(g.players), i, p.Team, used, rotation)
 			case damsPilot:
 				slot = damsStandardSlot(cfg.Mode, len(g.players), i, p.Team, used, rotation)
 			case quarryPilot:
@@ -408,6 +437,11 @@ func (g *Game) addDeposit(target vec, ore int, rich bool) {
 	p := snapToGround(&g.world, target, .72)
 	e := g.createAt(0, "ore", p, true)
 	e.HP, e.MaxHP, e.rich = ore, ore, rich
+	if g.publicTerrain != "" {
+		g.depositIndex[e.ID] = len(g.deposits)
+		g.depositPoints[vec{wirePos(p.x), wirePos(p.y)}] = len(g.deposits)
+		g.depositActors = append(g.depositActors, e.ID)
+	}
 	g.deposits = append(g.deposits, Objective{X: wirePos(p.x), Y: wirePos(p.y)})
 }
 
@@ -428,6 +462,9 @@ func (g *Game) createAt(owner int, kind string, p vec, complete bool) *actor {
 	e := &actor{Entity: Entity{ID: id, Owner: owner, Kind: kind, X: p.x, Y: p.y, Shield: shield, HP: hp, MaxHP: s.HP, Build: build}, spec: s}
 	if g.standard {
 		e.MaxShield = s.Shield
+		if kind == bastionShield && isBastion(g.byPlayer[owner]) {
+			e.coverReserve = bastionReserveMax
+		}
 	}
 	if g.standard && kind == "node" && complete {
 		e.rootReadyAt = g.tick
@@ -559,11 +596,16 @@ func (g *Game) Step() {
 			g.emitSupport("support-shield-self", nil, e)
 		}
 		g.advancePlanned(e)
-		if e.ord.kind == "assault" && e.spec.Damage > 0 && e.Kind != "suppressor" {
-			g.prepareAssault(e)
+		if e.ord.kind == "assault" && e.spec.Damage > 0 {
+			if e.Kind != "suppressor" {
+				g.prepareAssault(e)
+			} else if g.standard {
+				g.prepareSuppressorAssault(e)
+			}
 		}
 	}
 	if g.standard {
+		g.prepareAssaultFollowers(active)
 		g.prepareIdleGuards(active)
 	}
 	for _, e := range active {
@@ -590,7 +632,12 @@ func (g *Game) Step() {
 				g.wakeSiphonsMoved(e, before, pos(e), false)
 			}
 			if e.Kind == "observer" || e.Kind == "guide" || e.Kind == "bulwark" || e.Kind == "suppressor" {
-				if pos(e).sub(before).len2() < 1e-8 && !(e.Kind == "suppressor" && (e.marching || e.ord.kind == "assault")) {
+				// In Standard, an assaulting suppressor may deliberately stop
+				// at a visible firing position. Keep ordinary marching, and
+				// a blocked march without a contact, from preparing its gun.
+				siegeMarch := e.Kind == "suppressor" && (e.marching ||
+					e.ord.kind == "assault" && (!g.standard || !e.contactReady))
+				if pos(e).sub(before).len2() < 1e-8 && !siegeMarch {
 					e.still = min(e.still+1, 2*Hz)
 				} else {
 					e.still = 0
@@ -648,6 +695,9 @@ func (g *Game) Step() {
 			} else {
 				g.rechargeBuilding(e)
 				g.regenerateOrgan(e)
+				if g.standard && e.Kind == bastionShield {
+					g.rechargeBastionReserve(e)
+				}
 			}
 		}
 	}

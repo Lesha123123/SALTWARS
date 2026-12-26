@@ -301,7 +301,7 @@ func TestEncyclopediaLiveRules(t *testing.T) {
 	// Also retain the original Bulwark oracle, now through the approved
 	// ready own Node prerequisite and the actual Yard queue.
 	bulwark := g.spec(p, "bulwark").Cost
-	for i := 0; i < 400 && p.ore < g.spec(p, "node").Cost; i++ {
+	for i := 0; i < 400 && p.ore < max(bulwark, g.spec(p, "node").Cost); i++ {
 		g.Step()
 	}
 	cost = p.ore

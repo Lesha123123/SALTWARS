@@ -67,6 +67,9 @@ func (g *Game) staticFootprintConflict(p *playerState, q vec, r float64, knownOn
 		}
 	}
 	if knownOnly {
+		if g.knownOreFootprint(p, q, r) {
+			return true
+		}
 		for _, m := range g.hiddenKnownBlocks(p) {
 			if footprintsOverlap(q, r, vec{m.X, m.Y}, m.FootprintRadius()) {
 				return true
@@ -141,6 +144,7 @@ func (g *Game) blockedBuildView(p *playerState, remembered []KnownBlock) string 
 	for _, m := range remembered {
 		mark(vec{m.X, m.Y}, m.FootprintRadius())
 	}
+	g.eachHiddenPublicOre(p, func(at vec) { mark(at, baseSpecs["ore"].Radius) })
 	for _, b := range g.buildPlans {
 		if liveBuildPlan(b) && b.owner == p.ID {
 			mark(b.site, siteFootprintRadius(b.kind, g.spec(p, b.kind).Radius))

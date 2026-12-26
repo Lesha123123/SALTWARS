@@ -40,6 +40,7 @@ func atlasPosterPath(name string) bool {
 	// Other nested asset directories and non-WebP files are unchanged.
 	dir := path.Dir(name)
 	return (dir == "assets/atlas" || dir == "assets/atlas/ostov-v4" ||
+		dir == "assets/atlas/research-art" || dir == "assets/atlas/object-icons" ||
 		dir == "assets/atlas/race-scenes/forge" || dir == "assets/atlas/race-scenes/drift" || dir == "assets/atlas/race-scenes/prism" || dir == "assets/atlas/race-scenes/bastion") &&
 		path.Ext(name) == ".webp" && fs.ValidPath(name)
 }

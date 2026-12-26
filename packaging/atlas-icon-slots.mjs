@@ -4,7 +4,12 @@ import fs from 'node:fs';
 import { hullPortrait } from '../web/faction-visual.js';
 const media = fs.readFileSync(new URL('../web/atlas-media.js', import.meta.url), 'utf8');
 const ids = JSON.parse(media.match(/^const index=(.*);$/m)[1]);
+const dedicated = {
+  ...JSON.parse(media.match(/^const researchIndex=(.*);$/m)?.[1] ?? '{}'),
+  ...JSON.parse(media.match(/^const objectIndex=(.*);$/m)?.[1] ?? '{}')
+};
 export function resolve(id) {
+  if (Object.hasOwn(dedicated,id)) throw Error('Dedicated Atlas image: '+id+'; use the dedicated media sync instead of altering an unused legacy cell');
   if (!Object.hasOwn(ids, id)) throw Error('Not a poster-backed object: '+id);
   const [race, key] = id.split(':');
   const html = hullPortrait(key, race);

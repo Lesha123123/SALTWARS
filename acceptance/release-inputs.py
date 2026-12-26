@@ -25,9 +25,10 @@ def rejects(f, text):
 # Cheap direct path policy tests (no risky files actually created).
 for name in ("web/.env", "web/output.log", "web/secret.pem", "web/backup.zip",
              "web/../x.js", "web\\bad.js", "/etc/passwd", "VERSION.json",
-             "SHA256SUMS", "acceptance/integrated-approved-visuals.mjs"):
+             "SHA256SUMS", "acceptance/integrated-approved-visuals.mjs",
+             "sim/authored_maps/char.json", "sim/authored_maps/secret.json"):
     assert not r.selected(name), name
-for name in ("main.go", "web/edition.js", "art/atlas-media-SHA256SUMS", "docs/START.txt", *r.LAUNCHERS):
+for name in ("main.go", "web/edition.js", "art/atlas-media-SHA256SUMS", "docs/START.txt", "docs/MAP-CREDITS.md", *r.AUTHORED_MAPS, *r.LAUNCHERS):
     assert r.selected(name), name
 
 with tempfile.TemporaryDirectory(prefix="release-input-test-") as work:
@@ -36,8 +37,12 @@ with tempfile.TemporaryDirectory(prefix="release-input-test-") as work:
     inputs, hashes = r.stage_sources(root, universal)
     assert hashes == inputs["files"]
     assert r.LAUNCHERS.keys() <= hashes.keys()
+    assert r.AUTHORED_MAPS | {r.MAP_CREDITS} <= hashes.keys()
+    for name in r.AUTHORED_MAPS:
+        assert (universal / name).read_bytes() == (root / name).read_bytes()
+    assert not (universal / "web/assets/lite").exists()
     media, posters = r.verify_atlas(universal)
-    assert len(posters) == 64
+    assert len(posters) == 70
     for name in posters:
         hd, phone = f"web/assets/atlas/{name}", f"art/atlas-mobile/{name}"
         assert hd in hashes and phone in hashes and media[hd] == hashes[hd] and media[phone] == hashes[phone]

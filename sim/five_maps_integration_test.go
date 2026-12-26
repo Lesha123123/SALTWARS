@@ -55,7 +55,7 @@ func TestFiveMapsExactGeometryAndRelayPolicy(t *testing.T) {
 								terrain = quarryStandardCoarseWorld().terrain
 							} else {
 								const damSHA = "e0e62f9a77140479bfda36ee7d7aa61df64eede40b7a78dd7adfebb793ac56eb"
-								actual := map[string]string{"dams": damSHA, "reservoir": "5f528c1f1d61fc52565584278bb1a3e5b40e249d9544b7dd9ebfb6adae21bd8b", "delta": "4fde3c3a585dd01048313a93526cbd1fda8e0ddd677b5cd9b886a232c7450ad0", "ring": "8468a84560fb1a5d39a23fc9a2cceba9caf46a76e62d84482d0fff53d714071f"}
+								actual := map[string]string{"dams": damSHA, "reservoir": "5e87ec2fb57d6ff1502a784ade708216cf50adc15252ce93466fc145c93dd341", "delta": "4fde3c3a585dd01048313a93526cbd1fda8e0ddd677b5cd9b886a232c7450ad0", "ring": "8468a84560fb1a5d39a23fc9a2cceba9caf46a76e62d84482d0fff53d714071f"}
 								if g.world.contact == nil || fmt.Sprintf("%x", sha256.Sum256(terrain)) != actual[w.id] {
 									t.Fatal("authored contour changed", w.id, mode, n, seed)
 								}

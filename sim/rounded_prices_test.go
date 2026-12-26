@@ -77,7 +77,7 @@ func TestRoundedStandardReserveAndSalvage(t *testing.T) {
 	if p.ore != 0 {
 		t.Fatal("reserve should purchase exactly one worker")
 	}
-	for k, n := range map[string]int{"worker": 5, "guard": 9, "bulwark": 8, "repairer": 8, "suppressor": 14} {
+	for k, n := range map[string]int{"worker": 5, "guard": 9, "bulwark": 11, "repairer": 11, "suppressor": 15} {
 		s := g.spec(p, k)
 		if s.Salvage != n || StandardRules().Rosters["forge"][k].Salvage != n {
 			t.Fatal("salvage must still derive from cost/10", k, s.Salvage)

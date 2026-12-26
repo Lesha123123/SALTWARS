@@ -26,12 +26,12 @@ func TestStage4bPricesTimesOracle(t *testing.T) {
 		{"forge", "tower", 180, 16, 0},
 		{"forge", "node", 110, 13.600000000000001, 0},
 		{"forge", "lab", 150, 16.8, 0},
-		{"forge", "bulwark", 80, 16, 2},
+		{"forge", "bulwark", 110, 16, 2},
 		{"forge", "guard", 90, 14, 2},
-		{"forge", "heavy", 200, 25, 3},
-		{"forge", "repairer", 80, 14, 1},
+		{"forge", "heavy", 230, 25, 3},
+		{"forge", "repairer", 110, 14, 1},
 		{"forge", "scout", 60, 13, 1},
-		{"forge", "suppressor", 140, 21, 2},
+		{"forge", "suppressor", 150, 21, 2},
 		{"forge", "worker", 50, 10, 1},
 		{"drift", "hq", 320, 50, 0},
 		{"drift", "yard", 110, 19, 0},
@@ -40,10 +40,10 @@ func TestStage4bPricesTimesOracle(t *testing.T) {
 		{"drift", "node", 110, 17, 0},
 		{"drift", "lab", 150, 21, 0},
 		{"drift", "guard", 90, 14, 2},
-		{"drift", "guide", 70, 13, 1},
-		{"drift", "heavy", 200, 25, 3},
-		{"drift", "interceptor", 110, 16, 2},
-		{"drift", "rocket", 160, 23, 3},
+		{"drift", "guide", 90, 13, 1},
+		{"drift", "heavy", 230, 25, 3},
+		{"drift", "interceptor", 140, 16, 2},
+		{"drift", "rocket", 190, 23, 3},
 		{"drift", "scout", 60, 13, 1},
 		{"drift", "worker", 50, 10, 1},
 		{"prism", "hq", 340, 50, 0},
@@ -53,11 +53,11 @@ func TestStage4bPricesTimesOracle(t *testing.T) {
 		{"prism", "node", 110, 17, 0},
 		{"prism", "lab", 150, 21, 0},
 		{"prism", "guard", 90, 14, 2},
-		{"prism", "heavy", 200, 25, 3},
-		{"prism", "observer", 90, 16, 1},
-		{"prism", "pulse", 70, 14, 1},
+		{"prism", "heavy", 250, 25, 3},
+		{"prism", "observer", 110, 16, 1},
+		{"prism", "pulse", 120, 14, 1},
 		{"prism", "scout", 60, 13, 1},
-		{"prism", "star", 130, 18, 2},
+		{"prism", "star", 180, 18, 2},
 		{"prism", "worker", 50, 10, 1},
 		{"bastion", "hq", 230, 50, 0},
 		{"bastion", "yard", 60, 19, 0},
@@ -65,10 +65,10 @@ func TestStage4bPricesTimesOracle(t *testing.T) {
 		{"bastion", "tower", 130, 20, 0},
 		{"bastion", "node", 60, 17, 0},
 		{"bastion", "lab", 100, 21, 0},
-		{"bastion", "bastion_pair", 160, 28, 3},
-		{"bastion", "borer", 90, 13, 2},
-		{"bastion", "heavy", 200, 25, 3},
-		{"bastion", "nurse", 100, 16, 2},
+		{"bastion", "bastion_pair", 210, 28, 3},
+		{"bastion", "borer", 120, 13, 2},
+		{"bastion", "heavy", 230, 25, 3},
+		{"bastion", "nurse", 120, 16, 2},
 		{"bastion", "scout", 60, 13, 1},
 		{"bastion", "worker", 50, 10, 1},
 	}
@@ -209,7 +209,7 @@ func TestStage4bPaidHeavyPersistsAndAtomicQueue(t *testing.T) {
 	lab.Build = 1
 	fieldCmd(t, g, p.ID, train)
 	pop1, _ := g.used(p.ID)
-	if p.ore != 800 || pop1 != pop0+3 || len(yard.queue) != 1 || yard.queue[0].ticks != 25*Hz {
+	if p.ore != 770 || pop1 != pop0+3 || len(yard.queue) != 1 || yard.queue[0].ticks != 25*Hz {
 		t.Fatal("paid heavy accounting")
 	}
 	lab.HP = 0
@@ -220,7 +220,7 @@ func TestStage4bPaidHeavyPersistsAndAtomicQueue(t *testing.T) {
 	for i := 0; i < 260 && len(yard.queue) > 0; i++ {
 		g.stepTraining(yard)
 	}
-	if len(yard.queue) != 0 || firstActor(g, p.ID, "heavy") == nil || p.ore != 800 {
+	if len(yard.queue) != 0 || firstActor(g, p.ID, "heavy") == nil || p.ore != 770 {
 		t.Fatal("paid heavy failed after gate loss")
 	}
 	// Isolated ordinary queue still accepts exactly five orders, no debit
@@ -253,7 +253,7 @@ func TestStage4bPaidHeavyPersistsAndAtomicQueue(t *testing.T) {
 	if p.ore != prior+60+45 {
 		t.Fatal("started cancellation not existing 75%")
 	}
-	t.Log("own ready War Office required; heavy −200, 25s,3 pop, still completes after gate lost; five accepted/scout sixth atomic reject, full60/started45 refunds")
+	t.Log("own ready War Office required; heavy −230, 25s,3 pop, still completes after gate lost; five accepted/scout sixth atomic reject, full60/started45 refunds")
 }
 
 func TestStage4bExactOrdinaryTreeOracle(t *testing.T) {

@@ -64,6 +64,37 @@ def atlas_index(catalog):
     return index, urls
 
 
+def supplemental_media(catalog):
+    """Native square research art and stable-ID compact object portraits.
+
+    These are Atlas-only assets, independent of the graphics preset and of
+    the old mobile poster directory. The canonical catalog decides which
+    IDs exist; a stale, missing or category-mismatched mapping fails export.
+    """
+    source = local_path("atlas-media.js").read_text(encoding="utf-8")
+    entries = {e["id"]: e for e in catalog["entries"]}
+    result = {}
+    for name, directory in (("researchIndex", "research-art"), ("objectIndex", "object-icons")):
+        match = re.search(rf"^const {name}=(.*);$", source, re.M)
+        if not match:
+            raise ValueError(f"Missing Atlas {name}")
+        mapping = json.loads(match[1])
+        if set(mapping) - entries.keys():
+            raise ValueError(f"Unknown Atlas {name} ID")
+        if name == "researchIndex" and set(mapping) != {k for k,v in entries.items() if v["category"]=="research"}:
+            raise ValueError("Atlas research art must cover canonical research IDs")
+        if name == "objectIndex" and any(entries[k]["category"] == "research" for k in mapping):
+            raise ValueError("Object portrait used for research")
+        for k, path in mapping.items():
+            expect = f"./assets/atlas/{directory}/{k.replace(':','-')}.webp"
+            if path != expect:
+                raise ValueError(f"Misrouted Atlas image: {k}")
+            local_path(path[2:])
+        result[name] = mapping
+    urls = {x for mapping in result.values() for x in mapping.values()}
+    return result, urls
+
+
 def module_graph():
     """Collect modules transitively and create one data URI per local source.
     Unsupported, circular, or missing imports fail the export instead of
@@ -105,6 +136,9 @@ def static_files(export, output, single, mobile=None):
     compact = lambda value: json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False).replace("<", "\\u003c")
     payload = compact(catalog)
     index, posters = atlas_index(catalog)
+    supplemental, extra_media = supplemental_media(catalog)
+    if set(index) | set(supplemental["researchIndex"]) != {e["id"] for e in catalog["entries"]}:
+        raise ValueError("Atlas lacks a large poster or native research image")
     html = local_path("encyclopedia.html").read_text(encoding="utf-8")
     static = exactly_once(html, "<body>", '<body data-static data-catalog="./encyclopedia-data.json">')
     links = list(STYLESHEET.finditer(html))
@@ -120,7 +154,7 @@ def static_files(export, output, single, mobile=None):
         for m in re.finditer(r"url\([^)]*\)", css):
             if not CSS_URL.fullmatch(m[0]) and not re.fullmatch(r'url\(\s*["\']?data:[^)]*\)', m[0]):
                 raise ValueError(f"Unmanaged CSS URL in {name}: {m[0][:90]}")
-    assets = sorted({*ASSETS, *css_assets, *(x[2:] for x in posters)})
+    assets = sorted({*ASSETS, *css_assets, *(x[2:] for x in posters | extra_media)})
     for name in assets:
         local_path(name)
     modules, js = module_graph()
@@ -129,7 +163,10 @@ def static_files(export, output, single, mobile=None):
         # Desktop uses the exact approved source posters, never mobile
         # substitutes. The legacy option is explicit, not a silent default.
         mobile_posters = ROOT / "art" / "atlas-mobile" if phone else None
-        media = compact({"index": index, "url": {url: asset_url(url[2:], mobile_posters) for url in sorted(posters)}})
+        media = compact({"index": index, **supplemental, "url": {
+            url: asset_url(url[2:], mobile_posters if url in posters else None)
+            for url in sorted(posters | extra_media)
+        }})
         offline = exactly_once(html, "<body>", '<body data-static>\n<script id="encyclopedia-data" type="application/json">' + payload + '</script>\n<script id="atlas-media-data" type="application/json">' + media + '</script>')
         for match in links:
             css = sheets[match[1][2:]]
@@ -159,7 +196,7 @@ def static_files(export, output, single, mobile=None):
         if target:
             with target.open("x", encoding="utf-8") as file:
                 file.write(single_html(phone))
-    print(f"SALTWARS {catalog['version']}: {len(catalog['entries'])} entries, {len(posters)} posters, {len(modules)} modules, {len(sheets)} styles -> {output}")
+    print(f"SALTWARS {catalog['version']}: {len(catalog['entries'])} entries, {len(posters)} posters, {len(extra_media)} supplemental media, {len(modules)} modules, {len(sheets)} styles -> {output}")
 
 
 def main():

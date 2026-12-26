@@ -112,6 +112,7 @@ func (g *Game) reveal() {
 	g.refreshSight()
 	g.retryIrisGrants()
 	if g.standard {
+		g.rememberFogObjects()
 		g.rememberPlacementBlocks()
 	}
 	// Only completed visible frames update active and queued intent.
@@ -296,6 +297,9 @@ func (g *Game) View(id int) State {
 	if g.standard {
 		s.PlacementBlocks = g.hiddenKnownBlocks(p)
 		s.BuildBlocked = g.blockedBuildView(p, s.PlacementBlocks)
+		s.PublicTerrain = g.publicTerrain
+		s.OreMemory = append([]int(nil), p.oreMemory...)
+		s.RememberedBuildings = g.hiddenBuildingMemory(p)
 	}
 	s.Technologies = g.technologyView(p)
 	s.Pop, s.Cap = g.used(id)
@@ -399,7 +403,7 @@ func (g *Game) View(id int) State {
 					v.Dismantling = e.dismantler != 0
 				}
 				if !p.out && e.partner > 0 {
-					v.Cover = g.bastionCoverState(e)
+					g.writeBastionCover(e, &v)
 				}
 				v.Produces = g.produces(p, e.Kind)
 				v.Action = e.ord.kind
@@ -415,6 +419,13 @@ func (g *Game) View(id int) State {
 				}
 				if e.cooldown > 0 && e.spec.Damage > 0 && (v.Action == "" || v.Action == "attack" || v.Action == "assault") {
 					v.Action = "engage"
+				} else if g.standard && e.Kind == "suppressor" && e.ord.kind == "assault" && e.contactReady {
+					// The order and its point/queue do not change; show the
+					// owner's actual deliberate stationary preparation.
+					v.Action = "deploying"
+					if e.still >= suppressorSettleTicks {
+						v.Action = "deployed"
+					}
 				}
 				if e.Kind == "hq" {
 					v.Reserve = "ready"
@@ -440,9 +451,15 @@ func (g *Game) View(id int) State {
 					a, b := o.patrol.a, o.patrol.b
 					v.Patrol = &PatrolRoute{AX: wirePos(a.x), AY: wirePos(a.y), BX: wirePos(b.x), BY: wirePos(b.y)}
 				}
-				if e.ord.kind == "move" || e.ord.kind == "assault" || e.ord.kind == "patrol" || e.ord.kind == "build-plan" || e.ord.kind == "mine-once" || e.ord.kind == "deliver" {
+				if e.ord.kind == "move" || e.ord.kind == "assault" || e.ord.kind == "patrol" || e.ord.kind == "build-plan" || e.ord.kind == "mine-once" || e.ord.kind == "mine-site" || e.ord.kind == "mine-site-once" || e.ord.kind == "deliver" {
 					v.DX = wirePos(e.ord.goal.x)
 					v.DY = wirePos(e.ord.goal.y)
+				}
+				if e.ord.kind == "mine" && e.cargo == 0 {
+					if i, ok := g.depositIndex[e.ord.target]; ok && !g.seesDeposit(p, i) {
+						d := g.deposits[i]
+						v.DX, v.DY = d.X, d.Y
+					}
 				}
 				if e.ord.kind != "build-plan" {
 					if t := g.alive(e.ord.target); g.canSee(p, t) {
@@ -508,6 +525,12 @@ func (g *Game) rememberPlacementBlocks() {
 				m.BuildRadius = ordinary
 			}
 			p.placementMemory[e.ID] = m
+			if g.publicTerrain != "" && e.Owner > 0 && g.team(e.Owner) != p.Team && structureTarget(e) {
+				if p.enemyMemory == nil {
+					p.enemyMemory = make(map[int]RememberedBuilding)
+				}
+				p.enemyMemory[e.ID] = RememberedBuilding{X: wirePos(e.X), Y: wirePos(e.Y), Owner: e.Owner, Kind: e.Kind, Mod: e.Mod}
+			}
 		}
 	}
 }

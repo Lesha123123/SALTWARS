@@ -30,6 +30,15 @@ var ringWingNW = [][]vec{
 	{{66.1, 59.6}, {65.8, 57.7}, {66.4, 55.6}, {68.6, 54.3}, {70.5, 53.1}, {73.95, 52.5}, {73.95, 58.0}, {71.8, 58.2}, {69.7, 59.4}, {68.0, 59.7}},
 }
 
+// Exact western shoulder continuation on the existing Standard Reservoir
+// art (reservoir-standard.webp): trace the solid body, not its cast shadow.
+// This closes the actual 4.3.0 rear-cliff leak near home #2. The authored
+// bank and inner shore already exist, so overlap is inside solid rock.
+// Reflect all four corners; do not alter any accepted bridge rectangle.
+var reservoirShoulderNW = [][]vec{
+	{{0, 27.8}, {2.4, 27.8}, {3.6, 29.4}, {3.85, 31.2}, {3.65, 32.6}, {4.2, 34.0}, {4.1, 35.6}, {4.9, 37.4}, {5.8, 38.9}, {7.4, 40.2}, {9.8, 41.2}, {10.9, 42.0}, {11.0, 43.6}, {9.5, 44.4}, {7.1, 43.9}, {5.6, 43.0}, {4.1, 41.9}, {3.1, 40.2}, {1.0, 39.8}, {0, 39.8}},
+}
+
 func reflectedContact(n int, input [][]vec, transpose bool) [][]vec {
 	var out [][]vec
 	for _, poly := range input {
@@ -87,7 +96,7 @@ func standardContactRaw(id string, n int) [][]vec {
 					q[i][j] = p.scale(float64(n) / 770)
 				}
 			}
-			return reflectedContact(n, q, false)
+			return append(reflectedContact(n, q, false), reflectedContact(n, reservoirShoulderNW, false)...)
 		}
 	}
 	return nil

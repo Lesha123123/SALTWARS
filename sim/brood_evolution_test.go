@@ -126,7 +126,7 @@ func TestRecoveryMorphB1UterusFleshRegenAndResidue(t *testing.T) {
 		t.Fatal("early reach")
 	}
 	finishMorph(g, a)
-	if borer.spec.Range != 2.15 || g.autoPursuitRadius(borer) != 5 || g.spec(p, "borer").Range != 2.15 || borer.spec.Damage != 10 {
+	if borer.spec.Range != 2.15 || g.autoPursuitRadius(borer) != 5 || g.spec(p, "borer").Range != 2.15 || borer.spec.Damage != 12 {
 		t.Fatal("flesh applied incorrectly")
 	}
 	fieldCmd(t, g, p.ID, Command{Op: "special", Kind: "flesh", IDs: []int{b.ID}})

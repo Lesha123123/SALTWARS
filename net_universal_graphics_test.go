@@ -104,8 +104,23 @@ func TestUniversalGraphicsAssets(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if visual != 27 || poster != 64 || checked != 91 {
+	if visual != 33 || poster != 70 || checked != 103 {
 		t.Fatalf("variant inventory %d %d %d", visual, poster, checked)
+	}
+	// Each newly authored landscape and its lobby preview has one canonical
+	// Lite source and a distinct Full image, both served from lazy assets.
+	for _, id := range []string{"aqueduct", "pinnacle-grove", "gorges"} {
+		for _, suffix := range []string{".webp", "-mini.webp"} {
+			rel := "visual/" + id + suffix
+			lite, le := embedded.ReadFile("art/lite/" + rel)
+			full, fe := embedded.ReadFile("web/assets/" + rel)
+			if le != nil || fe != nil || bytes.Equal(lite, full) {
+				t.Fatal("missing or duplicate authored landscape", rel, le, fe)
+			}
+			if _, err := embedded.ReadFile("web/assets/lite/" + rel); err == nil {
+				t.Fatal("duplicated Lite source", rel)
+			}
+		}
 	}
 	// Delta's small seamless ground texture is shared, not a second Lite alias.
 	ashPath := "/assets/materials/delta-ash.webp"
@@ -121,7 +136,7 @@ func TestUniversalGraphicsAssets(t *testing.T) {
 			t.Fatal("unexpected alias", path.Clean(p), code)
 		}
 	}
-	t.Logf("%d exact Lite variant paths: %d old game visuals, %d approved smaller posters; Full paths remain distinct, lazy and cache-safe", checked, visual, poster)
+	t.Logf("%d exact Lite variant paths: %d game visuals, %d approved smaller posters; Full paths remain distinct, lazy and cache-safe", checked, visual, poster)
 }
 
 // Real HTTP/SSE match for two seats. Interleave both editions' static

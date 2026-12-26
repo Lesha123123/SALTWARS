@@ -3,10 +3,10 @@ package sim
 // Standard LAN matches use the same price list for the server, HUD and bots.
 // The fixed-budget skirmish draft keeps its own rules.
 var prices = map[string]int{
-	"worker": 50, "scout": 60, "guard": 90, "heavy": 200, "bulwark": 80,
-	"repairer": 80, "guide": 70, "pulse": 70, "observer": 90, "interceptor": 110,
-	"suppressor": 140, "rocket": 160, "star": 130, "borer": 90, "nurse": 100,
-	bastionShield: 70,
+	"worker": 50, "scout": 60, "guard": 90, "heavy": 230, "bulwark": 110,
+	"repairer": 110, "guide": 90, "pulse": 120, "observer": 110, "interceptor": 140,
+	"suppressor": 150, "rocket": 190, "star": 180, "borer": 120, "nurse": 120,
+	bastionShield: 120,
 	"hq":          300, "yard": 110, "depot": 80, "tower": 180, "node": 110, "lab": 150,
 }
 
@@ -60,8 +60,11 @@ func standardSpec(faction, kind string, s Spec) Spec {
 			s.Desc = "Даёт 8 мест. Не принимает соль и не оставляет её при гибели. При Мутаторе эволюционирует в Носителя или Утробу."
 		}
 	}
+	if faction == "" && (kind == bastionShield || kind == bastionPair) {
+		s.Desc = standardDescriptions[BastionFaction][kind]
+	}
 	if kind == bastionPair {
-		s.Cost = prices["guard"] + prices[bastionShield]
+		s.Cost = standardBastionPairCost
 		s.Seconds = 28
 	} else {
 		if cost, ok := prices[kind]; ok {
@@ -69,6 +72,12 @@ func standardSpec(faction, kind string, s Spec) Spec {
 		}
 		if seconds, ok := standardTimes[kind]; ok {
 			s.Seconds = seconds
+		}
+	}
+	if faction == "prism" {
+		switch kind {
+		case "heavy":
+			s.Cost = 250
 		}
 	}
 	if standardSite(kind) {
@@ -116,6 +125,9 @@ func StandardRules() Rules {
 	r := Catalog()
 	r.ConstructionSight = constructionSight
 	for i, m := range r.Maps {
+		if m.ID == quarryMap || m.ID == ringMap || m.ID == "delta" {
+			m.Archived = true
+		}
 		if m.ID == damsMap {
 			r.Maps[i] = damsStandardOption(m)
 		} else if m.ID == quarryMap {
@@ -126,6 +138,11 @@ func StandardRules() Rules {
 			r.Maps[i] = deltaStandardOption(m)
 		} else if m.ID == ringMap {
 			r.Maps[i] = ringStandardOption(m)
+		}
+	}
+	for _, id := range []string{"gorges", "aqueduct", "pinnacle-grove"} {
+		if m, ok := authoredBoard(id); ok {
+			r.Maps = append(r.Maps, m.option())
 		}
 	}
 	r.PlayerColors = PlayerPalette()

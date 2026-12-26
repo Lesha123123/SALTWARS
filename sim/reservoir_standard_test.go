@@ -409,7 +409,7 @@ func TestReservoir154BridgeRoutes(t *testing.T) {
 			}
 		}
 		if prev[to] < 0 {
-			t.Fatal("old physical route blocked", a, b)
+			return nil
 		}
 		var reversed []vec
 		for k := to; ; k = prev[k] {
@@ -421,6 +421,13 @@ func TestReservoir154BridgeRoutes(t *testing.T) {
 		slices.Reverse(reversed)
 		return reversed
 	}
+	mustWalk := func(a, b vec, region func(vec) bool) []vec {
+		p := walk(a, b, region)
+		if len(p) == 0 {
+			t.Fatal("actual bridge approach unavailable", a, b)
+		}
+		return p
+	}
 	cases := []struct {
 		name   string
 		a, b   int
@@ -428,38 +435,67 @@ func TestReservoir154BridgeRoutes(t *testing.T) {
 	}{
 		{"north", 0, 4, func(p vec) bool { return p.y < 154*.21 }},
 		{"south", 3, 7, func(p vec) bool { return p.y > 154*.79 }},
-		{"west", 0, 3, func(p vec) bool { return p.x < 154*.21 }},
-		{"east", 4, 7, func(p vec) bool { return p.x > 154*.79 }},
 	}
-	var north []vec
+	routes := map[string][]vec{}
 	for _, c := range cases {
-		path := walk(anchor(c.a), anchor(c.b), c.region)
-		if c.name == "north" {
-			north = path
+		p := mustWalk(anchor(c.a), anchor(c.b), c.region)
+		routes[c.name] = p
+		t.Logf("%s unchanged perimeter route %d one-meter steps", c.name, len(p)-1)
+	}
+	// The former restricted western/eastern bank route was possible by
+	// passing through the painted cliff shoulder. The bridge itself is
+	// NOT blocked or narrowed by the fix. Require the false rear passage
+	// to be gone; force each real new route THROUGH the original bridge
+	// using the two existing clear bridge mouths around the legal side.
+	for _, c := range []struct {
+		name      string
+		a, b      int
+		x         float64
+		old, half func(vec) bool
+	}{
+		{"west", 0, 3, 26.5, func(p vec) bool { return p.x < 154*.21 }, func(p vec) bool { return p.x < 77 }},
+		{"east", 4, 7, 127.5, func(p vec) bool { return p.x > 154*.79 }, func(p vec) bool { return p.x > 77 }},
+	} {
+		if walk(anchor(c.a), anchor(c.b), c.old) != nil {
+			t.Fatal(c.name, "false cliff bank shortcut retained")
 		}
-		t.Logf("%s real swept heavy path %d one-meter steps", c.name, len(path)-1)
+		a, b := vec{c.x, 72.5}, vec{c.x, 81.5}
+		if !swept(a, b) || !g.world.clearStep(a, b, r) {
+			t.Fatal(c.name, "bridge itself blocked", a, b)
+		}
+		left := mustWalk(anchor(c.a), a, func(p vec) bool { return c.half(p) && p.y < 77 })
+		right := mustWalk(b, anchor(c.b), func(p vec) bool { return c.half(p) && p.y > 77 })
+		p := append(left, b)
+		p = append(p, right[1:]...)
+		routes[c.name] = p
+		t.Logf("%s old restricted rear route intentionally closed; legitimate bridge approach %d + 9m crossing + %d steps", c.name, len(left)-1, len(right)-1)
 	}
 	for _, i := range []int{0, 3, 4, 7} {
-		walk(anchor(i), vec{77.5, 77.5}, nil)
+		mustWalk(anchor(i), vec{77.5, 77.5}, nil)
 	}
-	// One ordinary real mover over the proven north bridge, no debug
-	// currency or timing comparison. Compress neighbouring straight
-	// segments into the farthest locally swept-safe waypoint.
-	var route []vec
-	for i := 0; i < len(north)-1; {
-		j := i + 1
-		for k := i + 2; k < len(north) && k <= i+24; k++ {
-			if swept(north[i], north[k]) {
-				j = k
+	// Use normal player move on a real heavy across EVERY bridge, with
+	// short, swept-safe waypoints including the actual bridge span.
+	for _, name := range []string{"north", "south", "west", "east"} {
+		route := routes[name]
+		var waypoints []vec
+		for i := 0; i < len(route)-1; {
+			j := i + 1
+			for k := i + 2; k < len(route) && k <= i+15; k++ {
+				if distance(route[i], route[k]) <= 15 && swept(route[i], route[k]) {
+					j = k
+				}
 			}
+			waypoints = append(waypoints, route[j])
+			i = j
 		}
-		route = append(route, north[j])
-		i = j
+		u := g.createAt(1, "heavy", route[0], true)
+		before := g.tick
+		fixedDrive(t, g, u, "real "+name+" bridge", waypoints...)
+		if distance(pos(u), route[len(route)-1]) > .78 {
+			t.Fatal("bridge traversal incomplete", name, pos(u))
+		}
+		t.Logf("%s: ordinary move through bridge via %d actual safe waypoints, ticks=%d", name, len(waypoints), g.tick-before)
+		u.HP = 0
+		g.removeDead()
 	}
-	u := g.createAt(1, "heavy", north[0], true)
-	fixedDrive(t, g, u, "real north perimeter bridge", route...)
-	if distance(pos(u), north[len(north)-1]) > .78 {
-		t.Fatal("bridge traversal incomplete", pos(u))
-	}
-	t.Logf("4 real heavy-radius perimeter paths and center connections; ordinary move traversed north bridge via %d safe waypoints, tick%d", len(route), g.tick)
 }

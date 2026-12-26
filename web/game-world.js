@@ -4,6 +4,11 @@ import {makeCombat,isSupportEffect} from './combat.js';
 import {gunKind,towerHeading,walkFrame,movingPartPhase} from './articulated-visual.js';
 /* Contour: self-contained original 2D terrain, silhouettes and battlefield effects. */
 import {hullCell,hullColumns,hullRows,hullSlot,standardEvolutionSlot,standardVisualBoard} from './faction-visual.js';
+export function ownedCoverPool(e,you){
+ if(!e||e.owner!==you||you<=0||!Number.isFinite(e.coverPoolMax)||e.coverPoolMax<=0||!['guard','shield'].includes(e.kind))return null;
+ const max=e.coverPoolMax,value=Math.max(0,Math.min(max,Number.isFinite(e.coverPool)?e.coverPool:0));
+ return {value,max,fraction:value/max,active:e.cover==='near'};
+}
 const extraUnit={rocket:12,star:13,borer:14,nurse:15};
 const steps=['mother','queen','hatch','flesh','glut','stomach','acid','spike','fungus','nerve'];
 const siteIndex=['hq','yard','depot','tower','node','lab'], houses=['forge','drift','prism','bastion'];
@@ -480,6 +485,17 @@ function spores(field){
 }
 // Only visible hostile forbidden-build cells from the server's personal view.
 // No expansion radius, owner, TTL or hidden source is inferred here.
+export function displayTerrain(state){
+ const personal=state.terrain||'',initial=state.publicTerrain;
+ return typeof initial==='string'&&initial.length===personal.length&&personal.includes('?')?personal.replace(/\?/g,(_,i)=>initial[i]):personal;
+}
+export function fogOpacity(code,publicMap=false){
+ return code===50?0:publicMap?(code===49?84:112):(code===49?162:255);
+}
+export function rememberedOreMarker(memory,i,visible,live){
+ if(visible)return live?'live':'spent';
+ return memory?.[i]===0?'spent':'remembered';
+}
 export function visibleForbiddenSlime(raw,fog,w,h){
  const n=w*h;if(typeof raw!=='string'||!raw||!standardVisualBoard(w)||!Number.isSafeInteger(h)||h<=0||typeof fog!=='string'||fog.length!==n)return null;
  const cells=new Uint8Array(n);let any=false;
@@ -646,8 +662,11 @@ function factionAtlas(faction){
 // Each entry holds a trigger cell and the origin of a 7x7 replacement.
 // The strip below the square map contains the same ground with that pass open.
 const terrainPatches={"ring65":[[1396,29,19],[2036,19,29],[2056,39,29],[2696,29,39]],"ring77":[[2039,35,24],[2875,24,35],[2897,46,35],[3733,35,46]],"ring89":[[2802,41,29],[3858,29,41],[3882,53,41],[4938,41,53]],"delta65":[[1405,37,18],[1581,18,21],[2643,40,37],[2819,21,40]]};
-function terrainKey(id,w,h){
+const portedLandscapeSizes={aqueduct:160,'pinnacle-grove':176,gorges:178};
+const isPortedLandscape=key=>Object.hasOwn(portedLandscapeSizes,key);
+export function terrainKey(id,w,h){
  if(w!==h)return '';
+ if(isPortedLandscape(id)&&portedLandscapeSizes[id]===w)return id;
  if(id==='reservoir'&&w===154)return 'reservoir-standard';
  if(w>89)w/=2;
  if(id==='reservoir')return id;
@@ -779,6 +798,7 @@ export class Battlefield {
  }
  releaseLandscape(){
   releaseImage(this.land);this.land=null;this.landReady=false;
+  releaseCanvas(this.portedMini);this.portedMini=null;
   if(this.stoneMaterial){releaseCanvas(this.stoneMaterial.tile);releaseImage(this.stoneMaterial.image);for(const t of this.stoneMaterial.chunks.values())releaseCanvas(t.image);this.stoneMaterial=null;}
   if(this.grain instanceof HTMLImageElement)releaseImage(this.grain);else releaseCanvas(this.grain);this.grain=null;this.grainReady=false;this.scars=null;
   releaseCanvas(this.relief);this.relief=null;this.reliefTerrain=null;
@@ -789,6 +809,15 @@ export class Battlefield {
    const image=this.land=new Image();
    image.onload=()=>{
     if(this.land!==image)return;
+    if(isPortedLandscape(key)){
+     // One static low-res minimap cache, only after the actual source-derived
+     // image is ready. Actors, resources, fog remain separate live overlays.
+     const dim=portedLandscapeSizes[key],mini=this.portedMini=canvas();
+     mini.width=mini.height=dim;
+     const c=mini.getContext('2d',{alpha:false});
+     c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';
+     c.drawImage(image,0,0,dim,dim);
+    }
     this.landReady=true;this.mapVersion++;this.fullGround=true;this.prevProjection=null;this.onLandscape?.();
    };
    image.src=new URL(variantAsset('visual/'+key+'.webp',this.lite),import.meta.url).href;
@@ -830,7 +859,12 @@ export class Battlefield {
    }else if(this.elevationLayer){this.elevationLayer.width=this.elevationLayer.height=0;this.elevationLayer=null;}
    this.mapVersion++;this.fullGround=true;
   }
-  const tr=state.terrain||'',f=state.fog||'',full=resized||themeChanged||this.prevTerrain===undefined;
+  const raw=state.terrain||'',publicMap=state.publicTerrain;
+  const publicChanged=publicMap!==this.publicTerrain;
+  if(publicChanged||raw!==this.rawTerrain||this.displayTerrain===undefined){
+   this.rawTerrain=raw;this.publicTerrain=publicMap;this.displayTerrain=displayTerrain(state);
+  }
+  const tr=this.displayTerrain,f=state.fog||'',full=resized||themeChanged||publicChanged||this.prevTerrain===undefined;
   if(full||tr!==this.prevTerrain){
    this.rockVersion=(this.rockVersion||0)+1;
    this.mapVersion++;this.fullGround=true;const changed=this.changedTiles,marked=this.tileMarks,prev=this.prevTerrain, t=this.terrainCtx,d=this.decorCtx,m=this.overviewCtx;
@@ -863,7 +897,7 @@ export class Battlefield {
     const x=i%w,y=Math.floor(i/w);
     if(!this.fullGround)this.dirtyColumns.add(Math.floor(x/6));
     x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y);
-    const j=4*i;if(full){pixels[j]=red;pixels[j+1]=green;pixels[j+2]=blue;}const code=f.charCodeAt(i);pixels[j+3]=code===50?0:code===49?162:255;}
+    const j=4*i;if(full){pixels[j]=red;pixels[j+1]=green;pixels[j+2]=blue;}const code=f.charCodeAt(i);pixels[j+3]=fogOpacity(code,!!this.publicTerrain);}
    if(full)this.pixelsCtx.putImageData(this.fogImage,0,0);
    else if(x1>=x0&&y1>=y0)this.pixelsCtx.putImageData(this.fogImage,0,0,x0,y0,x1-x0+1,y1-y0+1);
    this.prevFog=f;
@@ -892,7 +926,7 @@ export class Battlefield {
    for(let j=0;j<i;j++){const b=linked[j];if(b.owner!==a.owner)continue;const d=(a.x-b.x)**2+(a.y-b.y)**2;if(d<best){best=d;near=b}}
    if(near)this.links.push([a,near])
   }
-  objectives=state.stations||objectives;this.deposits=state.deposits||noSites;this.baseSites=state.baseSites||noSites;
+  objectives=state.stations||objectives;this.deposits=state.deposits||noSites;this.baseSites=state.baseSites||noSites;this.oreMemory=state.oreMemory;this.rememberedBuildings=state.rememberedBuildings||noSites;
   this.liveDeposits.fill(0);
   const epoch=++this.epoch,displayed=this.displayed;let sitesMask=0;
   for(const e of state.entities||[]){
@@ -1262,13 +1296,30 @@ export class Battlefield {
    line(c,a.x,a.y,b.x,b.y,'#733cc488',.11);
    line(c,a.x,a.y,b.x,b.y,'#ebc8ffcc',.042);
   }
-  // Public static base sites, never an occupancy indicator.
-  if(this.baseSites?.length){
-   const r=radius('hq',rules)+.18,corner=r*.36;
-   c.save();c.strokeStyle='#e7e2ca88';c.lineWidth=Math.max(.035,1/z);c.beginPath();
-   for(const p of this.baseSites){const {x,y}=p;if(x<left-r||x>right+r||y<top-r||y>bottom+r)continue;
-    for(const sx of [-1,1])for(const sy of [-1,1]){c.moveTo(x+sx*(r-corner),y+sy*r);c.lineTo(x+sx*r,y+sy*r);c.lineTo(x+sx*r,y+sy*(r-corner));}
-   }c.stroke();c.restore();
+  // Public mineral sites and last-observed enemy silhouettes aren't actors,
+  // active orders, or targets. The terrain is already covered by its veil.
+  // HQ site coordinates remain in rules for legal placement/bots, with no
+  // white square in either live or replay rendering.
+  if(this.publicTerrain){
+   c.save();
+   for(let i=0;i<this.deposits.length;i++){
+    const {x,y}=this.deposits[i];if(x<left-1||x>right+1||y<top-1||y>bottom+1)continue;
+    const at=Math.floor(x)+Math.floor(y)*this.w,visible=this.prevFog?.[at]==='2';
+    if(visible)continue;
+    c.globalAlpha=.62;
+    if(this.oreMemory?.[i]===0){
+     line(c,x-.3,y-.28,x+.3,y+.28,'#c5bba4',.065);line(c,x-.3,y+.28,x+.3,y-.28,'#c5bba4',.065);
+    }else {
+     const r=radius('ore',rules),sz=r*spriteSpan;
+     if(!(this.ultra&&ultraNeutral(this,c,0,x,y,r))&&!blitNeutral(c,0,x,y,r))c.drawImage(this.sprite('ore'),x-sz*.5,y-sz*.5,sz,sz);
+    }
+   }
+   for(const m of this.rememberedBuildings){
+    const {x,y,kind,owner}=m;if(x<left-3||x>right+3||y<top-3||y>bottom+3||this.prevFog?.[Math.floor(y)*this.w+Math.floor(x)]==='2')continue;
+    c.globalAlpha=.48;
+    this.drawBuilding(c,{owner,mod:m.mod,build:1},kind,x,y,radius(kind,rules),this.faction(owner),false,null,0,true,true);
+   }
+   c.restore();
   }
   paintSupportFields(c,this,rules,you,selected,mode,hover,z,left,top,right,bottom);
   if(mode?.kind)drawBuildGrid(c,left,top,right,bottom,this.w,this.h,z);
@@ -1338,7 +1389,7 @@ export class Battlefield {
     let a=x,b=y;
     if(e.action&&e.action!=='idle'&&e.action!=='hold'){
      const target=this.displayed.get(e.target)?.e,tx=target?.x??e.dx,ty=target?.y??e.dy,dx=tx-x,dy=ty-y;
-     if(Number.isFinite(tx)&&Number.isFinite(ty)&&dx*dx+dy*dy>.5476){routes[e.action==='engage'?2:e.action==='assault'||e.action==='attack'?1:0].push(x,y,tx,ty);a=tx;b=ty;}
+     if(Number.isFinite(tx)&&Number.isFinite(ty)&&dx*dx+dy*dy>.5476){routes[e.action==='engage'?2:e.action==='assault'||e.action==='attack'||e.action==='deploying'||e.action==='deployed'?1:0].push(x,y,tx,ty);a=tx;b=ty;}
     }
     // A large kit travels to the owned pickup source first, then to the
     // paid site. Show that pair of waypoints, not hidden pathfinding cells.
@@ -1401,11 +1452,12 @@ export class Battlefield {
    if(((mobile||building||e.kind==='bastion_larva'||e.kind==='bastion_cocoon')&&e.owner>0)||chosen){
     paintPlayerRing(c,x,y,r,z,t,chosen,'front');
    }
-   if(chosen&&e.owner===you&&e.cover==='near'){
+   const coverPool=ownedCoverPool(e,you);
+   if(chosen&&e.owner===you&&e.cover==='near'&&!coverPool){
     const d=Math.max(4/z,.16),y0=y-r-.30;
     line(c,x-d,y0,x,y0+.8*d,'#d4ebac',Math.max(1.2/z,.047));line(c,x,y0+.8*d,x+d,y0,'#d4ebac',Math.max(1.2/z,.047));
    }
-   if(mobile&&actors.length>55&&e.hp===e.maxHp&&!e.shield&&!e.maxShield&&!chosen&&!hpFlash&&hover?.entity?.id!==e.id){
+   if(mobile&&actors.length>55&&e.hp===e.maxHp&&!e.shield&&!e.maxShield&&!coverPool&&!chosen&&!hpFlash&&hover?.entity?.id!==e.id){
     // Leave the ownership cue visible when a full health bar carries no extra information.
     ownershipMarker(c,x,y-rise-r*1.13-.1,Math.max(.074,2.4/z),t,relation(e.owner));
    }else if(e.maxHp>0&&e.kind!=='ore'&&e.kind!=='relay'){
@@ -1414,6 +1466,11 @@ export class Battlefield {
     const sh=shieldBarCapacity(e,this.rules,this.faction(e.owner));
     if(sh>0){
      rect(c,x-width/2,py-lw-.032,width,lw,'#17243e');rect(c,x-width/2,py-lw-.032,width*clamp((e.shield||0)/sh,0,1),lw,'#7beaff');
+    }
+    if(coverPool){
+     const sy=py-lw-.032;
+     rect(c,x-width/2,sy,width,lw,'#332b24');
+     if(coverPool.value>0)rect(c,x-width/2,sy,width*coverPool.fraction,lw,coverPool.active?'#f4bb70':'#8f8170');
     }
     if(e.owner>0)ownershipMarker(c,x-width/2-Math.max(.135,4.2/z),py+lw*.5,Math.max(.065,2.1/z),t,side);
     if(e.dismantling){rect(c,x-width/2,py+lw+.05,width,.047,'#23383b');rect(c,x-width/2,py+lw+.05,width*clamp(e.dismantleProgress||0,0,1),.047,'#ffb56a');}
@@ -1448,8 +1505,10 @@ export class Battlefield {
      c.drawImage(this.land,(i*7+.5)*scale*d,(this.w+.5*d)*scale,6*scale*d,6*scale*d,(px+.5)*d,(py+.5)*d,6*d,6*d);
    }
    if(w>0&&h>0){
-    if(!low||this.landKey.startsWith('delta'))paintGrain(this,c,x,y,w,h,dpr*z);
-    paintStoneMaterial(this,c,x,y,w,h,dpr*z);
+    if(!isPortedLandscape(this.landKey)){
+     if(!low||this.landKey.startsWith('delta'))paintGrain(this,c,x,y,w,h,dpr*z);
+     paintStoneMaterial(this,c,x,y,w,h,dpr*z);
+    }
    }
   }else{
   c.imageSmoothingEnabled=false;c.drawImage(this.terrain,0,0,this.w,this.h);
@@ -1464,24 +1523,31 @@ export class Battlefield {
    c.imageSmoothingEnabled=true;c.drawImage(this.relief,0,0,this.w,this.h);
   }
   }
-  if(this.elevationLayer){c.imageSmoothingEnabled=false;c.drawImage(this.elevationLayer,0,0,this.w,this.h);}
+  if(this.elevationLayer&&!(this.landReady&&isPortedLandscape(this.landKey))){c.imageSmoothingEnabled=false;c.drawImage(this.elevationLayer,0,0,this.w,this.h);}
   c.imageSmoothingEnabled=!low;c.drawImage(low||dpr<.8?this.fogPixels:this.softFog(),0,0,this.w,this.h);c.imageSmoothingEnabled=true;
   c.strokeStyle=this.theme.edge;c.lineWidth=1/z;c.strokeRect(0,0,this.w,this.h);
   if(!this.landKey&&!low&&dpr*z>=17)drawGrid(c,left,top,W/z,H/z,this.w,this.h,z);
  }
  drawMini({W,H,dpr,camera,rules,you,relation,selected,effects,now,sceneW,sceneH,showOwnDestination=false}){
-  const c=this.mc;const a=miniBounds(W,H,this.w,this.h);if(!a.s)return;c.setTransform(dpr,0,0,dpr,0,0);rect(c,0,0,W,H,this.theme.mini);c.imageSmoothingEnabled=false;c.drawImage(this.overview,a.x,a.y,a.w,a.h);if(this.elevationLayer)c.drawImage(this.elevationLayer,a.x,a.y,a.w,a.h);c.drawImage(this.fogPixels,a.x,a.y,a.w,a.h);c.imageSmoothingEnabled=true;
+  const c=this.mc;const a=miniBounds(W,H,this.w,this.h);if(!a.s)return;c.setTransform(dpr,0,0,dpr,0,0);rect(c,0,0,W,H,this.theme.mini);c.imageSmoothingEnabled=false;c.drawImage(this.portedMini||this.overview,a.x,a.y,a.w,a.h);if(this.elevationLayer&&!this.portedMini)c.drawImage(this.elevationLayer,a.x,a.y,a.w,a.h);c.drawImage(this.fogPixels,a.x,a.y,a.w,a.h);c.imageSmoothingEnabled=true;
   c.save();c.beginPath();c.rect(a.x,a.y,a.w,a.h);c.clip();
   if(showOwnDestination&&selected.size===1){
    const e=ownRadarDestination(this.displayed.get(selected.values().next().value)?.e,you,this.w,this.h);
    if(e)circle(c,a.x+a.s*e.dx,a.y+a.s*e.dy,5.6,null,'#91e9ff',1.4);
   }
   // Public positions are not actors. Unseen sites never imply live activity.
-  for(const p of this.baseSites||noSites){const x=a.x+a.s*p.x,y=a.y+a.s*p.y;c.strokeStyle='#e7e2ca';c.lineWidth=.9;c.strokeRect(x-3.1,y-3.1,6.2,6.2);}
-  for(const p of this.deposits||noSites){const x=a.x+a.s*p.x,y=a.y+a.s*p.y,at=Math.floor(p.x)+this.w*Math.floor(p.y);
+  const deposits=this.deposits||noSites;
+  for(let i=0;i<deposits.length;i++){
+   const p=deposits[i],x=a.x+a.s*p.x,y=a.y+a.s*p.y,at=Math.floor(p.x)+this.w*Math.floor(p.y);
    const seen=this.prevFog?.charCodeAt(at)===50,live=seen&&this.liveDeposits[at]===1;
-   if(seen&&!live){line(c,x-1.6,y-1.6,x+1.6,y+1.6,'#a4a79a',.9);line(c,x-1.6,y+1.6,x+1.6,y-1.6,'#a4a79a',.9);}
-   else circle(c,x,y,2,live?'#f4b859':'#241f19',live?'#352915':'#ebaf68',.9);
+   const marker=rememberedOreMarker(this.oreMemory,i,seen,live);
+   if(marker==='spent'){line(c,x-1.6,y-1.6,x+1.6,y+1.6,'#a4a79a',.9);line(c,x-1.6,y+1.6,x+1.6,y-1.6,'#a4a79a',.9);}
+   else circle(c,x,y,2,marker==='live'?'#f4b859':'#241f19',marker==='live'?'#352915':'#ebaf68',.9);
+  }
+  for(const m of this.rememberedBuildings||noSites){
+   const {x,y}=m;if(this.prevFog?.[Math.floor(y)*this.w+Math.floor(x)]==='2')continue;
+   const px=a.x+a.s*x,py=a.y+a.s*y;
+   c.save();c.globalAlpha=.60;c.strokeStyle=this.color(m.owner)||'#a3abb0';c.lineWidth=.9;c.strokeRect(px-2.4,py-2.4,4.8,4.8);c.restore();
   }
   for(let i=0;i<(this.objectives?.length||0);i++){if(this.sitesMask&(1<<i))continue;
    const p=this.objectives[i],x=a.x+a.s*p.x,y=a.y+a.s*p.y;
@@ -1517,7 +1583,7 @@ export function actorBlend(m,now,fog,w,check){
 // an aimed attack has a target but does not have these two point fields.
 export function ownRadarDestination(e,you,w,h){
  if(!e||you<=0||e.owner!==you||!(e.hp>0)||!mobiles.has(e.kind)||e.patrol||
-    (e.action!=='move'&&e.action!=='assault'&&(e.action!=='engage'||e.target)))return null;
+    (!['move','assault','deploying','deployed','mine-site','mine-site-once'].includes(e.action)&&(e.action!=='engage'||e.target)))return null;
  const {dx,dy}=e;
  return Number.isFinite(dx)&&Number.isFinite(dy)&&dx>=0&&dy>=0&&dx<w&&dy<h?e:null;
 }

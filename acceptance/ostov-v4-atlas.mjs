@@ -29,7 +29,7 @@ const stage=vm.runInContext("ostovChapter(make('header','dossier ostov-intro'))"
 assert.equal(stage.tagName,'SECTION');assert.equal(stage.children[0].className,'dossier ostov-intro');
 assert.equal(stage.children[1].textContent,'Постройки');
 const grid=stage.children[2];assert.equal(grid.tagName,'NAV');assert.equal(grid.children.length,3);
-const index=vm.runInContext('atlasMedia',ctx);assert.equal(Object.keys(index).length,65);assert.equal(new Set(Object.values(index).map(x=>x.poster)).size,64);
+const index=vm.runInContext('atlasMedia',ctx);assert.equal(Object.keys(index).length,71);assert.equal(new Set(Object.values(index).map(x=>x.poster)).size,70);
 for(const [i,key] of ['hq','yard','depot'].entries()){
  const id='bastion:'+key,e=entries.get(id),card=grid.children[i];
  assert.equal(card.tagName,'A');assert.equal(card.dataset.specimen,key);assert.equal(card.dataset.open,'');
@@ -47,8 +47,12 @@ assert(js.includes("atlasCatalogMatches(searchIndex,{scope:route.faction?.id||''
 assert(js.includes('compareEntry(x,results,true)')&&js.includes('techTree(faction,route.node)')&&js.includes('fetch(catalogURL)'));
 const missing=entries.get('bastion:yard');entries.delete('bastion:yard');
 assert.equal(vm.runInContext("ostovChapter(make('header')).children[2].childElementCount",ctx),2);entries.set(missing.id,missing);
-const themeAssets=[...css.matchAll(/url\("(\.\/assets\/atlas\/ostov-v4\/[a-z0-9-]+\.webp)"\)/g)].map(m=>m[1]);
+const sceneCSS=readFileSync(join(root,'web/atlas-scene.css'),'utf8');
+const themeAssets=[...(css+sceneCSS).matchAll(/url\(["'](\.\/assets\/atlas\/ostov-v4\/[a-z0-9-]+\.webp)["']\)/g)].map(m=>m[1]);
 assert.equal(new Set(themeAssets).size,11);for(const asset of new Set(themeAssets))assert(statSync(join(root,'web',asset)).isFile());
 assert(css.includes('object-fit:contain')&&css.includes('prefers-reduced-motion:reduce')&&css.includes('pointer-events:none')&&css.includes('overflow-x:clip'));
+assert(sceneCSS.includes('aspect-ratio:1920/1080')&&sceneCSS.includes('overflow:visible;z-index:1;padding:0;pointer-events:none'));
+assert(!/\.ostov-features\s*\{[^}]*overflow:clip/.test(sceneCSS));
+assert(!/\.ostov-surface\s*\{[^}]*mask-image:/.test(css+sceneCSS));
 assert(!/url\(["']?(https?:|\/\/)/i.test(css));
 console.log(`PASS actual V4 markup: three canonical cards (dynamic links to same race/records, exact existing posters, actual role/summary), record removal fallback, article/search/tree/compare unchanged; ${new Set(themeAssets).size} theme files. DOM witness only; not a visual browser test.`);
